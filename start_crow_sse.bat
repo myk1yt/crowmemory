@@ -1,8 +1,36 @@
 @echo off
-REM Crow Memory SSE Server - Robust auto-start
-REM Launches server FULLY DETACHED from VS Code so it survives IDE restarts.
-REM Checks port, cleans stale locks, polls health endpoint with backoff.
-REM Supports automatic retry (max 2 attempts).
+REM =====================================================================
+REM  RETIRED IN 1.5.0 — kept as historical reference only.
+REM  Crow Memory 1.5.0 is serverless: one native `crow` binary reads and
+REM  writes <CROW_HOME>\crow.db directly. There is no server, no port, no
+REM  scheduler, no Python runtime, and no crow.bin state file.
+REM
+REM  This batch launched the v1.4 HTTP+SSE server (crow_mcp_server.py)
+REM  on ports 9020/9021. It is NOT installed, invoked, or needed by 1.5.0.
+REM  If an auto-start entry still runs it, remove that entry and use
+REM  `crow install` instead. See docs/CROW_MEMORY_AUTOSTART_DESIGN.md.
+REM
+REM  --- v1.4 description (archival) ---
+REM  Crow Memory SSE Server - Robust auto-start
+REM  Launches server FULLY DETACHED from VS Code so it survives IDE restarts.
+REM  Checks port, cleans stale locks, polls health endpoint with backoff.
+REM  Supports automatic retry (max 2 attempts).
+REM =====================================================================
+REM R4-C10: unconditional early exit. This retired entry point never runs:
+REM no python, no crow_mcp_server.py, no ports 9020/9021, no health poll.
+REM Everything below is preserved historical reference only and is unreachable.
+echo ============================================
+echo  Crow Memory 1.5.0 - start_crow_sse.bat is RETIRED
+echo ============================================
+echo This v1.4 launcher will not run. No server was started.
+echo Crow Memory 1.5.0 is serverless: no port, no Python runtime.
+echo Use the native installer instead:
+echo     crow install --tools TOOL
+echo Build from source (no Python required):
+echo     cmake -B build -DCMAKE_BUILD_TYPE=Release
+echo     cmake --build build --config Release
+echo Docs: README.md, AGENTS.md, docs/CROW_MEMORY_AUTOSTART_DESIGN.md
+exit /b 1
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 set "PORT=9020"
@@ -21,6 +49,9 @@ REM the stale snapshot as its active state. Crow is global per user
 REM decision - the -myk1yt data set is preserved as historical archive.
 REM (Set CROW_STATE_TAG here ONLY if a separate isolated instance is
 REM ever intentionally needed.)
+REM NOTE 2026-11-26: memory\crow.bin is the retired v1.x binary state file.
+REM The 1.5.0 data store is <CROW_HOME>\crow.db (SQLite, WAL). Nothing in
+REM the 1.5.0 product reads or writes crow.bin.
 
 REM Prefer project virtualenv Python when present (dependencies live there)
 set "PYTHON_EXE=python"

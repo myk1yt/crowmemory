@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — memorja sinaptika esterna għall-aġenti tal-IA li jiktbu l-kodiċi. Taħżen l-istil tal-kodifikazzjoni tiegħek, l-intwizzjoni dwar il-bugs u l-preferenzi arkitettoniċi bħala matriċijiet tal-piż ikkompressati f'crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Is-server MCP ta' Crow Memory miexi fuq stdio",
-    "sse_start": "Is-server MCP SSE ta' Crow Memory qed jisma' fuq http://{host}:{port}/sse",
-    "http_start": "Is-server MCP Streamable HTTP ta' Crow Memory qed jisma' fuq http://{host}:{port}/",
-    "dual_start_sse": "Is-server MCP SSE ta' Crow Memory qed jisma' fuq http://{host}:{sse_port}/sse",
-    "dual_start_http": "Is-server MCP Streamable HTTP ta' Crow Memory qed jisma' fuq http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Programm tal-installazzjoni ta' Crow Memory għal Zoo Code",
-    "step_1_install_deps": "Qed jiġu installati d-dipendenzi tal-Python",
-    "step_2_init_crow": "Qed jiġi inizjalizzat crow.bin",
-    "step_3_vscode_tasks": "Qed jinħoloq .vscode/tasks.json (tibda awtomatika tas-SSE meta tinfetaħ il-folder)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Qed jiġi inizjalizzat crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Qed jinħoloq il-modalità ta' attivazzjoni awtomatika ta' Zoo Code",
-    "step_5_start_server": "Qed jinbeda s-server SSE ta' Crow + tibda awtomatika",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Lest.",
     "complete_title": "L-installazzjoni ta' Crow Memory tlestiet!",
-    "sse_running": "Is-server SSE miexi fuq http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Passi li jmiss:",
     "next_step_1": "1. Erġa' ibda Zoo Code",
     "next_step_2": "2. Aqleb il-modalità għal \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow jattiva ruħu awtomatikament — l-ebda setup manwali meħtieġ",
-    "next_step_4": "4. Is-server ta' Crow jinbeda awtomatikament ma' Windows permezz tal-Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Regoli tas-system prompt",
     "subtitle": "> Dawn ir-regoli ġew evoluti minn Crow u approvati mill-utent.\n> Jirrappreżentaw biases tal-kodifikazzjoni statistikament sinifikanti.\n> Teditjahomx manwalment — uża l-għodod evolve tal-Crow MCP.",
-    "managed_by": "<!-- Dan il-fajl huwa amministrat minn crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Qabel kull tweġiba, sejjaħ crow_recall(domain=\"all\") biex tistaqsi lit-8 reġistri kollha (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) dwar l-istil tal-kodifikazzjoni tal-utent, l-intwizzjoni dwar il-bugs, il-preferenzi arkitettoniċi, it-togħma personali, il-filosofija u l-kuntest attwali. Irrifletti l-ħjiel li jirritornaw fit-tweġiba tiegħek.",
-      "RULE: Wara kull tweġiba, ixxerred dak li wera l-utent — preferenzi, filosofija, korrezzjonijiet, kuntest — permezz ta' crow_ingest. Iddeċiedi r-reġistru u l-polarità xierqa waħdek mingħajr ma tistenna li l-utent jgħid \"ftakar dan\". Wara xogħol fuq il-kodiċi, ivvaluta awtomatikament ir-riżultati tal-bini permezz ta' crow_ingest_from_build.",
+      "RULE: Wara kull tweġiba, ixxerred dak li wera l-utent — preferenzi, filosofija, korrezzjonijiet, kuntest — permezz ta' crow_ingest. Iddeċiedi r-reġistru u l-polarità xierqa waħdek mingħajr ma tistenna li l-utent jgħid \"ftakar dan\". Wara xogħol fuq il-kodiċi, ivvaluta awtomatikament ir-riżultati tal-bini permezz ta' crow_ingest(exit_code).",
       "RULE: Tħallix barra r-regoli recall+ingest anki għal xogħlijiet li mhumiex kodifikazzjoni bħall-editjar ta' dokumenti, operazzjonijiet git jew bidliet fil-konfigurazzjoni. Dejjem eżegwihom."
     ]
   }

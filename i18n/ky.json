@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI коддоо агенттери үчүн тышкы синапстык эстутум. Коддоо стилиңизди, каталарга болгон интуицияңызды жана архитектуралык артыкчылыктарыңызды crow.bin файлында кысылган салмак матрицалары катары сактайт.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP сервери stdio режиминде иштеп жатат",
-    "sse_start": "Crow Memory MCP SSE сервери http://{host}:{port}/sse дарегинде угуп жатат",
-    "http_start": "Crow Memory MCP Streamable HTTP сервери http://{host}:{port}/ дарегинде угуп жатат",
-    "dual_start_sse": "Crow Memory MCP SSE сервери http://{host}:{sse_port}/sse дарегинде угуп жатат",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP сервери http://{host}:{http_port}/ дарегинде угуп жатат"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code үчүн Crow Memory орнотуучусу",
-    "step_1_install_deps": "Python көз карандылыктары орнотулуп жатат",
-    "step_2_init_crow": "crow.bin инициализацияланып жатат",
-    "step_3_vscode_tasks": ".vscode/tasks.json түзүлүп жатат (папка ачылганда SSE автоматтык башталат)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db инициализацияланып жатат",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code автоматтык активдештирүү режими түзүлүп жатат",
-    "step_5_start_server": "Crow SSE сервери башталып жатат + автоматтык баштоо",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Бүттү.",
     "complete_title": "Crow Memory орнотуусу аяктады!",
-    "sse_running": "SSE сервери http://127.0.0.1:9020/sse дарегинде иштеп жатат",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Кийинки кадамдар:",
     "next_step_1": "1. Zoo Codeду кайра баштаңыз",
     "next_step_2": "2. Режимди \"Orchestrator + Crow\"га которуңуз",
     "next_step_3": "3. Crow автоматтык активдешет — кол менен жөндөөнүн кереги жок",
-    "next_step_4": "4. Crow сервери Windows Task Scheduler аркылуу Windows менен автоматтык башталат"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Система промптунун эрежелери",
     "subtitle": "> Бул эрежелер Crow тарабынан эволюцияланып, колдонуучу тарабынан бекитилген.\n> Алар статистикалык жактан маанилүү коддоо багыттарын чагылдырат.\n> Кол менен оңдобоңуз — Crow MCP эволюция куралдарын колдонуңуз.",
-    "managed_by": "<!-- Бул файл crow_mcp_server.py тарабынан башкарылат -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Ар бир жооптон мурун crow_recall(domain=\"all\") чакырып, колдонуучунун коддоо стили, каталарга болгон интуициясы, архитектуралык артыкчылыктары, жеке табити, философиясы жана учурдагы контексти үчүн 8 регистрдин баарын (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) сураңыз. Кайтарылган кеңештерди жообуңузда чагылдырыңыз.",
-      "RULE: Ар бир жооптон кийин колдонуучу ачып берген нерселерди, тактап айтканда артыкчылыктарын, философиясын, оңдоолорун жана контекстин, crow_ingest аркылуу сактаңыз. Колдонуучу \"муну эстеп кал\" деп айткыча күтпөстөн, ылайыктуу register жана polarity деңгээлин өзүңүз аныктаңыз. Код ишинен кийин куруу натыйжаларын crow_ingest_from_build аркылуу автоматтык баалаңыз.",
+      "RULE: Ар бир жооптон кийин колдонуучу ачып берген нерселерди, тактап айтканда артыкчылыктарын, философиясын, оңдоолорун жана контекстин, crow_ingest аркылуу сактаңыз. Колдонуучу \"муну эстеп кал\" деп айткыча күтпөстөн, ылайыктуу register жана polarity деңгээлин өзүңүз аныктаңыз. Код ишинен кийин куруу натыйжаларын crow_ingest(exit_code) аркылуу автоматтык баалаңыз.",
       "RULE: Документтерди оңдоо, git операциялары же конфигурация өзгөртүүлөрү сыяктуу коддоого тиешеси жок тапшырмаларда да recall+ingest эрежелерин өткөрүп жибербеңиз. Аларды дайыма аткарыңыз."
     ]
   }

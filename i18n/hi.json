@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI कोडिंग एजेंटों के लिए बाहरी सिनैप्टिक मेमोरी। कोडिंग शैली, बग अंतर्ज्ञान और आर्किटेक्चर प्राथमिकताओं को crow.bin में संपीड़ित भार मैट्रिसेस के रूप में संग्रहीत करता है।",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP सर्वर stdio पर चल रहा है",
-    "sse_start": "Crow Memory MCP SSE सर्वर http://{host}:{port}/sse पर सुन रहा है",
-    "http_start": "Crow Memory MCP Streamable HTTP सर्वर http://{host}:{port}/ पर सुन रहा है",
-    "dual_start_sse": "Crow Memory MCP SSE सर्वर http://{host}:{sse_port}/sse पर सुन रहा है",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP सर्वर http://{host}:{http_port}/ पर सुन रहा है"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code के लिए Crow Memory इंस्टॉलर",
-    "step_1_install_deps": "Python निर्भरताएं इंस्टॉल की जा रही हैं",
-    "step_2_init_crow": "crow.bin प्रारंभ किया जा रहा है",
-    "step_3_vscode_tasks": ".vscode/tasks.json बनाया जा रहा है (फ़ोल्डर खुलने पर SSE स्वतः प्रारंभ)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db प्रारंभ किया जा रहा है",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code ऑटो-एक्टिवेशन मोड बनाया जा रहा है",
-    "step_5_start_server": "Crow SSE सर्वर प्रारंभ + ऑटो-स्टार्ट",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "हो गया।",
     "complete_title": "Crow Memory इंस्टॉलेशन पूर्ण!",
-    "sse_running": "SSE सर्वर http://127.0.0.1:9020/sse पर चल रहा है",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "अगले चरण:",
     "next_step_1": "1. Zoo Code पुनः आरंभ करें",
     "next_step_2": "2. \"Orchestrator + Crow\" मोड पर स्विच करें",
     "next_step_3": "3. Crow स्वतः सक्रिय होता है — मैनुअल सेटअप आवश्यक नहीं",
-    "next_step_4": "4. Crow सर्वर Windows के साथ स्वतः प्रारंभ होता है (Task Scheduler)"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — सिस्टम प्रॉम्प्ट नियम",
     "subtitle": "> इन नियमों को Crow ने विकसित किया और उपयोगकर्ता ने अनुमोदित किया।\n> ये सांख्यिकीय रूप से महत्वपूर्ण कोडिंग झुकावों को दर्शाते हैं।\n> मैन्युअल रूप से संपादित न करें — Crow MCP एवोल्व टूल्स का उपयोग करें।",
-    "managed_by": "<!-- यह फ़ाइल crow_mcp_server.py द्वारा प्रबंधित है -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: हर जवाब से पहले crow_recall(domain=\"all\") को कॉल करें ताकि उपयोगकर्ता की कोडिंग शैली, बग अंतर्ज्ञान, आर्किटेक्चर प्राथमिकताओं, व्यक्तिगत पसंद, दर्शन और वर्तमान संदर्भ के लिए सभी 8 रजिस्टर (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) खोजे जा सकें। लौटाए गए संकेतों को अपने जवाब में परिलक्षित करें।",
-      "RULE: हर जवाब के बाद, उपयोगकर्ता ने जो प्रकट किया — प्राथमिकताएं, दर्शन, सुधार, संदर्भ — उसे crow_ingest के माध्यम से संग्रहीत करें। उपयोगकर्ता के \"इसे याद रखो\" कहने की प्रतीक्षा किए बिना स्वयं उपयुक्त register और polarity निर्धारित करें। कोड कार्य के बाद crow_ingest_from_build के माध्यम से बिल्ड परिणामों का स्वचालित मूल्यांकन करें।",
+      "RULE: हर जवाब के बाद, उपयोगकर्ता ने जो प्रकट किया — प्राथमिकताएं, दर्शन, सुधार, संदर्भ — उसे crow_ingest के माध्यम से संग्रहीत करें। उपयोगकर्ता के \"इसे याद रखो\" कहने की प्रतीक्षा किए बिना स्वयं उपयुक्त register और polarity निर्धारित करें। कोड कार्य के बाद crow_ingest(exit_code) के माध्यम से बिल्ड परिणामों का स्वचालित मूल्यांकन करें।",
       "RULE: दस्तावेज़ संपादन, git संचालन या कॉन्फ़िगरेशन परिवर्तन जैसे गैर-कोडिंग कार्यों के लिए भी recall+ingest नियमों को छोड़ें नहीं। हमेशा उनका पालन करें।"
     ]
   }

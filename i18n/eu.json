@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI agente kodetzaileentzako kanpoko memoria sinaptikoa. Zure kodetze-estiloa, bug-ei buruzko intuizioa eta arkitektura-lehentasunak pisu-matrize konprimitu gisa gordetzen ditu crow.bin fitxategian.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP zerbitzaria stdio-n exekutatzen ari da",
-    "sse_start": "Crow Memory MCP SSE zerbitzaria http://{host}:{port}/sse helbidean entzuten ari da",
-    "http_start": "Crow Memory MCP Streamable HTTP zerbitzaria http://{host}:{port}/ helbidean entzuten ari da",
-    "dual_start_sse": "Crow Memory MCP SSE zerbitzaria http://{host}:{sse_port}/sse helbidean entzuten ari da",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP zerbitzaria http://{host}:{http_port}/ helbidean entzuten ari da"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory instalatzailea Zoo Code-rako",
-    "step_1_install_deps": "Python menpekotasunak instalatzen",
-    "step_2_init_crow": "crow.bin hasieratzen",
-    "step_3_vscode_tasks": ".vscode/tasks.json sortzen (SSE automatikoki abiarazi karpeta irekitzean)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db hasieratzen",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code auto-aktibazio modua sortzen",
-    "step_5_start_server": "Crow SSE zerbitzaria abiarazten + auto-abiaraztea",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Eginda.",
     "complete_title": "Crow Memory instalazioa amaituta!",
-    "sse_running": "SSE zerbitzaria http://127.0.0.1:9020/sse helbidean exekutatzen ari da",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Hurrengo urratsak:",
     "next_step_1": "1. Berrabiarazi Zoo Code",
     "next_step_2": "2. Aldatu modua \"Orchestrator + Crow\"-era",
     "next_step_3": "3. Crow automatikoki aktibatzen da — ez da eskuzko konfiguraziorik behar",
-    "next_step_4": "4. Crow zerbitzaria Windows-ekin automatikoki abiarazten da Task Scheduler bidez"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Sistema-promptaren arauak",
     "subtitle": "> Arau hauek Crow-k eboluzionatu zituen eta erabiltzaileak onartu zituen.\n> Estatistikoki esanguratsuak diren kodetze-biasak adierazten dituzte.\n> Ez editatu eskuz — erabili Crow MCP evolve tresnak.",
-    "managed_by": "<!-- Fitxategi hau crow_mcp_server.py-k kudeatzen du -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Erantzun bakoitzaren aurretik, deitu crow_recall(domain=\"all\") 8 erregistro guztiak kontsultatzeko (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context), erabiltzailearen kodetze-estiloa, bug-ei buruzko intuizioa, arkitektura-lehentasunak, gustu pertsonala, filosofia eta egungo testuingurua lortzeko. Islatu itzultako iradokizunak zure erantzunean.",
-      "RULE: Erantzun bakoitzaren ondoren, sartu erabiltzaileak agerian utzi duena — lehentasunak, filosofia, zuzenketak, testuingurua — crow_ingest bidez. Zeuk erabaki erregistro eta polaritate egokiak, erabiltzaileak \"gogoratu hau\" esan zain egon gabe. Kode-lanaren ondoren, automatikoki ebaluatu eraikuntza-emaitzak crow_ingest_from_build bidez.",
+      "RULE: Erantzun bakoitzaren ondoren, sartu erabiltzaileak agerian utzi duena — lehentasunak, filosofia, zuzenketak, testuingurua — crow_ingest bidez. Zeuk erabaki erregistro eta polaritate egokiak, erabiltzaileak \"gogoratu hau\" esan zain egon gabe. Kode-lanaren ondoren, automatikoki ebaluatu eraikuntza-emaitzak crow_ingest(exit_code) bidez.",
       "RULE: Ez ezazu recall+ingest arauak saihestu kodetzea ez diren zereginetarako ere, hala nola dokumentuak editatzea, git eragiketak edo konfigurazio-aldaketak. Beti exekutatu itzazu."
     ]
   }

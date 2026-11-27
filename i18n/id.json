@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Memori sinaptik eksternal untuk agen pengkodean AI. Menyimpan gaya pengkodean, intuisi bug, dan preferensi arsitektur sebagai matriks bobot terkompresi di crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Server MCP Crow Memory berjalan di stdio",
-    "sse_start": "Server MCP SSE Crow Memory mendengarkan di http://{host}:{port}/sse",
-    "http_start": "Server MCP Streamable HTTP Crow Memory mendengarkan di http://{host}:{port}/",
-    "dual_start_sse": "Server MCP SSE Crow Memory mendengarkan di http://{host}:{sse_port}/sse",
-    "dual_start_http": "Server MCP Streamable HTTP Crow Memory mendengarkan di http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Pemasang Crow Memory untuk Zoo Code",
-    "step_1_install_deps": "Memasang dependensi Python",
-    "step_2_init_crow": "Menginisialisasi crow.bin",
-    "step_3_vscode_tasks": "Membuat .vscode/tasks.json (SSE mulai otomatis saat folder dibuka)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Menginisialisasi crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Membuat mode aktivasi otomatis Zoo Code",
-    "step_5_start_server": "Memulai server SSE Crow + mulai otomatis",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Selesai.",
     "complete_title": "Pemasangan Crow Memory selesai!",
-    "sse_running": "Server SSE berjalan di http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Langkah selanjutnya:",
     "next_step_1": "1. Mulai ulang Zoo Code",
     "next_step_2": "2. Beralih ke mode \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow aktif otomatis — tanpa pengaturan manual",
-    "next_step_4": "4. Server Crow mulai otomatis dengan Windows melalui Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Aturan Prompt Sistem",
     "subtitle": "> Aturan ini dievolusikan oleh Crow dan disetujui pengguna.\n> Aturan ini mewakili bias pengkodean yang signifikan secara statistik.\n> Jangan edit secara manual — gunakan alat evolusi Crow MCP.",
-    "managed_by": "<!-- File ini dikelola oleh crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Sebelum setiap respons, panggil crow_recall(domain=\"all\") untuk memeriksa ke-8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) tentang gaya pengkodean, intuisi bug, preferensi arsitektur, selera pribadi, filosofi, dan konteks saat ini pengguna. Refleksikan petunjuk yang dikembalikan dalam respons Anda.",
-      "RULE: Setelah setiap respons, telan apa yang diungkapkan pengguna — preferensi, filosofi, koreksi, konteks — melalui crow_ingest. Tentukan register dan polaritas yang tepat sendiri tanpa menunggu pengguna berkata \"ingat ini.\" Setelah pekerjaan kode, evaluasi hasil build secara otomatis melalui crow_ingest_from_build.",
+      "RULE: Setelah setiap respons, telan apa yang diungkapkan pengguna — preferensi, filosofi, koreksi, konteks — melalui crow_ingest. Tentukan register dan polaritas yang tepat sendiri tanpa menunggu pengguna berkata \"ingat ini.\" Setelah pekerjaan kode, evaluasi hasil build secara otomatis melalui crow_ingest(exit_code).",
       "RULE: Jangan lewati aturan recall+ingest bahkan untuk tugas non-pengkodean seperti pengeditan dokumen, operasi git, atau perubahan konfigurasi. Selalu jalankan keduanya."
     ]
   }

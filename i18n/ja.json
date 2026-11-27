@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AIコーディングエージェント用の外部シナプティックメモリ。コーディングスタイル、バグ直感、アーキテクチャの好みをcrow.binに圧縮重み行列として保存します。",
+    "instructions": "Crow Memory — AIコーディングエージェント用の外部シナプティックメモリ。コーディングスタイル、バグ直感、アーキテクチャの好みをローカルのcrow.dbファイルに保存します。",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCPサーバーがstdioで実行中です",
-    "sse_start": "Crow Memory MCP SSEサーバーが http://{host}:{port}/sse で待受中です",
-    "http_start": "Crow Memory MCP Streamable HTTPサーバーが http://{host}:{port}/ で待受中です",
-    "dual_start_sse": "Crow Memory MCP SSEサーバーが http://{host}:{sse_port}/sse で待受中です",
-    "dual_start_http": "Crow Memory MCP Streamable HTTPサーバーが http://{host}:{http_port}/ で待受中です"
+    "sse_start": "Crow Memory MCP stdioサーバーが起動しました (プロトコル 2025-03-26)",
+    "http_start": "Crow Memory MCP stdioサーバーが起動しました (プロトコル 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdioサーバーが起動しました (プロトコル 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdioサーバーが起動しました (プロトコル 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code用 Crow Memory インストーラー",
-    "step_1_install_deps": "Python依存関係をインストール中",
-    "step_2_init_crow": "crow.binを初期化中",
-    "step_3_vscode_tasks": ".vscode/tasks.jsonを作成中（フォルダオープン時にSSE自動起動）",
+    "step_1_install_deps": "crowバイナリをインストール中",
+    "step_2_init_crow": "crow.dbを初期化中",
+    "step_3_vscode_tasks": "フック設定を展開中 (セッション開始時にcrow hookを実行)",
     "step_4_custom_mode": "Zoo Code自動アクティベーションモードを作成中",
-    "step_5_start_server": "Crow SSEサーバーを起動中 + 自動起動設定中",
+    "step_5_start_server": "アダプタとcrow MCPエントリを展開中 (起動するサーバーはありません)",
     "step_done": "完了。",
     "complete_title": "Crow Memoryのインストールが完了しました！",
-    "sse_running": "SSEサーバーが http://127.0.0.1:9020/sse で実行中です",
+    "sse_running": "サーバーは実行されていません: crow serve-stdioはMCPセションごとに生成されます",
     "next_steps_label": "次のステップ:",
     "next_step_1": "1. Zoo Codeを再起動してください",
     "next_step_2": "2. モードを「Orchestrator + Crow」に切り替えてください",
     "next_step_3": "3. Crowが自動的にアクティブになります — 手動設定は不要です",
-    "next_step_4": "4. CrowサーバーはTask SchedulerによりWindowsとともに自動起動します"
+    "next_step_4": "4. メモリは即座に動作します。サーバーやスケジューラーは不要です"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — システムプロンプトルール",
     "subtitle": "> これらのルールはCrowによって進化され、ユーザーの承認を得ています。\n> 統計的に有意なコーディングバイアスを表します。\n> 手動で編集しないでください — Crow MCP進化ツールを使用してください。",
-    "managed_by": "<!-- このファイルはcrow_mcp_server.pyによって管理されています -->",
+    "managed_by": "<!-- このファイルはネイティブのcrowバイナリによって管理されています -->",
     "default_rules": [
       "RULE: 応答する前に毎回、crow_recall(domain=\"all\")を呼び出して、ユーザーのコーディングスタイル、バグ直感、アーキテクチャの好み、個人的な趣向、哲学、現在のコンテキストについて8つのレジスタ（style、bug、arch、context、life_pref、life_avoid、life_phil、life_context）をすべて照会してください。返されたヒントを応答に反映してください。",
-      "RULE: 応答した後で毎回、ユーザーが明らかにした好み、哲学、修正、コンテキストをcrow_ingestで取り込んでください。ユーザーが「覚えておいて」と言うのを待たず、適切なregisterとpolarityを自分で判断してください。コード作業の後は、crow_ingest_from_buildでビルド結果を自動評価してください。",
+      "RULE: 応答した後で毎回、ユーザーが明らかにした好み、哲学、修正、コンテキストをcrow_ingestで取り込んでください。ユーザーが「覚えておいて」と言うのを待たず、適切なregisterとpolarityを自分で判断してください。コード作業の後は、crow_ingest(exit_code)でビルド結果を自動評価してください。",
       "RULE: ドキュメント編集、git操作、設定変更などのコーディング以外のタスクでもrecall+ingestルールをスキップしないでください。常に実行してください。"
     ]
   }

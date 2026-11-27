@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI కోడింగ్ ఏజెంట్ల కోసం బాహ్య సినాప్టిక్ మెమరీ. మీ కోడింగ్ శైలి, బగ్ అంతర్దృష్టి, మరియు ఆర్కిటెక్చర్ ప్రాధాన్యతలను crow.bin లో సంక్షిప్త బరువు మాత్రికలుగా నిల్వ చేస్తుంది.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP సర్వర్ stdio పై నడుస్తోంది",
-    "sse_start": "Crow Memory MCP SSE సర్వర్ http://{host}:{port}/sse వద్ద వినిపిస్తోంది",
-    "http_start": "Crow Memory MCP Streamable HTTP సర్వర్ http://{host}:{port}/ వద్ద వినిపిస్తోంది",
-    "dual_start_sse": "Crow Memory MCP SSE సర్వర్ http://{host}:{sse_port}/sse వద్ద వినిపిస్తోంది",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP సర్వర్ http://{host}:{http_port}/ వద్ద వినిపిస్తోంది"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code కోసం Crow Memory ఇన్‌స్టాలర్",
-    "step_1_install_deps": "Python డిపెండెన్సీలను ఇన్‌స్టాల్ చేస్తోంది",
-    "step_2_init_crow": "crow.bin ను ప్రారంభిస్తోంది",
-    "step_3_vscode_tasks": ".vscode/tasks.json సృష్టిస్తోంది (ఫోల్డర్ తెరిచినప్పుడు SSE స్వయంచాలక ప్రారంభం)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db ను ప్రారంభిస్తోంది",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code స్వయంచాలక యాక్టివేషన్ మోడ్‌ను సృష్టిస్తోంది",
-    "step_5_start_server": "Crow SSE సర్వర్‌ను ప్రారంభిస్తోంది + స్వయంచాలక ప్రారంభం",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "పూర్తయింది.",
     "complete_title": "Crow Memory ఇన్‌స్టాలేషన్ పూర్తయింది!",
-    "sse_running": "SSE సర్వర్ http://127.0.0.1:9020/sse వద్ద నడుస్తోంది",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "తదుపరి దశలు:",
     "next_step_1": "1. Zoo Code ను పునఃప్రారంభించండి",
     "next_step_2": "2. మోడ్‌ను \"Orchestrator + Crow\" కు మార్చండి",
     "next_step_3": "3. Crow స్వయంచాలకంగా యాక్టివేట్ అవుతుంది — మాన్యువల్ సెటప్ అవసరం లేదు",
-    "next_step_4": "4. Task Scheduler ద్వారా Windows తో పాటు Crow సర్వర్ స్వయంచాలకంగా ప్రారంభమవుతుంది"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — సిస్టమ్ ప్రాంప్ట్ నియమాలు",
     "subtitle": "> ఈ నియమాలు Crow చే పరిణామం చెంది వినియోగదారు ఆమోదించారు.\n> అవి గణాంకపరంగా ముఖ్యమైన కోడింగ్ బైయస్‌లను సూచిస్తాయి.\n> మాన్యువల్‌గా సవరించవద్దు — Crow MCP evolve సాధనాలను ఉపయోగించండి.",
-    "managed_by": "<!-- ఈ ఫైల్ crow_mcp_server.py ద్వారా నిర్వహించబడుతుంది -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: ప్రతి ప్రతిస్పందనకు ముందు, వినియోగదారు కోడింగ్ శైలి, బగ్ అంతర్దృష్టి, ఆర్కిటెక్చర్ ప్రాధాన్యతలు, వ్యక్తిగత రుచి, తత్వశాస్త్రం, మరియు ప్రస్తుత సందర్భం కోసం మొత్తం 8 registerలను (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) ప్రశ్నించడానికి crow_recall(domain=\"all\") పిలవండి. తిరిగి వచ్చిన సూచనలను మీ ప్రతిస్పందనలో ప్రతిబింబించండి.",
-      "RULE: ప్రతి ప్రతిస్పందన తర్వాత, వినియోగదారు వెల్లడించినది — ప్రాధాన్యతలు, తత్వశాస్త్రం, సవరణలు, సందర్భం — crow_ingest ద్వారా ఇంజెస్ట్ చేయండి. వినియోగదారు \"దీన్ని గుర్తుంచుకో\" అని చెప్పే వరకు వేచి ఉండకుండా సరైన register మరియు polarity ను మీరే నిర్ణయించుకోండి. కోడ్ పని తర్వాత, crow_ingest_from_build ద్వారా build ఫలితాలను స్వయంచాలకంగా అంచనా వేయండి.",
+      "RULE: ప్రతి ప్రతిస్పందన తర్వాత, వినియోగదారు వెల్లడించినది — ప్రాధాన్యతలు, తత్వశాస్త్రం, సవరణలు, సందర్భం — crow_ingest ద్వారా ఇంజెస్ట్ చేయండి. వినియోగదారు \"దీన్ని గుర్తుంచుకో\" అని చెప్పే వరకు వేచి ఉండకుండా సరైన register మరియు polarity ను మీరే నిర్ణయించుకోండి. కోడ్ పని తర్వాత, crow_ingest(exit_code) ద్వారా build ఫలితాలను స్వయంచాలకంగా అంచనా వేయండి.",
       "RULE: పత్రాల సవరణ, git కార్యకలాపాలు, లేదా కాన్ఫిగరేషన్ మార్పులు వంటి కోడింగ్-యేతర పనులకు కూడా recall+ingest నియమాలను దాటవేయవద్దు. ఎల్లప్పుడూ అమలు చేయండి."
     ]
   }

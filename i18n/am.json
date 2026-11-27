@@ -6,7 +6,7 @@
     "last_updated": "2026-11-24"
   },
   "server": {
-    "instructions": "Crow Memory — ለሰው ሰራሽ አስተውሎት ኮድ ኤጀንቶች የውጪ ሲናፕስ ትውስታ። የእርስዎን የኮድ አጻጻፍ ስልት፣ የስህተት ግንዛቤ እና የአርክቴክቸር ምርጫዎች በተጨመቁ የክብደት ማትሪክስ መልክ በ crow.bin ውስጥ ያስቀምጣል።",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
     "prompts": {
       "crow_memory_bias": {
         "description": "በራስ-ሰር የሚገባ የ Crow Memory አድልዎ ብሎክ። የእርስዎን የኮድ አጻጻፍ ስልት፣ ምርጫዎች እና የዳበሉ ደንቦች ይዟል። አስተናጋጁ በክፍለ-ጊዜ መጀመሪያ ላይ ይህንን መጫን አለበት።",
@@ -74,34 +74,34 @@
   },
   "cli": {
     "stdio_start": "Crow Memory MCP አገልጋይ በ stdio ላይ እየሰራ ነው",
-    "sse_start": "Crow Memory MCP SSE አገልጋይ በ http://{host}:{port}/sse ላይ እያዳመጠ ነው",
-    "http_start": "Crow Memory MCP Streamable HTTP አገልጋይ በ http://{host}:{port}/ ላይ እያዳመጠ ነው",
-    "dual_start_sse": "Crow Memory MCP SSE አገልጋይ በ http://{host}:{sse_port}/sse ላይ እያዳመጠ ነው",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP አገልጋይ በ http://{host}:{http_port}/ ላይ እያዳመጠ ነው"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
   "installer": {
     "banner_title": "የ Zoo Code የ Crow Memory ገጣሚ",
-    "step_1_install_deps": "የ Python ጥገኛዎችን በመጫን ላይ",
-    "step_2_init_crow": "crow.bin ን በማስጀመር ላይ",
-    "step_3_vscode_tasks": ".vscode/tasks.json በመፍጠር ላይ (አቃፊ ሲከፈት SSE በራስ-ሰር እንዲጀምር)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db ን በማስጀመር ላይ",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "የ Zoo Code ራስ-ነቃ ሁነታ በመፍጠር ላይ",
-    "step_5_start_server": "የ Crow SSE አገልጋይን በማስጀመር ላይ + ራስ-ሰር መጀመር",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "ተጠናቅቋል።",
     "complete_title": "የ Crow Memory ጭነት ተጠናቅቋል!",
-    "sse_running": "SSE አገልጋይ በ http://127.0.0.1:9020/sse ላይ እየሰራ ነው",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "ቀጣይ እርምጃዎች፦",
     "next_step_1": "1. Zoo Code ን እንደገና ያስጀምሩ",
     "next_step_2": "2. ሁነታውን ወደ \"Orchestrator + Crow\" ይቀይሩ",
     "next_step_3": "3. Crow በራስ-ሰር ይነቃል — በእጅ ማዋቀር አያስፈልግም",
-    "next_step_4": "4. የ Crow አገልጋይ ከ Windows ጋር በ Task Scheduler በራስ-ሰር ይጀምራል"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
   "system_prompt": {
     "header": "# Crow Memory — የስርዓት ፕሮምፕት ደንቦች",
     "subtitle": "> እነዚህ ደንቦች በ Crow የዳበሉ እና በተጠቃሚው የጸደቁ ናቸው።\n> ስታቲስቲካዊ ጉልህ የሆኑ የኮድ አድልዎዎችን ይወክላሉ።\n> በእጅ አያርትዑ — የ Crow MCP evolve መሳሪያዎችን ይጠቀሙ።",
-    "managed_by": "<!-- ይህ ፋይል በ crow_mcp_server.py ይተዳደራል -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: ከእያንዳንዱ መልስ በፊት crow_recall(domain=\"all\") ን ይጥሩ እና ሁሉንም 8 መዝገቦች (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) ለተጠቃሚው የኮድ አጻጻፍ ስልት፣ የስህተት ግንዛቤ፣ የአርክቴክቸር ምርጫዎች፣ የግል ጣዕም፣ ፍልስፍና እና የአሁኑ ዐውድ ይጠይቁ። የተመለሱትን ፍንጮች በመልስዎ ውስጥ ያንጸባርቁ።",
-      "RULE: ከእያንዳንዱ መልስ በኋላ ተጠቃሚው የገለጸውን — ምርጫዎች፣ ፍልስፍና፣ እርማቶች፣ ዐውድ — በ crow_ingest ያስገቡ። ተጠቃሚው \"ይህን አስታውስ\" እስኪል ሳይጠብቁ ተገቢውን መዝገብና አድልዎ ራስዎ ይወስኑ። ከኮድ ስራ በኋላ የግንባታ ውጤቶችን በ crow_ingest_from_build በራስ-ሰር ይገምግሙ።",
+      "RULE: ከእያንዳንዱ መልስ በኋላ ተጠቃሚው የገለጸውን — ምርጫዎች፣ ፍልስፍና፣ እርማቶች፣ ዐውድ — በ crow_ingest ያስገቡ። ተጠቃሚው \"ይህን አስታውስ\" እስኪል ሳይጠብቁ ተገቢውን መዝገብና አድልዎ ራስዎ ይወስኑ። ከኮድ ስራ በኋላ የግንባታ ውጤቶችን በ crow_ingest(exit_code) በራስ-ሰር ይገምግሙ።",
       "RULE: እንደ ሰነድ ማርትዕ፣ git ስራዎች ወይም የማዋቀሪያ ለውጦች ላሉ ኮድ-ያልሆኑ ተግባራትም ቢሆን የማስታወስና ማስገባት ደንቦችን አይዘልሉ። ሁልጊዜ ያከናውኗቸው።"
     ]
   }

@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — د AI کوډینګ اجنټونو لپاره بهرنۍ سیناپټیک یادښت. ستاسو د کوډینګ سټایل، د باګ اړوند الهام او معماري غوره توبونه په crow.bin کې د فشرده وزن میټریکونو په توګه ذخیره کوي.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "د Crow Memory MCP سرور پر stdio روان دی",
-    "sse_start": "د Crow Memory MCP SSE سرور پر http://{host}:{port}/sse اوریدل کوي",
-    "http_start": "د Crow Memory MCP Streamable HTTP سرور پر http://{host}:{port}/ اوریدل کوي",
-    "dual_start_sse": "د Crow Memory MCP SSE سرور پر http://{host}:{sse_port}/sse اوریدل کوي",
-    "dual_start_http": "د Crow Memory MCP Streamable HTTP سرور پر http://{host}:{http_port}/ اوریدل کوي"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "د Zoo Code لپاره د Crow Memory نصبونکی",
-    "step_1_install_deps": "د Python انحصارونه نصب کیږي",
-    "step_2_init_crow": "crow.bin پیل کیږي",
-    "step_3_vscode_tasks": ".vscode/tasks.json جوړیږي (کله چې فولډر پرانیستل شي SSE په اتوماتیک پیل کیږي)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db پیل کیږي",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "د Zoo Code اتوماتیک فعالولو حالت جوړیږي",
-    "step_5_start_server": "د Crow SSE سرور پیلول + اتوماتیک پیل",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "ترسره شو.",
     "complete_title": "د Crow Memory نصب بشپړ شو!",
-    "sse_running": "SSE سرور پر http://127.0.0.1:9020/sse روان دی",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "بل ګامونه:",
     "next_step_1": "۱. Zoo Code بیا پیل کړئ",
     "next_step_2": "۲. حالت \"Orchestrator + Crow\" ته بدل کړئ",
     "next_step_3": "۳. Crow په اتوماتیک فعالیږي — لاسي ترتیب ته اړتیا نشته",
-    "next_step_4": "۴. د Task Scheduler له لارې د Windows سره Crow سرور په اتوماتیک پیل کیږي"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — د system prompt قواعد",
     "subtitle": "> دا قواعد د Crow لخوا پراختیا موندلي او د کاروونکي لخوا تصویب شوي.\n> دوی د احصایې له پلوه مهم د کوډینګ تعصبات استازیتوب کوي.\n> په لاسي ډول یې مه سمه کړئ — د Crow MCP evolve وسیلې وکاروئ.",
-    "managed_by": "<!-- دا فایل د crow_mcp_server.py لخوا مدیریت کیږي -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: د هر ځواب څخه مخکې crow_recall(domain=\"all\") زنګ ووهئ ترڅو د کاروونکي د کوډینګ سټایل، د باګ الهام، معماري غوره توب، شخصي خوښۍ، فلسفې او اوسني متن لپاره ټول ۸ راجسترونه (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) وپوښتل شي. بیرته راغلې اشارې په خپل ځواب کې منعکس کړئ.",
-      "RULE: د هر ځواب وروسته، هغه څه چې کاروونکي ښودلي دي — غوره توبونه، فلسفه، سمونې، متن — د crow_ingest له لارې ذخیره کړئ. د کاروونکي د \"دا یاد ساته\" ویلو ته له انتظار پرته، مناسب register او polarity پخپله وټاکئ. د کوډ له کار وروسته، د crow_ingest_from_build له لارې د build پایلې په اتوماتیک ډول ارزوئ.",
+      "RULE: د هر ځواب وروسته، هغه څه چې کاروونکي ښودلي دي — غوره توبونه، فلسفه، سمونې، متن — د crow_ingest له لارې ذخیره کړئ. د کاروونکي د \"دا یاد ساته\" ویلو ته له انتظار پرته، مناسب register او polarity پخپله وټاکئ. د کوډ له کار وروسته، د crow_ingest(exit_code) له لارې د build پایلې په اتوماتیک ډول ارزوئ.",
       "RULE: د اسنادو سمون، git کارونه یا د کنفیګریشن بدلونونو په څېر غیر کوډینګ کارونو لپاره هم recall+ingest قواعد مه پریږدئ. تل یې پلي کوئ."
     ]
   }

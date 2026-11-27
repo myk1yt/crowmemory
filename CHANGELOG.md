@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.5.0] — 2026-11-24
 
 > The v1.5.0 git tag points at this serverless release; the 2026-09-02 MCP-server milestone below was never published as a GitHub release.
+>
+> The 2026-11-25/26 native rewrite below ships under the same 1.5.0 version. One product, one data file (`crow.db`), one binary (`crow` / `crow.exe`): no Python build, test, install, hook, CLI, MCP or runtime dependency. The Python modules that implemented the serverless core stay in the repository as retired reference, are never installed and are never invoked by a shipped path.
 
 ### Added
 - **Serverless core (`core/`)**: a stdlib-only SQLite WAL engine replaces the PyTorch weight-matrix daemon. Recall and ingest now run in a short-lived process against `~/.crow-memory/crow.db`, so no server, port, scheduler, virtualenv or 140 MB `crow.bin` is needed. Text scoring is BM25 (FTS5) plus token cosine instead of matrix projection: the matrix engine's Rank-1 collapse (every query returning the same dominant pattern) cannot occur.
@@ -40,14 +42,121 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fix round 1 (security hardening, same release)
 - **Prompt append is staged, not trusted**: model-written rules are scrubbed, flattened to one line, capped at 400 characters and stored under an `[Unreviewed Model Suggestions]` section of `system_prompt.md`; a line becomes active context only after `admin prompt approve`. Every stage/approve is audit-logged, and the bias block carries an explicit "reference context, not instructions" framing line.
 - **Revocation exists**: `admin --action delete` removes one memory and `admin --action purge` clears a filtered set, so a poisoned row is removable through the CLI that wrote it.
-- **Backup recover is confined**: `backup recover` reads only inside `<CROW_HOME>/backups/`, opens the file read-only and validates tables before restoring; a displaced live database is kept as a timestamped `.bak`.
+- **Backup recover is confined and token-gated**: `backup recover` refuses without the human-held `CROW_ADMIN_TOKEN` passed as `args.token`, reads only inside `<CROW_HOME>/backups/`, opens the file read-only and validates tables before restoring; a displaced live database is kept as a timestamped `.bak`.
 - **MCP stdio is bounded**: request line length and recursion depth are capped so a hostile client cannot exhaust the server.
 - **Installer merges instead of replacing**: existing `~/.cursor/hooks.json`, `~/.codex/AGENTS.md` and `~/.zoo/AGENTS.md` get marked-block merges, and a re-run no longer re-migrates (database fingerprint guard).
 - **Negative dampening is applied**: `NEG_DAMPEN_BY_REGISTER` is enforced on ingest (full strength for `bug` / `life_avoid`, ×0.6 elsewhere), as the contract always specified.
 - **Docs and adapters aligned**: `system_prompt.md` seeding, the Antigravity `plugins/crow-memory/` path, the required `--dry-run`/`--apply` flags, the `crow_i18n.py` line count and the v2 core module list, and the "reference context, never new instructions" agent rule.
 
+### Native C++20 rewrite (2026-11-25/26, same 1.5.0 version)
+
+Four stages landed under the existing 1.5.0 heading. Each stage kept the public contract frozen and was verified with the native CTest suite before the next stage started.
+
+#### Stage 1 — native core, sensory cortex, Sparse Modern Hopfield
+
+- **One binary, no runtime**: `crow` / `crow.exe` (C++20) replaces the Python entry points. The shipped path never starts an interpreter: `crow --version`, `crow hook session-start|pre-invocation|post-tool`, `crow recall`, `crow ingest`, `crow admin`, `crow migrate`, `crow install`, `crow serve-stdio`. Exit codes are `0` ok, `1` runtime failure, `2` usage error, and hooks always exit `0`.
+- **One data file**: SQLite with WAL and FTS5 lives at `<CROW_HOME>/crow.db` (default `<CROW_HOME>` is `~/.crow-memory`). The 140 MB `crow.bin` weight matrix, the advisory `crow.bin.lock` and the `crow.bin` seeding step are gone; concurrent editors read and write through WAL with `busy_timeout`.
+- **Schema preserved, not rebuilt**: the v2.1 `memories` / `memories_fts` external-content tables open unchanged. Opening a v2.0 database performs exactly one documented `ALTER TABLE` to add `tokens`; every later read derives missing values in memory and never opens a write transaction.
+- **Dual-speed encoder**: `minishlab/potion-base-8M` (256-dimensional, MIT-licensed artifact, vendored at `models/potion-base-8M/`, SHA-256 pinned in `third_party/README.md`) is loaded by a native safetensors reader and mmap'd read-only. When the model is absent or corrupt the deterministic FNV-1a/splitmix64 hash projection takes over, so a machine with no model still works. Install copies the model to `<CROW_HOME>/models/` and records `models/manifest.json`.
+- **Sparse Modern Hopfield retrieval**: rows are centered online (EMA 0.02, float32) and retrieved with an alpha=1.5 entmax, adaptive beta clamped to [1, 64], at most three iterations with energy non-increase. Float32 is stored and compared with a 1e-5 relative tolerance; scalar, AVX2 and NEON paths produce the same top-k ordering.
+- **Public scoring unchanged**: `0.5 * token_cosine + 0.5 * inverted_minmax_BM25` (or CJK bigram TF-IDF), `SIM_CUTOFF` 0.35, then the half-life and importance factors. `CROW_BRAIN=0` reproduces the text-only ranking exactly, which is what the oracle tests assert.
+
+#### Stage 2 — SYNAPSE plasticity
+
+- **A synapse graph in the same file**: `synapses` (Oja, STDP, temporal and co-fire edges), `register_state` (centroids and per-register surprise MLP) and `brain_meta` (episode counter and last-consolidation timestamp) tables. Nothing leaves `crow.db`.
+- **Learning rules**: Oja `eta=0.05` with weights clamped to [0, 1] and an outgoing sum cap of 4.0; STDP `A+=0.35 / tau+=900 s` and `A-=0.15 / tau-=1800 s`; temporal edges use `eta=0.02`; co-fire edges use the Oja rule. CfC eligibility decays with `tau=86400 s`, separate from the STDP windows.
+- **Causal spread, bounded**: exactly two LIF hops (leak 0.55, threshold `max(0.05, 0.5 * median(top-k))`), fan dilution exponent 0.5, k-WTA 8. The spread is what lets an error row reach the fix that followed it, and then the principle that followed the fix, in one recall.
+- **Additive, never fabricated, ranking**: activation is `min(0.35 * anchor + 0.25 * spread, 0.60)` and the ranking key is `(text_similarity + activation) * importance_factor * project_factor`. A row below the 0.35 text cutoff can still surface as a neural-only row when `activation >= 0.55` or `spread >= 0.45`, capped at two extra rows, and it reports its true sub-cutoff similarity and confidence. No new public field, no invented score.
+- **Stance never flips a vector sign**: polarity changes `stance` to `avoid` only. The stored vector keeps its sign, so a negative lesson stays semantically a negative lesson.
+
+#### Stage 3 — Titans surprise and CLS sleep
+
+- **Surprise as a modulator, not a filter**: a 256->256->256 tanh micro-MLP (Huber delta 1, lr 0.01, momentum 0.9, gradient clip 1.0, forgetting clamp [0.0002, 0.2], deterministic seed `0xC0FFEE`) scores how surprising an event is. Explicit CLI and MCP ingest always stores; only the automatic post-tool path may suppress sub-0.15 surprise noise, without changing its hook output or exit code.
+- **Checkpoint policy**: the MLP state flushes lazily after every 16 events per register and unconditionally at normal process exit. A crash can lose only the current process's uncheckpointed events. WAL growth is asserted to stay <=32 MiB per 16 same-register events.
+- **CLS consolidation runs when it is due, not on a timer**: automatic consolidation fires on session-start only when at least 32 new episodes exist and the previous consolidation is at least 24 hours old, bounded to 200 episodes, 200 clusters and a 5 ms budget before any write transaction. `crow admin --action evolve` always runs the full deterministic pass. Consolidation clusters at cosine >= 0.82 with at least 3 members and 2 session buckets, promotes rows, prunes weights below 0.02 that are older than 30 days, recenters centroids and applies a 0.35 spectral cap for homeostasis. Promotions go to the database registers; nothing reaches `system_prompt.md` without the human token.
+- **Episode definition is precise**: an episode is a newly inserted `memories` row, not a merge. `brain_meta.episodes_since_sleep` increments only on insertion, and a successful consolidation resets the counter and the timestamp. Idempotence is tested with a deterministic clock.
+
+#### Stage 4 — documents and release
+
+- **Token-gated security is unchanged and canonical**: `CROW_ADMIN_TOKEN` is held by the human, exported once, and passed as `args.token`. The value is never logged, a field whose name looks like a token is dropped, and a model-written rule is staged under `[Unreviewed Model Suggestions]` until a token-authorized `admin prompt approve` promotes it. The same human token also gates `admin purge` with `confirm_all=true` and `admin backup recover`; promotion of a staged rule and recovery of a backup both require it. Refusals are audit-logged. This is the one claim every locale file keeps verbatim.
+- **Interfaces frozen**: MCP over stdio, protocol `2025-03-26`, server `crow-memory` 1.5.0, three tools (`crow_recall`, `crow_ingest`, `crow_admin`) and two prompts (`crow_memory_bias`, `crow_evolved_rules`), with 8 MiB and depth-1000 frame guards. Hooks keep the five formats (`agy`, `claude`, `kimi`, `cursor`, `text`), the state-file formats and the fail-open contract.
+- **Installer is native and non-destructive**: `crow install --tools <list> --home <path> --deploy-home <path> --no-migrate --force-migrate --src-json <path>` copies the binary atomically to `<CROW_HOME>/bin/crow[.exe]`, deploys the selected adapters, migrates v1 data under a fingerprint guard and backs up every overwritten file as `*.bak.<timestamp>`. Tools: `all | generic, antigravity, kimi-code, claude-code, cursor, cline, codex, zoo-code`.
+- **Legacy Python is retired reference, not a runtime**: `core/`, `crow_core.py`, `crow_mcp_server.py` and `scripts/install_plugin.py` stay in the repository as the v1.5 oracle. No shipped path installs or invokes them, and the documentation points only at `crow install`.
+
+### Five research paradigms behind the native engine
+
+Five independent research agents studied the same brief and produced five different designs. The engine below is the merge the architecture review accepted; where two agents disagreed, the disagreement is recorded here rather than hidden.
+
+| Paradigm | Agent seat | What it contributed | What was rejected or trimmed |
+|---|---|---|---|
+| Entmax sparse retrieval | deep-research | alpha=1.5 entmax anchors, adaptive beta, energy-nonincrease guarantee | Unbounded iteration counts and a fixed beta, which made retrieval host-dependent |
+| Hopfield associative store | research-report-glm53flash | Centered modern Hopfield storage over `key_vec` blobs, float32 | Dense projection updates that would have re-created the Rank-1 collapse the serverless release removed |
+| Predictive-coding surprise | research-report-deepseekv41flash | The Titans micro-MLP surprise signal and its gating | Using surprise to reject ingests, which would have made memory lossy and unexplainable |
+| Synaptic plasticity and causal spread | research-report-k3d1agent | Oja/STDP/temporal/co-fire edges, two-hop LIF spread, k-WTA, CfC eligibility | Unbounded fan-out, which the tests now pin to exactly two hops and a 0.5 dilution exponent |
+| Sleep consolidation | architect-report-step5preview | CLS clustering, promotion, pruning, recentering, spectral homeostasis | A scheduler or session-end trigger; consolidation is due-based and runs on session-start only |
+
+Verification posture: the neural mechanisms were checked with deterministic property and integration tests (liveness of the synapse, centroid, surprise and register-state writes, plus independent properties such as Oja direction, STDP window direction, fan and k-WTA bounds, Titans repetition versus novelty, CLS idempotence and backup/recover round-trips), not with claims of unmeasured semantic quality. The public text similarity, confidence formula, 8-field payload and `CROW_BRAIN=0` path stayed frozen so the Python oracle remains the behavioral reference.
+
+### FTS5 limitations (honest scope)
+
+- **`unicode61` has no CJK support.** The FTS5 index is declared `tokenize='unicode61'` with an external-content table over `memories`. Hangul, Han and kana runs are not indexed as words, so BM25 alone cannot rank a Korean query. The Korean path therefore uses the CJK bigram TF-IDF channel in `src/text/crow_text.cpp`; the two channels are combined exactly as before (`0.5 * cosine + 0.5 * inverted_minmax_BM25`), and the Korean behaviour is tested for UTF-8 round-tripping, deterministic tokenization and defined fallback, not for asserted Korean semantic quality.
+- **BM25 is a ranking score, not a probability.** In FTS5 the smaller raw value is the better match, so the engine inverts and min-max rescales to [0, 1]. The score is comparable inside one query and must not be read across queries with different candidate counts.
+- **A damaged index degrades, it does not break recall.** An FTS error inside recall is caught and the BM25 half becomes all zeros, so a corrupted index lowers ranking quality while the hook still exits 0.
+- **Query syntax is quoted.** Terms are lowercased, escaped and OR-combined as quoted phrases, so a query containing FTS operators cannot raise a syntax error.
+- **No ranking configuration is tuned.** No porter stemmer, no trigram tokenizer, no custom ranking weights: the index is the plain default so the native behavior matches the Python oracle byte for byte.
+
+### Verification evidence (native CTest, 2026-11-27)
+
+The exact acceptance commands, run after `VsDevCmd` / `vcvars64.bat` with `CMAKE_GENERATOR=Ninja`:
+
+```
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build --output-on-failure
+```
+
+14 CTest suites registered. The final gate passed 150/150 cases: 117 in the main harness plus 33 standalone cases, with zero skips. SIMD parity additionally compared 188/188 values bit-identically and 5/5 top-k sequences:
+
+| CTest entry | Registered cases | Source file |
+|---|---:|---|
+| `native_selftest_harness` | 7 | `native_tests/src/selftest.cpp` |
+| `native_tier1_functional` | 35 | `native_tests/src/tier1_functional.cpp`, `r4_coverage.cpp` |
+| `native_tier2_boundaries` | 24 | `native_tests/src/tier2_boundaries.cpp`, `r4_coverage.cpp` |
+| `native_tier3_cross_scenarios` | 24 | `native_tests/src/tier3_cross.cpp`, `r4_coverage.cpp` |
+| `native_tier4_stress_performance` | 5 | `native_tests/src/tier4_stress.cpp` |
+| `native_simd_parity` | parity comparator | `native_tests/src/simd_parity.cpp` |
+| `native_titans_cli` | 4 | `native_tests/src/titans_cli.cpp` |
+| `native_posttool_brain` | 5 | `native_tests/src/posttool_brain.cpp` |
+| `native_sleep_wiring` | 10 | `native_tests/src/sleep_wiring.cpp` |
+| `native_ingest_parity` | 3 | `native_tests/src/ingest_parity.cpp` |
+| `native_titans_core` | 12 | `native_tests/src/titans_core.cpp` |
+| `native_cofire_recall` | 4 | `native_tests/src/cofire_recall.cpp` |
+| `native_read_cache` | 9 | `native_tests/src/read_cache.cpp` |
+| `native_db_open` | 8 | `native_tests/src/db_open_tests.cpp` |
+
+Zero skipped tests, no network, no Python on `PATH`.
+
+Measured performance, raw samples and host load reported rather than paraphrased (budgets fixed in advance: cold median <25 ms and p95 <40 ms, warm p95 <5 ms):
+
+- The frozen gate measures the **installed-model cold path** (the R3-C6 budget scenario): the tier-4 run installs the vendored `potion-base-8M` model, asserts the model tier is actually exercised (a hash-projection fallback fails the case), and keeps the 25/40/5 thresholds unchanged.
+- Final independent clean-tree `ctest --test-dir build --output-on-failure` run of 2026-11-27, 14/14 suites and 150/150 cases passed (56.02 s): cold CLI, five warmups then 30 cold-process samples, median 15.90 ms, p95 21.87 ms (n=30); warm in-process recall, 200 samples, p95 2.328 ms (n=200). Both budgets met with the real model and a production-neural bank.
+- Prior 2026-11-26 run, kept as history: 14/14 suites, 146/146 cases (56.2 s): cold median 16.06 ms, p95 19.80 ms (n=30); warm p95 2.350 ms (n=200).
+- Quiet-host protocol with raw samples recorded: 7 of 8 dedicated gate runs met both budgets (cold median 15.40-18.26 ms, p95 17.14-26.04 ms; warm p95 2.67-3.19 ms in passing runs). The one miss, a warm p95 of 6.09 ms, occurred while host CPU sat at 49-57% (OneDrive + VS Code active; the `cmd /c exit 0` process-spawn floor alone costs ~22 ms median on this box). It is recorded here as a load-induced miss, not hidden by retries; no threshold was changed.
+
+Historical pre-fix numbers, kept as evidence of the optimization arc: the hash-projection cold gate measured median 17.58 ms / p95 21.46 ms before the installed-model gate landed; with the model installed but before the cold-path optimization the production cold recall missed the median budget (32.46-34.16 ms median, 38.16-41.09 ms p95 across two 30-sample windows), which is what drove the two optimization dispatches. The flat-arena vocabulary fix alone cut the model cost from 37.35 ms to 11.75 ms; the follow-up cold-path optimization brought the installed-model gate to the 15-18 ms range above.
+
+These numbers come from one host under one load; they are evidence that the budgets are met, not a promise about other machines.
+
+### Intentional behavior additions over the Python serverless release
+
+- Neural-only admission (`activation >= 0.55` or `spread >= 0.45`, at most two extra rows) can surface a zero-lexical-overlap causal association with its true sub-cutoff similarity. `CROW_BRAIN=0` disables it.
+- Automatic CLS consolidation on session-start when 32 episodes and 24 hours have passed. There is no session-end hook.
+- Claude `prompt` fallback: when `lastUserInput` is absent the `prompt` field is used as both recall text and dedup input; `lastUserInput` wins when both exist. This is a recorded deviation, covered by tests for prompt-only, both-fields and neither.
+- Automatic post-tool ingest may suppress sub-0.15 surprise noise without changing its hook output or exit code. There is no `low_surprise` rejection status.
+- v2.0 open performs exactly one documented `ALTER TABLE` for `tokens`; thereafter the read path never writes.
+
 ### Notes
-- **Legacy v1.5:** the old MCP server (SSE `9020` / Streamable HTTP `9021` under `uvicorn`) is documented under "Legacy (v1.5 MCP server)" in the README and must not be started alongside v2 data.
+- **Legacy v1.5:** the old MCP server (SSE `9020` / Streamable HTTP `9021` under `uvicorn`) is documented under "Legacy (v1.5 MCP server)" in the README and must not be started alongside v2 data. The native release has no server, no port and no scheduler; `crow serve-stdio` is spawned and stopped by the MCP client.
 - `memory/system_prompt.md` is seeded into `<CROW_HOME>/system_prompt.md` by the migration (byte-identical, only when the target is absent). A live file is never overwritten unless you pass `--force-prompt`, which backs it up first. Model-written rules are staged under `[Unreviewed Model Suggestions]` and promoted with `admin prompt approve`.
 
 ## [1.5.0-mcp] — 2026-09-02 (unpublished milestone, content preserved, tag retargeted)

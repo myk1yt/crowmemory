@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Externt synaptiskt minne för AI-kodningsagenter. Lagrar kodningsstil, felintuition och arkitektoniska preferenser i crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP-server körs på stdio",
-    "sse_start": "Crow Memory MCP SSE-server lyssnar på http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP-server lyssnar på http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE-server lyssnar på http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP-server lyssnar på http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory-installerare för Zoo Code",
-    "step_1_install_deps": "Installerar Python-beroenden",
-    "step_2_init_crow": "Initierar crow.bin",
-    "step_3_vscode_tasks": "Skapar .vscode/tasks.json (automatisk start av SSE vid mappöppning)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Initierar crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Skapar Zoo Code-läge för automatisk aktivering",
-    "step_5_start_server": "Startar Crow SSE-server + automatisk start",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Klart.",
     "complete_title": "Crow Memory-installationen är klar!",
-    "sse_running": "SSE-servern körs på http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Nästa steg:",
     "next_step_1": "1. Starta om Zoo Code",
     "next_step_2": "2. Byt läge till \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow aktiveras automatiskt — ingen manuell inställning behövs",
-    "next_step_4": "4. SSE-servern startar automatiskt med Windows (Aktivitetshanteraren)"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Systempromptregler",
     "subtitle": "> Dessa regler har utvecklats av Crow och godkänts av användaren.\n> De representerar statistiskt signifikanta kodningsbiasar.\n> Redigera inte manuellt — använd Crow MCP:s utvecklingsverktyg.",
-    "managed_by": "<!-- Denna fil hanteras av crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Före varje svar, anropa crow_recall(domain=\"all\") för att fråga alla 8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) om användarens kodningsstil, felintuition, arkitektoniska preferenser, personliga smak, filosofi och aktuella kontext. Återspegla de returnerade hintsen i ditt svar.",
-      "RULE: Efter varje svar, lagra vad användaren avslöjade — preferenser, filosofi, rättelser, kontext — via crow_ingest. Bedöm själv lämpligt register och polaritet utan att vänta på att användaren säger \"kom ihåg detta\". Efter kodarbete, utvärdera automatiskt byggresultat via crow_ingest_from_build.",
+      "RULE: Efter varje svar, lagra vad användaren avslöjade — preferenser, filosofi, rättelser, kontext — via crow_ingest. Bedöm själv lämpligt register och polaritet utan att vänta på att användaren säger \"kom ihåg detta\". Efter kodarbete, utvärdera automatiskt byggresultat via crow_ingest(exit_code).",
       "RULE: Hoppa inte över recall+ingest-reglerna även för icke-kodningsuppgifter som dokumentredigering, git-operationer eller konfigurationsändringar. Utför dem alltid."
     ]
   }

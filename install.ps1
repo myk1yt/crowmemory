@@ -1,6 +1,37 @@
-# Crow Memory — One-Command Installer for Zoo Code (Windows)
+# Crow Memory — One-Command Installer for Zoo Code (Windows)  [RETIRED IN 1.5.0]
 # Run: .\install.ps1
+#
+# RETIREMENT NOTICE (2026-11-26):
+#   This installer belongs to the v1.4 Python edition. Crow Memory 1.5.0 is a
+#   single native C++20 binary with an equivalent built-in installer:
+#
+#       crow install            # copies <CROW_HOME>/bin/crow[.exe], deploys the
+#                              # eight adapter targets, installs the encoder
+#                              # model, migrates value_bank.json in-process
+#
+#   1.5.0 has no Python runtime dependency, no pip step, no crow.bin state file,
+#   no SSE/HTTP server and no port. This script is kept as historical reference
+#   only: it is never installed, never invoked, and `crow install` supersedes it.
+#   See docs/CROW_MEMORY_AUTOSTART_DESIGN.md for the autostart disposition.
+#
 # This script automates everything: pip install, MCP config, custom mode, init.
+
+# ---------------------------------------------------------------------------
+# R4-C10: unconditional early exit. This retired entry point never runs:
+# no python -c, no pip install, no Task Scheduler registration, no SSE launch.
+# Everything below is preserved historical reference only and is unreachable.
+# ---------------------------------------------------------------------------
+Write-Host "============================================" -ForegroundColor Yellow
+Write-Host " Crow Memory 1.5.0 - install.ps1 is RETIRED" -ForegroundColor Yellow
+Write-Host "============================================" -ForegroundColor Yellow
+Write-Host "This v1.4 Python installer will not run. Nothing was installed or changed."
+Write-Host "Use the native installer instead:"
+Write-Host "    crow install --tools TOOL        (e.g. --tools kimi-code, or --tools all)"
+Write-Host "Build from source (no Python required):"
+Write-Host "    cmake -B build -DCMAKE_BUILD_TYPE=Release"
+Write-Host "    cmake --build build --config Release"
+Write-Host "Docs: README.md, AGENTS.md, docs/CROW_MEMORY_AUTOSTART_DESIGN.md"
+exit 1
 
 $ErrorActionPreference = "Stop"
 

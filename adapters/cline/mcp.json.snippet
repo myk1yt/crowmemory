@@ -1,10 +1,9 @@
 {
   "mcpServers": {
     "crow-memory": {
-      "command": "python",
-      "args": ["<CROW_HOME>/bin/crow_mcp_stdio.py"],
+      "command": "<CROW_BIN>",
+      "args": ["serve-stdio"],
       "env": {
-        "PYTHONUTF8": "1",
         "CROW_HOME": "<CROW_HOME>"
       }
     }

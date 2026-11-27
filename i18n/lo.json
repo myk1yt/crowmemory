@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — ຄວາມຈຳແບບ synaptic ພາຍນອກສຳລັບຕົວແທນ AI ທີ່ຂຽນໂຄ້ດ. ເກັບຮັກສາຮູບແບບການຂຽນໂຄ້ດ, ຄວາມຮູ້ສຶກຕໍ່ບັນຫາ bug ແລະ ຄວາມມັກດ້ານ architecture ຂອງທ່ານ ເປັນ matrices ນ້ຳໜັກທີ່ບີບອັດໄວ້ໃນໄຟລ໌ crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP server ກຳລັງເຮັດວຽກຢູ່ເທິງ stdio",
-    "sse_start": "Crow Memory MCP SSE server ກຳລັງຮັບຟັງຢູ່ທີ່ http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP server ກຳລັງຮັບຟັງຢູ່ທີ່ http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE server ກຳລັງຮັບຟັງຢູ່ທີ່ http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP server ກຳລັງຮັບຟັງຢູ່ທີ່ http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "ຕົວຕິດຕັ້ງ Crow Memory ສຳລັບ Zoo Code",
-    "step_1_install_deps": "ກຳລັງຕິດຕັ້ງ Python dependencies",
-    "step_2_init_crow": "ກຳລັງເລີ່ມຕົ້ນ crow.bin",
-    "step_3_vscode_tasks": "ກຳລັງສ້າງ .vscode/tasks.json (ເລີ່ມ SSE ອັດຕະໂນມັດເມື່ອເປີດ folder)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "ກຳລັງເລີ່ມຕົ້ນ crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "ກຳລັງສ້າງ mode ເປີດໃຊ້ງານອັດຕະໂນມັດຂອງ Zoo Code",
-    "step_5_start_server": "ກຳລັງເລີ່ມ Crow SSE server ແລະ ເລີ່ມອັດຕະໂນມັດ",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "ສຳເລັດແລ້ວ.",
     "complete_title": "ການຕິດຕັ້ງ Crow Memory ສຳເລັດແລ້ວ!",
-    "sse_running": "SSE server ກຳລັງເຮັດວຽກຢູ່ທີ່ http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "ຂັ້ນຕອນຕໍ່ໄປ:",
     "next_step_1": "1. ຣີສະຕາດ Zoo Code",
     "next_step_2": "2. ປ່ຽນ mode ເປັນ \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow ຈະເປີດໃຊ້ງານອັດຕະໂນມັດ — ບໍ່ຕ້ອງຕັ້ງຄ່າດ້ວຍມື",
-    "next_step_4": "4. Crow server ຈະເລີ່ມພ້ອມກັບ Windows ຜ່ານ Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — ກົດລະບຽບຂອງ system prompt",
     "subtitle": "> ກົດລະບຽບເຫຼົ່ານີ້ຖືກພັດທະນາໂດຍ Crow ແລະ ໄດ້ຮັບການອະນຸມັດຈາກຜູ້ໃຊ້.\n> ພວກມັນສະແດງເຖິງ coding bias ທີ່ມີຄວາມໝາຍທາງສະຖິຕິ.\n> ຢ່າແກ້ໄຂດ້ວຍມື — ໃຊ້ເຄື່ອງມື evolve ຂອງ Crow MCP.",
-    "managed_by": "<!-- ໄຟລ໌ນີ້ຖືກຈັດການໂດຍ crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: ກ່ອນທຸກຄຳຕອບ, ໃຫ້ເອີ້ນ crow_recall(domain=\"all\") ເພື່ອສອບຖາມທັງ 8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) ກ່ຽວກັບຮູບແບບການຂຽນໂຄ້ດ, ຄວາມຮູ້ສຶກຕໍ່ bug, ຄວາມມັກດ້ານ architecture, ລົດນິຍົມສ່ວນຕົວ, ປັດຊະຍາ ແລະ ບໍລິບົດປັດຈຸບັນຂອງຜູ້ໃຊ້. ຈົ່ງສະແດງຄຳແນະນຳທີ່ໄດ້ຮັບໃນຄຳຕອບຂອງທ່ານ.",
-      "RULE: ຫຼັງທຸກຄຳຕອບ, ໃຫ້ບັນທຶກສິ່ງທີ່ຜູ້ໃຊ້ໄດ້ເປີດເຜີຍ — ຄວາມມັກ, ປັດຊະຍາ, ການແກ້ໄຂ ແລະ ບໍລິບົດ — ຜ່ານ crow_ingest. ຈົ່ງຕັດສິນ register ແລະ polarity ທີ່ເໝາະສົມດ້ວຍຕົນເອງ ໂດຍບໍ່ຕ້ອງລໍຖ້າໃຫ້ຜູ້ໃຊ້ເວົ້າວ່າ \"ຈື່ສິ່ງນີ້\". ຫຼັງຈາກເຮັດວຽກໂຄ້ດ, ໃຫ້ປະເມີນຜົນ build ໂດຍອັດຕະໂນມັດຜ່ານ crow_ingest_from_build.",
+      "RULE: ຫຼັງທຸກຄຳຕອບ, ໃຫ້ບັນທຶກສິ່ງທີ່ຜູ້ໃຊ້ໄດ້ເປີດເຜີຍ — ຄວາມມັກ, ປັດຊະຍາ, ການແກ້ໄຂ ແລະ ບໍລິບົດ — ຜ່ານ crow_ingest. ຈົ່ງຕັດສິນ register ແລະ polarity ທີ່ເໝາະສົມດ້ວຍຕົນເອງ ໂດຍບໍ່ຕ້ອງລໍຖ້າໃຫ້ຜູ້ໃຊ້ເວົ້າວ່າ \"ຈື່ສິ່ງນີ້\". ຫຼັງຈາກເຮັດວຽກໂຄ້ດ, ໃຫ້ປະເມີນຜົນ build ໂດຍອັດຕະໂນມັດຜ່ານ crow_ingest(exit_code).",
       "RULE: ຢ່າຂ້າມກົດ recall+ingest ແມ່ນແຕ່ວຽກທີ່ບໍ່ແມ່ນການຂຽນໂຄ້ດ ເຊັ່ນ ການແກ້ໄຂເອກະສານ, ການດຳເນີນການ git ຫຼື ການປ່ຽນການຕັ້ງຄ່າ. ຈົ່ງປະຕິບັດສະເໝີ."
     ]
   }

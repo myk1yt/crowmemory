@@ -1,10 +1,10 @@
-# Crow Memory — System Prompt Rules
+# Crow Memory — System Prompt Rules (example)
 
-> These rules were evolved by Crow and approved by the user.
+> These rules are evolved by Crow and approved by the user.
 > They represent statistically significant coding biases.
-> Do not edit manually — use the Crow MCP evolve tools.
+> Do not edit manually — use `crow admin --action prompt`.
 
-<!-- This file is managed by crow_mcp_server.py -->
+<!-- This file is managed by the native crow binary (crow_mcp_server.py retired). -->
 <!-- Last initialized: 2026-05-25 -->
 
 <!-- adopted: 2026-05-25 07:38 KST -->
@@ -22,4 +22,3 @@ RULE: When calling crow_recall or crow_ingest, NEVER output verbose explanations
 
 <!-- adopted: 2026-06-03 14:52 KST -->
 RULE: If you encounter important information, user preferences, or architectural decisions during a task and judge "I should remember this for the future", actively use crow_ingest to memorize it—just like a human repeating important information to remember it.
-

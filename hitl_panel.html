@@ -74,10 +74,45 @@
 
   .empty-state { text-align: center; padding: 3rem 1rem; color: var(--text-muted); }
   .empty-state .icon { font-size: 3rem; margin-bottom: 1rem; }
+
+  .retired-note {
+    background: rgba(240,165,0,0.10);
+    border: 1px solid #f0a500;
+    border-left: 4px solid #f0a500;
+    border-radius: 8px;
+    padding: 1rem 1.1rem;
+    margin-bottom: 1.5rem;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--text);
+  }
+  .retired-note code {
+    font-family: 'Consolas', monospace;
+    font-size: 0.95em;
+    background: rgba(0,0,0,0.35);
+    padding: 0.05rem 0.3rem;
+    border-radius: 3px;
+    word-break: break-all;
+  }
 </style>
 </head>
 <body>
 <div class="container">
+  <div class="retired-note">
+    <strong>Retired in 1.5.0.</strong> This panel belonged to the v1.4 HTTP/SSE server
+    (<code>crow_mcp_server.py</code>, ports 9020/9021). Crow Memory 1.5.0 has no server,
+    no port and no Python runtime: the native <code>crow</code> binary reads and writes
+    <code>&lt;CROW_HOME&gt;/crow.db</code> directly. Nothing serves this page anymore, so
+    it cannot receive proposals.
+    <br><br>
+    Approve a pending rule with the human-held token:
+    <code>crow admin --action prompt --args "{\"action\":\"approve\",\"token\":\"$CROW_ADMIN_TOKEN\"}"</code>.
+    The model may append to <code>[Unreviewed Model Suggestions]</code> but cannot promote
+    its own line or pass the token, because it cannot read that environment variable.
+    Limit of that premise: a shell-capable agent can read the environment, so the token
+    gate is a workflow control, not a sandbox.
+    Consolidation itself is deterministic: <code>crow admin --action evolve</code>.
+  </div>
   <h1><span class="icon">🐦‍⬛</span> Crow Memory — HITL Panel</h1>
   <p class="subtitle">Prompt Evolution Approval — Human-in-the-Loop Gate</p>
 
@@ -85,7 +120,10 @@
     <div class="empty-state">
       <div class="icon">🕊️</div>
       <p>No pending proposals.</p>
-      <p style="font-size:0.8rem">Crow will propose prompt mutations when statistically significant patterns emerge.</p>
+      <p style="font-size:0.8rem">This panel is retired. Pending rules live in
+      <code>&lt;CROW_HOME&gt;/system_prompt.md</code>; run
+      <code>crow admin --action evolve</code> to consolidate and
+      <code>crow admin --action prompt</code> to review them.</p>
     </div>
   </div>
 
@@ -94,7 +132,11 @@
 
 <script>
   // ============================================================
-  // Crow HITL Panel — connects to Crow MCP server via postMessage
+  // Crow HITL Panel (retired in 1.5.0) — see the retired-note banner above.
+  // This script is inert: no host serves it, so `proposals` stays empty and
+  // every button is unreachable. It is kept as historical reference for the
+  // v1.4 HTTP/SSE panel only. The 1.5.0 approval path is the token-gated
+  // `crow admin --action prompt --args '{"action":"approve","token":...}'`.
   // ============================================================
 
   const vscode = typeof acquireVsCodeApi !== 'undefined'
@@ -117,8 +159,10 @@
         <div class="empty-state">
           <div class="icon">🕊️</div>
           <p>No pending proposals.</p>
-          <p style="font-size:0.8rem">Crow will propose prompt mutations when
-          statistically significant patterns emerge.</p>
+          <p style="font-size:0.8rem">This panel is retired. Pending rules live in
+          <code>&lt;CROW_HOME&gt;/system_prompt.md</code>; run
+          <code>crow admin --action evolve</code> to consolidate and
+          <code>crow admin --action prompt</code> to review them.</p>
         </div>`;
       return;
     }
@@ -158,7 +202,7 @@
 
     postToHost('hitl_approve', proposals[index]);
     proposals.splice(index, 1);
-    showStatus('Rule approved and added to system prompt.', 'success');
+    showStatus('Rule approved. Retired panel: approval happens via crow admin --action prompt --args \'{"action":"approve","token":"..."}\'.', 'success');
     setTimeout(renderProposals, 800);
   }
 
@@ -193,7 +237,7 @@
     }
   }
 
-  // Listen for proposals from host (Zoo Code)
+  // Listen for proposals from host (v1.4 Zoo Code; retired in 1.5.0)
   window.addEventListener('message', (event) => {
     const msg = event.data;
     if (msg && msg.type === 'crow_proposals') {
@@ -208,7 +252,7 @@
   // Initial render
   renderProposals();
 
-  console.log('🐦‍⬛ Crow HITL Panel ready. Awaiting proposals...');
+  console.log('🐦‍⬛ Crow HITL Panel ready (retired in 1.5.0). Awaiting proposals...');
 </script>
 </body>
 </html>

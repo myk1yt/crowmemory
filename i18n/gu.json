@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI કોડિંગ એજન્ટો માટે બાહ્ય સિનેપ્ટિક મેમરી. તે તમારી કોડિંગ શૈલી, બગ અંગેની અંતર્જ્ઞાન અને આર્કિટેક્ચરલ પસંદગીઓને crow.bin માં સંકુચિત વેઇટ મેટ્રિસીસ તરીકે સંગ્રહિત કરે છે.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP સર્વર stdio પર ચાલી રહ્યું છે",
-    "sse_start": "Crow Memory MCP SSE સર્વર http://{host}:{port}/sse પર સાંભળી રહ્યું છે",
-    "http_start": "Crow Memory MCP Streamable HTTP સર્વર http://{host}:{port}/ પર સાંભળી રહ્યું છે",
-    "dual_start_sse": "Crow Memory MCP SSE સર્વર http://{host}:{sse_port}/sse પર સાંભળી રહ્યું છે",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP સર્વર http://{host}:{http_port}/ પર સાંભળી રહ્યું છે"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code માટે Crow Memory ઇન્સ્ટોલર",
-    "step_1_install_deps": "Python આધારિતતાઓ ઇન્સ્ટોલ કરી રહ્યાં છીએ",
-    "step_2_init_crow": "crow.bin ને ઇનિશિયલાઇઝ કરી રહ્યાં છીએ",
-    "step_3_vscode_tasks": ".vscode/tasks.json બનાવી રહ્યાં છીએ (ફોલ્ડર ખુલે ત્યારે SSE આપમેળે શરૂ થાય)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db ને ઇનિશિયલાઇઝ કરી રહ્યાં છીએ",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code આપમેળે સક્રિય થવાનો મોડ બનાવી રહ્યાં છીએ",
-    "step_5_start_server": "Crow SSE સર્વર શરૂ કરી રહ્યાં છીએ + આપમેળે શરૂ કરવાની ગોઠવણ",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "થઈ ગયું.",
     "complete_title": "Crow Memory ઇન્સ્ટોલેશન પૂર્ણ થયું!",
-    "sse_running": "SSE સર્વર http://127.0.0.1:9020/sse પર ચાલી રહ્યું છે",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "આગળના પગલાં:",
     "next_step_1": "1. Zoo Code ફરીથી શરૂ કરો",
     "next_step_2": "2. મોડને \"Orchestrator + Crow\" માં બદલો",
     "next_step_3": "3. Crow આપમેળે સક્રિય થાય છે — મેન્યુઅલ સેટઅપની જરૂર નથી",
-    "next_step_4": "4. Task Scheduler દ્વારા Crow સર્વર Windows સાથે આપમેળે શરૂ થાય છે"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — સિસ્ટમ પ્રોમ્પ્ટ નિયમો",
     "subtitle": "> આ નિયમો Crow દ્વારા વિકસિત અને વપરાશકર્તા દ્વારા મંજૂર કરાયા છે.\n> તે આંકડાકીય રીતે નોંધપાત્ર કોડિંગ પક્ષપાત દર્શાવે છે.\n> જાતે સંપાદિત કરશો નહીં — Crow MCP evolve ટૂલ્સ વાપરો.",
-    "managed_by": "<!-- આ ફાઇલ crow_mcp_server.py દ્વારા સંચાલિત છે -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: દરેક જવાબ પહેલાં, વપરાશકર્તાની કોડિંગ શૈલી, બગ અંગેની અંતર્જ્ઞાન, આર્કિટેક્ચરલ પસંદગીઓ, વ્યક્તિગત રુચિ, ફિલસૂફી અને વર્તમાન સંદર્ભ માટે બધા 8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) ને ક્વેરી કરવા crow_recall(domain=\"all\") ને કૉલ કરો. પરત મળેલા સંકેતો તમારા જવાબમાં પ્રતિબિંબિત કરો.",
-      "RULE: દરેક જવાબ પછી, વપરાશકર્તાએ જે જાહેર કર્યું તે (પસંદગીઓ, ફિલસૂફી, સુધારા, સંદર્ભ) crow_ingest દ્વારા સમાવો. વપરાશકર્તા \"આ યાદ રાખો\" કહે તેની રાહ જોયા વિના યોગ્ય register અને polarity જાતે નક્કી કરો. કોડ કાર્ય પછી, crow_ingest_from_build દ્વારા બિલ્ડ પરિણામોનું આપમેળે મૂલ્યાંકન કરો.",
+      "RULE: દરેક જવાબ પછી, વપરાશકર્તાએ જે જાહેર કર્યું તે (પસંદગીઓ, ફિલસૂફી, સુધારા, સંદર્ભ) crow_ingest દ્વારા સમાવો. વપરાશકર્તા \"આ યાદ રાખો\" કહે તેની રાહ જોયા વિના યોગ્ય register અને polarity જાતે નક્કી કરો. કોડ કાર્ય પછી, crow_ingest(exit_code) દ્વારા બિલ્ડ પરિણામોનું આપમેળે મૂલ્યાંકન કરો.",
       "RULE: ડોક્યુમેન્ટ સંપાદન, git કામગીરી અથવા રૂપરેખાંકન ફેરફારો જેવા કોડિંગ સિવાયના કાર્યો માટે પણ recall+ingest નિયમો છોડશો નહીં. તેમને હંમેશા ચલાવો."
     ]
   }

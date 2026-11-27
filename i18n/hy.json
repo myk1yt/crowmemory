@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — արտաքին սինապտիկ հիշողություն AI ծրագրավորման գործակալների համար։ Պահպանում է ձեր ծրագրավորման ոճը, սխալների նկատմամբ ինտուիցիան և ճարտարապետական նախասիրությունները որպես սեղմված կշիռների մատրիցներ crow.bin-ում։",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP սերվերը աշխատում է stdio-ի վրա",
-    "sse_start": "Crow Memory MCP SSE սերվերը լսում է http://{host}:{port}/sse հասցեով",
-    "http_start": "Crow Memory MCP Streamable HTTP սերվերը լսում է http://{host}:{port}/ հասցեով",
-    "dual_start_sse": "Crow Memory MCP SSE սերվերը լսում է http://{host}:{sse_port}/sse հասցեով",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP սերվերը լսում է http://{host}:{http_port}/ հասցեով"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory-ի տեղադրիչ Zoo Code-ի համար",
-    "step_1_install_deps": "Python կախվածությունների տեղադրում",
-    "step_2_init_crow": "crow.bin-ի սկզբնավորում",
-    "step_3_vscode_tasks": ".vscode/tasks.json-ի ստեղծում (SSE-ի ավտոմատ մեկնարկ պանակը բացելիս)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db-ի սկզբնավորում",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code-ի ավտոմատ ակտիվացման ռեժիմի ստեղծում",
-    "step_5_start_server": "Crow SSE սերվերի մեկնարկ + ավտոմատ մեկնարկ",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Պատրաստ է։",
     "complete_title": "Crow Memory-ի տեղադրումն ավարտված է!",
-    "sse_running": "SSE սերվերը աշխատում է http://127.0.0.1:9020/sse հասցեով",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Հաջորդ քայլերը՝",
     "next_step_1": "1. Վերագործարկեք Zoo Code-ը",
     "next_step_2": "2. Փոխեք ռեժիմը «Orchestrator + Crow»-ի",
     "next_step_3": "3. Crow-ը ավտոմատ ակտիվանում է — ձեռքով կարգավորում պետք չէ",
-    "next_step_4": "4. Crow սերվերը ավտոմատ մեկնարկում է Windows-ի հետ Task Scheduler-ի միջոցով"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Համակարգային հուշման կանոններ",
     "subtitle": "> Այս կանոնները զարգացվել են Crow-ի կողմից և հաստատվել օգտատիրոջ կողմից։\n> Դրանք ներկայացնում են վիճակագրորեն նշանակալի ծրագրավորման կողմնակալություններ։\n> Մի խմբագրեք ձեռքով — օգտագործեք Crow MCP-ի evolve գործիքները։",
-    "managed_by": "<!-- Այս ֆայլը կառավարվում է crow_mcp_server.py-ի կողմից -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Յուրաքանչյուր պատասխանից առաջ կանչեք crow_recall(domain=\"all\")՝ հարցում կատարելու բոլոր 8 register-ների (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) նկատմամբ՝ օգտատիրոջ ծրագրավորման ոճի, սխալների նկատմամբ ինտուիցիայի, ճարտարապետական նախասիրությունների, անձնական ճաշակի, փիլիսոփայության և ընթացիկ համատեքստի համար։ Արտացոլեք վերադարձված ակնարկները ձեր պատասխանում։",
-      "RULE: Յուրաքանչյուր պատասխանից հետո կլանեք այն, ինչ բացահայտել է օգտատերը՝ նախասիրություններ, փիլիսոփայություն, ուղղումներ, համատեքստ, crow_ingest-ի միջոցով։ Ինքներդ որոշեք համապատասխան register-ը և polarity-ն՝ չսպասելով, որ օգտատերը ասի «հիշիր սա»։ Կոդի աշխատանքից հետո ավտոմատ գնահատեք build-ի արդյունքները crow_ingest_from_build-ի միջոցով։",
+      "RULE: Յուրաքանչյուր պատասխանից հետո կլանեք այն, ինչ բացահայտել է օգտատերը՝ նախասիրություններ, փիլիսոփայություն, ուղղումներ, համատեքստ, crow_ingest-ի միջոցով։ Ինքներդ որոշեք համապատասխան register-ը և polarity-ն՝ չսպասելով, որ օգտատերը ասի «հիշիր սա»։ Կոդի աշխատանքից հետո ավտոմատ գնահատեք build-ի արդյունքները crow_ingest(exit_code)-ի միջոցով։",
       "RULE: Մի շրջանցեք recall+ingest կանոնները նույնիսկ ոչ ծրագրավորման առաջադրանքների դեպքում, ինչպիսիք են փաստաթղթերի խմբագրումը, git գործողությունները կամ կազմաձևի փոփոխությունները։ Միշտ կատարեք դրանք։"
     ]
   }

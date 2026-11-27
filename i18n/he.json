@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — זיכרון סינפטי חיצוני לסוכני תכנות מבוססי בינה מלאכותית. שומר את סגנון התכנות שלך, את האינטואיציה שלך לגבי באגים ואת ההעדפות האדריכליות שלך כמטריצות משקל דחוסות בקובץ crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "שרת Crow Memory MCP פועל על stdio",
-    "sse_start": "שרת Crow Memory MCP SSE מאזין בכתובת http://{host}:{port}/sse",
-    "http_start": "שרת Crow Memory MCP Streamable HTTP מאזין בכתובת http://{host}:{port}/",
-    "dual_start_sse": "שרת Crow Memory MCP SSE מאזין בכתובת http://{host}:{sse_port}/sse",
-    "dual_start_http": "שרת Crow Memory MCP Streamable HTTP מאזין בכתובת http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "מתקין Crow Memory עבור Zoo Code",
-    "step_1_install_deps": "מתקין תלויות Python",
-    "step_2_init_crow": "מאתחל את crow.bin",
-    "step_3_vscode_tasks": "יוצר את .vscode/tasks.json (הפעלה אוטומטית של SSE בפתיחת התיקייה)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "מאתחל את crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "יוצר מצב הפעלה אוטומטית של Zoo Code",
-    "step_5_start_server": "מפעיל את שרת Crow SSE + הפעלה אוטומטית",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "סיום.",
     "complete_title": "התקנת Crow Memory הושלמה!",
-    "sse_running": "שרת SSE פועל בכתובת http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "השלבים הבאים:",
     "next_step_1": "1. הפעל מחדש את Zoo Code",
     "next_step_2": "2. החלף את המצב ל-\"Orchestrator + Crow\"",
     "next_step_3": "3. Crow מופעל אוטומטית — אין צורך בהגדרה ידנית",
-    "next_step_4": "4. שרת Crow מופעל אוטומטית עם Windows באמצעות Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — כללי פרומפט המערכת",
     "subtitle": "> כללים אלה פותחו על ידי Crow ואושרו על ידי המשתמש.\n> הם מייצגים הטיות תכנות מובהקות סטטיסטית.\n> אין לערוך ידנית — השתמש בכלי ה-evolve של Crow MCP.",
-    "managed_by": "<!-- קובץ זה מנוהל על ידי crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: לפני כל תשובה, קרא ל-crow_recall(domain=\"all\") כדי לשאול את כל 8 ה-register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) על סגנון התכנות, האינטואיציה לגבי באגים, ההעדפות האדריכליות, הטעם האישי, הפילוסופיה וההקשר הנוכחי של המשתמש. השתקף את הרמזים שהוחזרו בתשובתך.",
-      "RULE: אחרי כל תשובה, קלוט את מה שהמשתמש חשף — העדפות, פילוסופיה, תיקונים, הקשר — באמצעות crow_ingest. שפוט בעצמך את ה-register וה-polarity המתאימים בלי להמתין שהמשתמש יאמר \"תזכור את זה\". לאחר עבודת קוד, הערך אוטומטית את תוצאות ה-build באמצעות crow_ingest_from_build.",
+      "RULE: אחרי כל תשובה, קלוט את מה שהמשתמש חשף — העדפות, פילוסופיה, תיקונים, הקשר — באמצעות crow_ingest. שפוט בעצמך את ה-register וה-polarity המתאימים בלי להמתין שהמשתמש יאמר \"תזכור את זה\". לאחר עבודת קוד, הערך אוטומטית את תוצאות ה-build באמצעות crow_ingest(exit_code).",
       "RULE: אל תדלג על כללי ה-recall+ingest גם במשימות שאינן תכנות, כגון עריכת מסמכים, פעולות git או שינויי תצורה. בצע אותם תמיד."
     ]
   }

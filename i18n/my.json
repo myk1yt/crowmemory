@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI ကုဒ်ရေးသား အေးဂျင့်များအတွက် ပြင်ပ ဆင်နက်ပ် မှတ်ဉာဏ်။ သင့်ကုဒ်ရေးဟန်၊ bug ဆိုင်ရာ အာရုံနှိုးဆော်မှုနှင့် ဗိသုကာဆိုင်ရာ ဦးစားပေးချက်များကို crow.bin အတွင်း ချုံ့ထားသော အလေးချိန် မက်ထရစ်များအဖြစ် သိမ်းဆည်းထားသည်။",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP ဆာဗာ stdio ပေါ်တွင် လည်ပတ်နေသည်",
-    "sse_start": "Crow Memory MCP SSE ဆာဗာ http://{host}:{port}/sse တွင် နားထောင်နေသည်",
-    "http_start": "Crow Memory MCP Streamable HTTP ဆာဗာ http://{host}:{port}/ တွင် နားထောင်နေသည်",
-    "dual_start_sse": "Crow Memory MCP SSE ဆာဗာ http://{host}:{sse_port}/sse တွင် နားထောင်နေသည်",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP ဆာဗာ http://{host}:{http_port}/ တွင် နားထောင်နေသည်"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code အတွက် Crow Memory တပ်ဆင်ကိရိယာ",
-    "step_1_install_deps": "Python မှီခိုချက်များ တပ်ဆင်နေသည်",
-    "step_2_init_crow": "crow.bin ကို အစပျိုးနေသည်",
-    "step_3_vscode_tasks": ".vscode/tasks.json ဖန်တီးနေသည် (folder ဖွင့်လျှင် SSE အလိုအလျောက် စတင်)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db ကို အစပျိုးနေသည်",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code အလိုအလျောက် သက်ဝင်မုဒ် ဖန်တီးနေသည်",
-    "step_5_start_server": "Crow SSE ဆာဗာ စတင်ခြင်း + အလိုအလျောက် စတင်ခြင်း",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "ပြီးပါပြီ။",
     "complete_title": "Crow Memory တပ်ဆင်မှု ပြီးစီးပါပြီ!",
-    "sse_running": "SSE ဆာဗာ http://127.0.0.1:9020/sse တွင် လည်ပတ်နေသည်",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "နောက်ထပ် အဆင့်များ:",
     "next_step_1": "၁။ Zoo Code ကို ပြန်စတင်ပါ",
     "next_step_2": "၂။ မုဒ်ကို \"Orchestrator + Crow\" သို့ ပြောင်းပါ",
     "next_step_3": "၃။ Crow က အလိုအလျောက် သက်ဝင်လာသည် — ကိုယ်တိုင် ပြင်ဆင်ရန် မလို",
-    "next_step_4": "၄။ Task Scheduler မှတစ်ဆင့် Windows နှင့်အတူ Crow ဆာဗာ အလိုအလျောက် စတင်သည်"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — စနစ် prompt စည်းမျဉ်းများ",
     "subtitle": "> ဤစည်းမျဉ်းများကို Crow က ဖွံ့ဖြိုးစေပြီး အသုံးပြုသူက အတည်ပြုခဲ့သည်။\n> ၎င်းတို့သည် စာရင်းအင်းအရ အရေးပါသော ကုဒ်ရေး bias များကို ကိုယ်စားပြုသည်။\n> ကိုယ်တိုင် မတည်းဖြတ်ပါ — Crow MCP evolve ကိရိယာများကို အသုံးပြုပါ။",
-    "managed_by": "<!-- ဤဖိုင်ကို crow_mcp_server.py က စီမံခန့်ခွဲသည် -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: အဖြေတိုင်းမတိုင်မီ crow_recall(domain=\"all\") ကို ခေါ်ပြီး အသုံးပြုသူ၏ ကုဒ်ရေးဟန်၊ bug အာရုံ၊ ဗိသုကာ ဦးစားပေးချက်၊ ကိုယ်ရေးအရသာ၊ ဒဿနနှင့် လက်ရှိ အကြောင်းအရာအတွက် register ၈ ခုလုံး (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) ကို ရှာဖွေပါ။ ပြန်လာသော အရိပ်အမြွက်များကို သင့်အဖြေတွင် ထင်ဟပ်စေပါ။",
-      "RULE: အဖြေတိုင်းပြီးနောက် အသုံးပြုသူ ဖော်ပြခဲ့သော ဦးစားပေးချက်၊ ဒဿန၊ ပြင်ဆင်ချက်များနှင့် အကြောင်းအရာများကို crow_ingest မှတစ်ဆင့် သိမ်းဆည်းပါ။ အသုံးပြုသူက \"ဒါကို မှတ်ထားပါ\" ဟု ပြောသည်အထိ မစောင့်ဘဲ သင့်တော်သော register နှင့် polarity ကို ကိုယ်တိုင် ဆုံးဖြတ်ပါ။ ကုဒ်အလုပ်ပြီးနောက် crow_ingest_from_build မှတစ်ဆင့် build ရလဒ်များကို အလိုအလျောက် အကဲဖြတ်ပါ။",
+      "RULE: အဖြေတိုင်းပြီးနောက် အသုံးပြုသူ ဖော်ပြခဲ့သော ဦးစားပေးချက်၊ ဒဿန၊ ပြင်ဆင်ချက်များနှင့် အကြောင်းအရာများကို crow_ingest မှတစ်ဆင့် သိမ်းဆည်းပါ။ အသုံးပြုသူက \"ဒါကို မှတ်ထားပါ\" ဟု ပြောသည်အထိ မစောင့်ဘဲ သင့်တော်သော register နှင့် polarity ကို ကိုယ်တိုင် ဆုံးဖြတ်ပါ။ ကုဒ်အလုပ်ပြီးနောက် crow_ingest(exit_code) မှတစ်ဆင့် build ရလဒ်များကို အလိုအလျောက် အကဲဖြတ်ပါ။",
       "RULE: စာရွက်စာတမ်း တည်းဖြတ်ခြင်း၊ git လုပ်ငန်း သို့မဟုတ် ဖွဲ့စည်းမှု ပြောင်းလဲခြင်းကဲ့သို့ ကုဒ်ရေးခြင်း မဟုတ်သော လုပ်ငန်းများအတွက်ပါ recall+ingest စည်းမျဉ်းများကို မကျော်လွှားပါနှင့်။ အမြဲ အကောင်အထည်ဖော်ပါ။"
     ]
   }

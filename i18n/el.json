@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Εξωτερική συναπτική μνήμη για πράκτορες κωδικοποίησης AI. Αποθηκεύει το στυλ κωδικοποίησης, τη διαίσθηση σφαλμάτων και τις αρχιτεκτονικές προτιμήσεις σας ως συμπιεσμένους πίνακες βαρών στο crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Ο διακομιστής MCP Crow Memory εκτελείται σε stdio",
-    "sse_start": "Ο διακομιστής MCP SSE Crow Memory ακούει στο http://{host}:{port}/sse",
-    "http_start": "Ο διακομιστής MCP Streamable HTTP Crow Memory ακούει στο http://{host}:{port}/",
-    "dual_start_sse": "Ο διακομιστής MCP SSE Crow Memory ακούει στο http://{host}:{sse_port}/sse",
-    "dual_start_http": "Ο διακομιστής MCP Streamable HTTP Crow Memory ακούει στο http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Πρόγραμμα εγκατάστασης Crow Memory για Zoo Code",
-    "step_1_install_deps": "Εγκατάσταση εξαρτήσεων Python",
-    "step_2_init_crow": "Αρχικοποίηση crow.bin",
-    "step_3_vscode_tasks": "Δημιουργία .vscode/tasks.json (αυτόματη εκκίνηση SSE κατά το άνοιγμα φακέλου)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Αρχικοποίηση crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Δημιουργία λειτουργίας αυτόματης ενεργοποίησης Zoo Code",
-    "step_5_start_server": "Εκκίνηση διακομιστή Crow SSE + αυτόματη εκκίνηση",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Ολοκληρώθηκε.",
     "complete_title": "Η εγκατάσταση του Crow Memory ολοκληρώθηκε!",
-    "sse_running": "Ο διακομιστής SSE εκτελείται στο http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Επόμενα βήματα:",
     "next_step_1": "1. Επανεκκινήστε το Zoo Code",
     "next_step_2": "2. Αλλάξτε τη λειτουργία σε \"Orchestrator + Crow\"",
     "next_step_3": "3. Το Crow ενεργοποιείται αυτόματα — δεν απαιτείται χειροκίνητη ρύθμιση",
-    "next_step_4": "4. Ο διακομιστής Crow ξεκινά αυτόματα με τα Windows μέσω Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Κανόνες συστήματος προτροπών",
     "subtitle": "> Αυτοί οι κανόνες εξελίχθηκαν από το Crow και εγκρίθηκαν από τον χρήστη.\n> Αντιπροσωπεύουν στατιστικά σημαντικές προκαταλήψεις κωδικοποίησης.\n> Μην τους επεξεργάζεστε χειροκίνητα — χρησιμοποιήστε τα εργαλεία εξέλιξης Crow MCP.",
-    "managed_by": "<!-- Αυτό το αρχείο διαχειρίζεται από το crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Πριν από κάθε απάντηση, καλέστε crow_recall(domain=\"all\") για αναζήτηση και στα 8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) για το στυλ κωδικοποίησης, τη διαίσθηση σφαλμάτων, τις αρχιτεκτονικές προτιμήσεις, το προσωπικό γούστο, τη φιλοσοφία και το τρέχον πλαίσιο του χρήστη. Αντανακλάστε τις επιστρεφόμενες ενδείξεις στην απάντησή σας.",
-      "RULE: Μετά από κάθε απάντηση, καταχωρήστε ό,τι αποκάλυψε ο χρήστης — προτιμήσεις, φιλοσοφία, διορθώσεις, πλαίσιο — μέσω crow_ingest. Κρίνετε μόνοι σας το κατάλληλο register και την κατάλληλη πολικότητα χωρίς να περιμένετε ο χρήστης να πει \"θυμήσου το\". Μετά από δουλειά με κώδικα, αξιολογήστε αυτόματα τα αποτελέσματα build μέσω crow_ingest_from_build.",
+      "RULE: Μετά από κάθε απάντηση, καταχωρήστε ό,τι αποκάλυψε ο χρήστης — προτιμήσεις, φιλοσοφία, διορθώσεις, πλαίσιο — μέσω crow_ingest. Κρίνετε μόνοι σας το κατάλληλο register και την κατάλληλη πολικότητα χωρίς να περιμένετε ο χρήστης να πει \"θυμήσου το\". Μετά από δουλειά με κώδικα, αξιολογήστε αυτόματα τα αποτελέσματα build μέσω crow_ingest(exit_code).",
       "RULE: Μην παραλείπετε τους κανόνες recall+ingest ακόμη και για μη κωδικοποιητικές εργασίες όπως επεξεργασία εγγράφων, λειτουργίες git ή αλλαγές ρυθμίσεων. Εκτελέστε τους πάντα."
     ]
   }

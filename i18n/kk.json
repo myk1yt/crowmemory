@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory \u2014 AI кодтау агенттеріне арналған сыртқы синапстық жады. Сіздің кодтау стиліңізді, қателерге деген интуицияңызды және архитектуралық қалауларыңызды crow.bin ішінде сығылған салмақ матрицалары ретінде сақтайды.",
+    "instructions": "Crow Memory \u2014 External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP сервері stdio арқылы жұмыс істеп тұр",
-    "sse_start": "Crow Memory MCP SSE сервері http://{host}:{port}/sse мекенжайын тыңдап тұр",
-    "http_start": "Crow Memory MCP Streamable HTTP сервері http://{host}:{port}/ мекенжайын тыңдап тұр",
-    "dual_start_sse": "Crow Memory MCP SSE сервері http://{host}:{sse_port}/sse мекенжайын тыңдап тұр",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP сервері http://{host}:{http_port}/ мекенжайын тыңдап тұр"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code үшін Crow Memory орнатушысы",
-    "step_1_install_deps": "Python тәуелділіктерін орнату",
-    "step_2_init_crow": "crow.bin инициализациялау",
-    "step_3_vscode_tasks": ".vscode/tasks.json жасау (қалта ашылғанда SSE автоматты іске қосылады)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db инициализациялау",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code автоматты белсендіру режимін жасау",
-    "step_5_start_server": "Crow SSE серверін іске қосу және автоматты іске қосу",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Дайын.",
     "complete_title": "Crow Memory орнатуы аяқталды!",
-    "sse_running": "SSE сервері http://127.0.0.1:9020/sse мекенжайында жұмыс істеп тұр",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Келесі қадамдар:",
     "next_step_1": "1. Zoo Code-ты қайта іске қосыңыз",
     "next_step_2": "2. Режимді \"Orchestrator + Crow\"-ке ауыстырыңыз",
     "next_step_3": "3. Crow автоматты түрде белсендіріледі \u2014 қолмен баптау қажет емес",
-    "next_step_4": "4. Crow сервері Task Scheduler арқылы Windows-пен бірге автоматты түрде іске қосылады"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory \u2014 Жүйелік промпт ережелері",
     "subtitle": "> Бұл ережелерді Crow дамытып, пайдаланушы бекітті.\n> Олар статистикалық маңызды кодтау бейімділіктерін білдіреді.\n> Қолмен өңдемеңіз \u2014 Crow MCP evolve құралдарын пайдаланыңыз.",
-    "managed_by": "<!-- Бұл файлды crow_mcp_server.py басқарады -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Әр жауаптың алдында crow_recall(domain=\"all\") шақырып, пайдаланушының кодтау стилі, қателерге деген интуициясы, архитектуралық қалаулары, жеке талғамы, философиясы және ағымдағы контексі туралы барлық 8 register-ді (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) сұраңыз. Қайтарылған ишараларды жауабыңызда көрсетіңіз.",
-      "RULE: Әр жауаптан кейін пайдаланушы ашқан нәрсені \u2014 қалаулар, философия, түзетулер, контекст \u2014 crow_ingest арқылы сақтаңыз. Пайдаланушы \"мұны есте сақта\" деп айтуын күтпей, тиісті register мен polarity-ды өзіңіз анықтаңыз. Кодпен жұмыстан кейін build нәтижелерін crow_ingest_from_build арқылы автоматты бағалаңыз.",
+      "RULE: Әр жауаптан кейін пайдаланушы ашқан нәрсені \u2014 қалаулар, философия, түзетулер, контекст \u2014 crow_ingest арқылы сақтаңыз. Пайдаланушы \"мұны есте сақта\" деп айтуын күтпей, тиісті register мен polarity-ды өзіңіз анықтаңыз. Кодпен жұмыстан кейін build нәтижелерін crow_ingest(exit_code) арқылы автоматты бағалаңыз.",
       "RULE: Құжат өңдеу, git операциялары немесе конфигурация өзгерістері сияқты кодтауға жатпайтын тапсырмаларда да recall+ingest ережелерін өткізіп жібермеңіз. Оларды әрқашан орындаңыз."
     ]
   }

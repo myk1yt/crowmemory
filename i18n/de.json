@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Externer synaptischer Speicher für KI-Codierungsagenten. Speichert Ihren Codierungsstil, Ihre Bug-Intuition und architektonischen Präferenzen als komprimierte Gewichtsmatrizen in crow.bin.",
+    "instructions": "Crow Memory — Externer synaptischer Speicher für KI-Codierungsagenten. Speichert Ihren Codierungsstil, Ihre Bug-Intuition und Ihre Architekturpräferenzen in einer lokalen crow.db-Datei.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP-Server läuft auf stdio",
-    "sse_start": "Crow Memory MCP SSE-Server hört auf http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP-Server hört auf http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE-Server hört auf http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP-Server hört auf http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP Stdio-Server gestartet (Protokoll 2025-03-26)",
+    "http_start": "Crow Memory MCP Stdio-Server gestartet (Protokoll 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP Stdio-Server gestartet (Protokoll 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP Stdio-Server gestartet (Protokoll 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory Installer für Zoo Code",
-    "step_1_install_deps": "Installiere Python-Abhängigkeiten",
-    "step_2_init_crow": "Initialisiere crow.bin",
-    "step_3_vscode_tasks": "Erstelle .vscode/tasks.json (automatischer SSE-Start beim Ordneröffnen)",
+    "step_1_install_deps": "crow-Binärdatei wird installiert",
+    "step_2_init_crow": "Initialisiere crow.db",
+    "step_3_vscode_tasks": "Hook-Konfiguration wird bereitgestellt (der crow-Hook läuft beim Sitzungsstart)",
     "step_4_custom_mode": "Erstelle Zoo Code Auto-Aktivierungsmodus",
-    "step_5_start_server": "Starte Crow SSE-Server + Autostart",
+    "step_5_start_server": "Adapter und crow-MCP-Eintrag werden bereitgestellt (kein Server zu starten)",
     "step_done": "Fertig.",
     "complete_title": "Crow Memory Installation abgeschlossen!",
-    "sse_running": "SSE-Server läuft auf http://127.0.0.1:9020/sse",
+    "sse_running": "Es läuft kein Server: crow serve-stdio wird pro MCP-Sitzung erzeugt",
     "next_steps_label": "Nächste Schritte:",
     "next_step_1": "1. Starten Sie Zoo Code neu",
     "next_step_2": "2. Wechseln Sie in den Modus \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow aktiviert sich automatisch — keine manuelle Einrichtung erforderlich",
-    "next_step_4": "4. SSE-Server startet automatisch mit Windows (im Autostart registriert)"
+    "next_step_4": "4. Der Speicher funktioniert sofort; weder Server noch Scheduler sind nötig"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Systemprompt-Regeln",
     "subtitle": "> Diese Regeln wurden von Crow weiterentwickelt und vom Benutzer genehmigt.\n> Sie repräsentieren statistisch signifikante Codierungs-Biase.\n> Nicht manuell bearbeiten — verwenden Sie die Crow MCP Evolutionswerkzeuge.",
-    "managed_by": "<!-- Diese Datei wird von crow_mcp_server.py verwaltet -->",
+    "managed_by": "<!-- Diese Datei wird von der nativen crow-Binärdatei verwaltet -->",
     "default_rules": [
       "RULE: Before every response, call crow_recall(domain=\"all\") to query all 8 registers (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) for the user's coding style, bug intuition, architectural preferences, personal taste, philosophy, and current context. Reflect the returned hints in your response.",
-      "RULE: After every response, ingest what the user revealed — preferences, philosophy, corrections, context — via crow_ingest. Judge the appropriate register and polarity yourself without waiting for the user to say \"remember this.\" After code work, auto-evaluate build results via crow_ingest_from_build.",
+      "RULE: After every response, ingest what the user revealed — preferences, philosophy, corrections, context — via crow_ingest. Judge the appropriate register and polarity yourself without waiting for the user to say \"remember this.\" After code work, auto-evaluate build results via crow_ingest(exit_code).",
       "RULE: Do not skip the recall+ingest rules even for non-coding tasks such as document editing, git operations, or configuration changes. Always execute them."
     ]
   }

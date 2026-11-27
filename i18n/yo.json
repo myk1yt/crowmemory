@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Ìrántí synaptic ìta fún àwọn aṣojú AI tí ń kọ́ọ̀dù. Ó ń tọ́jú ọ̀nà kíkọ́ọ̀dù rẹ, ìmọ̀ àṣìṣe, àti àwọn ìfẹ́ àgbékalẹ̀ rẹ gẹ́gẹ́ bí àwọn matrix ìwúwo tí a fúnpọ̀ nínú crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Ẹ̀rọ MCP Crow Memory ń ṣiṣẹ́ lórí stdio",
-    "sse_start": "Ẹ̀rọ MCP SSE Crow Memory ń gbọ́ ní http://{host}:{port}/sse",
-    "http_start": "Ẹ̀rọ MCP Streamable HTTP Crow Memory ń gbọ́ ní http://{host}:{port}/",
-    "dual_start_sse": "Ẹ̀rọ MCP SSE Crow Memory ń gbọ́ ní http://{host}:{sse_port}/sse",
-    "dual_start_http": "Ẹ̀rọ MCP Streamable HTTP Crow Memory ń gbọ́ ní http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Ẹ̀rọ ìfiṣeétò Crow Memory fún Zoo Code",
-    "step_1_install_deps": "Ń fi àwọn ohun ìgbẹ́kẹ̀lé Python sílẹ̀",
-    "step_2_init_crow": "Ń bẹ̀rẹ̀ crow.bin",
-    "step_3_vscode_tasks": "Ń dá .vscode/tasks.json (SSE ìbẹ̀rẹ̀ fúnra nígbà tí a bá ṣí folda)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Ń bẹ̀rẹ̀ crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Ń dá ipò ìmúṣiṣẹ́ fúnra ti Zoo Code",
-    "step_5_start_server": "Ń bẹ̀rẹ̀ ẹ̀rọ Crow SSE + ìbẹ̀rẹ̀ fúnra",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Ó ti parí.",
     "complete_title": "Ìfiṣeétò Crow Memory ti parí!",
-    "sse_running": "Ẹ̀rọ SSE ń ṣiṣẹ́ ní http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Àwọn ìgbésẹ̀ tó ń bọ̀:",
     "next_step_1": "1. Tún Zoo Code bẹ̀rẹ̀",
     "next_step_2": "2. Yí ipò padà sí \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow ń mú ara rẹ̀ ṣiṣẹ́ — kò nílò ìṣètò ọwọ́",
-    "next_step_4": "4. Ẹ̀rọ Crow ń bẹ̀rẹ̀ pẹ̀lú Windows nípasẹ̀ Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Àwọn òfin Prompt Ẹ̀rọ",
     "subtitle": "> Crow ló mú àwọn òfin wọ̀nyí dàgbà, olùmúlò sì fọwọ́ sí wọn.\n> Wọ́n dúró fún àwọn ìdàmú kíkọ́ọ̀dù tí ó ṣe pàtàkì ní ìṣirò.\n> Má ṣàtúnṣe wọn pẹ̀lú ọwọ́ — lo àwọn irinṣẹ́ evolve ti Crow MCP.",
-    "managed_by": "<!-- crow_mcp_server.py ń ṣàkóso fáìlì yìí -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Ṣáájú gbogbo ìdáhùn, pe crow_recall(domain=\"all\") láti béèrè gbogbo register 8 (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) fún ọ̀nà kíkọ́ọ̀dù, ìmọ̀ àṣìṣe, àwọn ìfẹ́ àgbékalẹ̀, ìtẹ́lọ́rùn ara ẹni, ìmọ̀ ọgbọ́n, àti àyíká olùmúlò lọ́wọ́lọ́wọ́. Fi àwọn àmì tí ó padà hàn nínú ìdáhùn rẹ.",
-      "RULE: Lẹ́yìn gbogbo ìdáhùn, fi ohun tí olùmúlò ṣí payá kún — àwọn ìfẹ́, ìmọ̀ ọgbọ́n, àwọn àtúnṣe, àyíká — nípasẹ̀ crow_ingest. Ṣe ìdájọ́ register àti polarity tí ó yẹ fúnra rẹ láìdúró de olùmúlò láti sọ \"rántí èyí.\" Lẹ́yìn iṣẹ́ kóòdù, ṣe ìdíwọ̀n àwọn èsì build fúnra nípasẹ̀ crow_ingest_from_build.",
+      "RULE: Lẹ́yìn gbogbo ìdáhùn, fi ohun tí olùmúlò ṣí payá kún — àwọn ìfẹ́, ìmọ̀ ọgbọ́n, àwọn àtúnṣe, àyíká — nípasẹ̀ crow_ingest. Ṣe ìdájọ́ register àti polarity tí ó yẹ fúnra rẹ láìdúró de olùmúlò láti sọ \"rántí èyí.\" Lẹ́yìn iṣẹ́ kóòdù, ṣe ìdíwọ̀n àwọn èsì build fúnra nípasẹ̀ crow_ingest(exit_code).",
       "RULE: Má ṣe forí àwọn òfin recall+ingest bọ̀ pàápàá fún àwọn iṣẹ́ tí kì í ṣe kíkọ́ọ̀dù bíi ṣíṣàtúnṣe ìwé, àwọn iṣẹ́ git, tàbí àwọn ìyípadà ìṣètò. Máa ṣe wọ́n nígbà gbogbo."
     ]
   }

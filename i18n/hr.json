@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Vanjska sinaptička memorija za AI agente kodiranja. Pohranjuje stil kodiranja, intuiciju grešaka i arhitektonske preferencije u crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP poslužitelj radi na stdio",
-    "sse_start": "Crow Memory MCP SSE poslužitelj sluša na http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP poslužitelj sluša na http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE poslužitelj sluša na http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP poslužitelj sluša na http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Instalacijski program Crow Memorya za Zoo Code",
-    "step_1_install_deps": "Instaliranje Python ovisnosti",
-    "step_2_init_crow": "Inicijalizacija crow.bin",
-    "step_3_vscode_tasks": "Stvaranje .vscode/tasks.json (automatski pokret SSE-a pri otvaranju mape)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Inicijalizacija crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Stvaranje Zoo Code načina automatske aktivacije",
-    "step_5_start_server": "Pokretanje Crow SSE poslužitelja + automatski pokret",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Gotovo.",
     "complete_title": "Instalacija Crow Memorya dovršena!",
-    "sse_running": "SSE poslužitelj radi na http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Sljedeći koraci:",
     "next_step_1": "1. Ponovo pokrenite Zoo Code",
     "next_step_2": "2. Prijeđite na način rada \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow se aktivira automatski — ručno postavljanje nije potrebno",
-    "next_step_4": "4. Crow poslužitelj automatski se pokreće sa sustavom Windows (Task Scheduler)"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Pravila sustavskog prompta",
     "subtitle": "> Ova su pravila evoluirana od strane Crowa i odobrena od korisnika.\n> Predstavljaju statistički značajne pristranosti u kodiranju.\n> Nemojte uređivati ručno — koristite Crow MCP alate za evoluciju.",
-    "managed_by": "<!-- Ovom datotekom upravlja crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Prije svakog odgovora pozovite crow_recall(domain=\"all\") kako biste upitali svih 8 registara (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) za korisnikov stil kodiranja, intuiciju grešaka, arhitektonske preferencije, osobni ukus, filozofiju i trenutni kontekst. Odrazite vraćene tragove u svom odgovoru.",
-      "RULE: Nakon svakog odgovora ugradite ono što je korisnik otkrio — preferencije, filozofiju, ispravke, kontekst — putem crow_ingest. Sami procijenite odgovarajući registar i polaritet, a da ne čekate da korisnik kaže \"zapamti ovo\". Nakon radova na kodu automatski procijenite rezultate izgradnje putem crow_ingest_from_build.",
+      "RULE: Nakon svakog odgovora ugradite ono što je korisnik otkrio — preferencije, filozofiju, ispravke, kontekst — putem crow_ingest. Sami procijenite odgovarajući registar i polaritet, a da ne čekate da korisnik kaže \"zapamti ovo\". Nakon radova na kodu automatski procijenite rezultate izgradnje putem crow_ingest(exit_code).",
       "RULE: Ne preskačite pravila recall+ingest čak ni za zadatke koji nisu kodiranje, kao što su uređivanje dokumenata, git operacije ili izmjene konfiguracije. Uvijek ih izvršite."
     ]
   }

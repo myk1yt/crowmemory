@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory \u2014 អង្គចងចាំស៊ីណាប់ទិកខាងក្រៅសម្រាប់ភ្នាក់ងារសរសេរកូដ AI។ រក្សាទុករចនាប័ទ្មសរសេរកូដ វិចារណញ្ញាណអំពីកំហុស និងចំណូលចិត្តស្ថាបត្យកម្មរបស់អ្នកជាម៉ាទ្រីសទម្ងន់បង្ហាប់នៅក្នុង crow.bin។",
+    "instructions": "Crow Memory \u2014 External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "ម៉ាស៊ីនមេ Crow Memory MCP កំពុងដំណើរការលើ stdio",
-    "sse_start": "ម៉ាស៊ីនមេ Crow Memory MCP SSE កំពុងស្តាប់នៅ http://{host}:{port}/sse",
-    "http_start": "ម៉ាស៊ីនមេ Crow Memory MCP Streamable HTTP កំពុងស្តាប់នៅ http://{host}:{port}/",
-    "dual_start_sse": "ម៉ាស៊ីនមេ Crow Memory MCP SSE កំពុងស្តាប់នៅ http://{host}:{sse_port}/sse",
-    "dual_start_http": "ម៉ាស៊ីនមេ Crow Memory MCP Streamable HTTP កំពុងស្តាប់នៅ http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "កម្មវិធីដំឡើង Crow Memory សម្រាប់ Zoo Code",
-    "step_1_install_deps": "កំពុងដំឡើងឌីផេនដង់ស៊ី Python",
-    "step_2_init_crow": "កំពុងចាប់ផ្តើម crow.bin",
-    "step_3_vscode_tasks": "កំពុងបង្កើត .vscode/tasks.json (ចាប់ផ្តើម SSE ដោយស្វ័យប្រវត្តិនៅពេលបើកថត)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "កំពុងចាប់ផ្តើម crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "កំពុងបង្កើតរបៀបសកម្មដោយស្វ័យប្រវត្តិ Zoo Code",
-    "step_5_start_server": "កំពុងចាប់ផ្តើមម៉ាស៊ីនមេ Crow SSE និងការចាប់ផ្តើមស្វ័យប្រវត្តិ",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "រួចរាល់។",
     "complete_title": "ការដំឡើង Crow Memory បានបញ្ចប់!",
-    "sse_running": "ម៉ាស៊ីនមេ SSE កំពុងដំណើរការនៅ http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "ជំហានបន្ទាប់:",
     "next_step_1": "1. ចាប់ផ្តើម Zoo Code ឡើងវិញ",
     "next_step_2": "2. ប្តូររបៀបទៅ \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow សកម្មដោយស្វ័យប្រវត្តិ \u2014 មិនត្រូវការរៀបចំដោយដៃទេ",
-    "next_step_4": "4. ម៉ាស៊ីនមេ Crow ចាប់ផ្តើមដោយស្វ័យប្រវត្តិជាមួយ Windows តាមរយៈ Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory \u2014 ច្បាប់ប្រូមផ្ទប្រព័ន្ធ",
     "subtitle": "> ច្បាប់ទាំងនេះត្រូវបានវិវត្តដោយ Crow និងអនុម័តដោយអ្នកប្រើ។\n> ពួកវាតំណាងឱ្យភាពលំអៀងសរសេរកូដដែលសំខាន់តាមស្ថិតិ។\n> កុំកែដោយដៃ \u2014 ប្រើឧបករណ៍ Crow MCP evolve។",
-    "managed_by": "<!-- ឯកសារនេះត្រូវបានគ្រប់គ្រងដោយ crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: មុនរាល់ការឆ្លើយតប សូមហៅ crow_recall(domain=\"all\") ដើម្បីសាកសួរ register ទាំង 8 (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) អំពីរចនាប័ទ្មសរសេរកូដ វិចារណញ្ញាណអំពីកំហុស ចំណូលចិត្តស្ថាបត្យកម្ម រសនិយមផ្ទាល់ខ្លួន ទស្សនវិជ្ជា និងបរិបទបច្ចុប្បន្នរបស់អ្នកប្រើ។ ឆ្លុះបញ្ចាំងតម្រុយដែលត្រឡប់មកក្នុងការឆ្លើយតបរបស់អ្នក។",
-      "RULE: បន្ទាប់ពីរាល់ការឆ្លើយតប សូមបញ្ចូលអ្វីដែលអ្នកប្រើបានបង្ហាញ \u2014 ចំណូលចិត្ត ទស្សនវិជ្ជា ការកែតម្រូវ បរិបទ \u2014 តាមរយៈ crow_ingest។ វិនិច្ឆ័យ register និង polarity សមស្របដោយខ្លួនឯង ដោយមិនរង់ចាំឱ្យអ្នកប្រើនិយាយថា \"ចងចាំរឿងនេះ\"។ បន្ទាប់ពីការងារកូដ សូមវាយតម្លៃលទ្ធផល build ដោយស្វ័យប្រវត្តិតាមរយៈ crow_ingest_from_build។",
+      "RULE: បន្ទាប់ពីរាល់ការឆ្លើយតប សូមបញ្ចូលអ្វីដែលអ្នកប្រើបានបង្ហាញ \u2014 ចំណូលចិត្ត ទស្សនវិជ្ជា ការកែតម្រូវ បរិបទ \u2014 តាមរយៈ crow_ingest។ វិនិច្ឆ័យ register និង polarity សមស្របដោយខ្លួនឯង ដោយមិនរង់ចាំឱ្យអ្នកប្រើនិយាយថា \"ចងចាំរឿងនេះ\"។ បន្ទាប់ពីការងារកូដ សូមវាយតម្លៃលទ្ធផល build ដោយស្វ័យប្រវត្តិតាមរយៈ crow_ingest(exit_code)។",
       "RULE: កុំរំលងច្បាប់ recall+ingest ទោះបីសម្រាប់កិច្ចការមិនសរសេរកូដ ដូចជាការកែសម្រួលឯកសារ ប្រតិបត្តិការ git ឬការផ្លាស់ប្តូរការកំណត់រចនាសម្ព័ន្ធ។ តែងតែអនុវត្តពួកវា។"
     ]
   }

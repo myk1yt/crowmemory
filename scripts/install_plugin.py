@@ -1,10 +1,25 @@
 #!/usr/bin/env python
-"""Crow Memory v1.5.0 plugin installer.
+"""Crow Memory v1.5.0 plugin installer.  [RETIRED IN 1.5.0]
 
 Copies repo ``core/`` into the data home, creates ``bin/`` shims (plus
 ``.cmd`` wrappers on Windows so hooks work when ``python`` is not on PATH in
 spawned shells), deploys adapter payloads to tool-specific config locations,
 and optionally migrates v1 memory data via ``core.migrate_from_v1``.
+
+RETIREMENT NOTICE (2026-11-26):
+    This script is the legacy v1.5.0 *Python* plugin installer. The native
+    C++20 release of 1.5.0 replaces it with the built-in command::
+
+        crow install [--tools all|TOOL[,TOOL...]] [--home PATH]
+
+    The native installer performs the same eight-target deploy, the same
+    non-destructive merges and the same in-process migration, without a
+    Python runtime, without ``bin/`` shims, and while additionally copying
+    the native binary to ``<CROW_HOME>/bin/crow[.exe]`` and installing the
+    encoder model under ``<CROW_HOME>/models/``. This file is kept as
+    historical reference: it is never installed, never invoked, and the
+    adapter templates it deploys are rewritten to the native binary by
+    ``crow install``. See docs/CROW_MEMORY_AUTOSTART_DESIGN.md.
 
 Stdlib only. Idempotent. Non-destructive: every file it overwrites is backed
 up next to it as ``<name>.bak.<timestamp>``. It never deletes anything and

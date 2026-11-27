@@ -1,8 +1,39 @@
 #!/usr/bin/env python3
 """
-Crow Memory — Cross-platform installer for Zoo Code.
+Crow Memory — Cross-platform installer for Zoo Code.  [RETIRED IN 1.5.0]
 Run: python install.py
+
+RETIREMENT NOTICE (2026-11-26):
+    This installer belongs to the v1.4 Python edition. Crow Memory 1.5.0 is a
+    single native C++20 binary with an equivalent built-in installer:
+
+        crow install            # copies <CROW_HOME>/bin/crow[.exe], deploys the
+                               # eight adapter targets, installs the encoder
+                               # model, migrates value_bank.json in-process
+
+    1.5.0 has no Python runtime dependency, no pip step, no crow.bin state file,
+    no SSE/HTTP server and no port. This file is kept as historical reference
+    only: it is never installed, never invoked, and `crow install` supersedes it.
+    See docs/CROW_MEMORY_AUTOSTART_DESIGN.md for the autostart disposition.
 """
+
+# R4-C10: unconditional early exit, placed before any other module-level code
+# (crow_i18n load, pip install, crow_core init, SSE launch). Neither script
+# invocation nor import can reach the legacy pipeline below; everything after
+# this block is preserved historical reference only and is unreachable.
+import sys
+
+print("============================================")
+print(" Crow Memory 1.5.0 - install.py is RETIRED")
+print("============================================")
+print("This v1.4 Python installer will not run. Nothing was installed or changed.")
+print("Use the native installer instead:")
+print("    crow install --tools TOOL        (e.g. --tools kimi-code, or --tools all)")
+print("Build from source (no Python required):")
+print("    cmake -B build -DCMAKE_BUILD_TYPE=Release")
+print("    cmake --build build --config Release")
+print("Docs: README.md, AGENTS.md, docs/CROW_MEMORY_AUTOSTART_DESIGN.md")
+sys.exit(1)
 
 import os
 import sys

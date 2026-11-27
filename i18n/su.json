@@ -6,7 +6,7 @@
     "last_updated": "2026-11-24"
   },
   "server": {
-    "instructions": "Crow Memory — Mémori sinaptik éksternal pikeun agén AI nu nulis kode. Nyimpen gaya nulis kode anjeun, intuisi kana kasalahan, jeung préferénsi arsitéktur anjeun salaku matriks beurat nu dikomprési dina crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
     "prompts": {
       "crow_memory_bias": {
         "description": "Blok bias Crow Memory nu diselapkeun otomatis. Ngandung gaya nulis kode anjeun, préferénsi, jeung aturan nu geus mekar. Host kedah ngamuat ieu dina awal sési.",
@@ -74,34 +74,34 @@
   },
   "cli": {
     "stdio_start": "Crow Memory MCP server dijalankeun dina stdio",
-    "sse_start": "Crow Memory MCP SSE server ngadangukeun di http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP server ngadangukeun di http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE server ngadangukeun di http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP server ngadangukeun di http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
   "installer": {
     "banner_title": "Pamasang Crow Memory pikeun Zoo Code",
-    "step_1_install_deps": "Masangkeun dependensi Python",
-    "step_2_init_crow": "Ngamimitian crow.bin",
-    "step_3_vscode_tasks": "Nyieun .vscode/tasks.json (ngamimitian SSE otomatis nalika polder dibuka)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Ngamimitian crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Nyieun mode aktivasina otomatis Zoo Code",
-    "step_5_start_server": "Ngamimitian Crow SSE server + ngamimitian otomatis",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Réngsé.",
     "complete_title": "Pamasangan Crow Memory parantos réngsé!",
-    "sse_running": "SSE server dijalankeun dina http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Léngkah salajengna:",
     "next_step_1": "1. Balikan deui Zoo Code",
     "next_step_2": "2. Ganti mode ka \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow aktip sacara otomatis — teu peryogi setélan manual",
-    "next_step_4": "4. Crow server mimiti otomatis jeung Windows ngaliwatan Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
   "system_prompt": {
     "header": "# Crow Memory — Aturan System Prompt",
     "subtitle": "> Aturan ieu dimekarkeun ku Crow sarta disatujuan ku pangguna.\n> Éta ngagambarkeun bias nulis kode nu signifikan sacara statistik.\n> Ulah ngédit sacara manual — paké alat evolve Crow MCP.",
-    "managed_by": "<!-- Ieu file diurus ku crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Saméméh unggal balesan, panggil crow_recall(domain=\"all\") pikeun nalungtik sadaya 8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) pikeun gaya nulis kode pangguna, intuisi kana kasalahan, préferénsi arsitéktur, rasa pribadi, filsafat, jeung kontéks ayeuna. Témbongkeun pitunjuk nu dipulangkeun dina balesan anjeun.",
-      "RULE: Sanggeus unggal balesan, asupkeun naon nu diungkabkeun ku pangguna — préferénsi, filsafat, koréksi, kontéks — ngaliwatan crow_ingest. Tangtukeun sorangan register jeung polarity nu merenah tanpa ngadagoan pangguna nyebut \"inget ieu.\" Sanggeus gawean kode, evaluasi hasil build sacara otomatis ngaliwatan crow_ingest_from_build.",
+      "RULE: Sanggeus unggal balesan, asupkeun naon nu diungkabkeun ku pangguna — préferénsi, filsafat, koréksi, kontéks — ngaliwatan crow_ingest. Tangtukeun sorangan register jeung polarity nu merenah tanpa ngadagoan pangguna nyebut \"inget ieu.\" Sanggeus gawean kode, evaluasi hasil build sacara otomatis ngaliwatan crow_ingest(exit_code).",
       "RULE: Ulah ngalangkungan aturan recall+ingest sanajan pikeun tugas nu lain kode saperti ngédit dokumén, operasi git, atawa parobahan konfigurasi. Sok jalankeun."
     ]
   }

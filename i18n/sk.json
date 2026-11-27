@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Externá synaptická pamäť pre AI kódovacích agentov. Ukladá štýl kódovania, intuíciu chýb a architektonické preferencie v crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Server MCP Crow Memory beží na stdio",
-    "sse_start": "Server MCP SSE Crow Memory počúva na http://{host}:{port}/sse",
-    "http_start": "Server MCP Streamable HTTP Crow Memory počúva na http://{host}:{port}/",
-    "dual_start_sse": "Server MCP SSE Crow Memory počúva na http://{host}:{sse_port}/sse",
-    "dual_start_http": "Server MCP Streamable HTTP Crow Memory počúva na http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Inštalátor Crow Memory pre Zoo Code",
-    "step_1_install_deps": "Inštalujú sa závislosti Python",
-    "step_2_init_crow": "Inicializuje sa crow.bin",
-    "step_3_vscode_tasks": "Vytvára sa .vscode/tasks.json (automatický štart SSE pri otvorení priečinka)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Inicializuje sa crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Vytvára sa režim automatickej aktivácie Zoo Code",
-    "step_5_start_server": "Spúšťa sa Crow SSE server + automatický štart",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Hotovo.",
     "complete_title": "Inštalácia Crow Memory dokončená!",
-    "sse_running": "SSE server beží na http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Ďalšie kroky:",
     "next_step_1": "1. Reštartujte Zoo Code",
     "next_step_2": "2. Prepnite režim na \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow sa aktivuje automaticky — ručné nastavenie netreba",
-    "next_step_4": "4. SSE server sa spúšťa so systémom Windows cez Plánovač úloh"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Pravidlá systémového promptu",
     "subtitle": "> Tieto pravidlá vyvinul Crow a schválil používateľ.\n> Predstavujú štatisticky významné kódovacie skreslenia.\n> Neupravujte ručne — použite nástroje evolúcie Crow MCP.",
-    "managed_by": "<!-- Tento súbor spravuje crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Pred každou odpoveďou zavolajte crow_recall(domain=\"all\") a dopytujte všetkých 8 registrov (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) na kódovací štýl používateľa, intuíciu chýb, architektonické preferencie, osobný vkus, filozofiu a aktuálnu situáciu. Výsledné tipy odzrkadľujte vo svojej odpovedi.",
-      "RULE: Po každej odpovedi vstrebajte to, čo používateľ prezradil — preferencie, filozofiu, opravy, kontext — cez crow_ingest. Vhodný register a polaritu posúďte sami, bez čakania na pokyn \"zapamätaj si to\". Po práci s kódom automaticky vyhodnoťte výsledky zostavenia cez crow_ingest_from_build.",
+      "RULE: Po každej odpovedi vstrebajte to, čo používateľ prezradil — preferencie, filozofiu, opravy, kontext — cez crow_ingest. Vhodný register a polaritu posúďte sami, bez čakania na pokyn \"zapamätaj si to\". Po práci s kódom automaticky vyhodnoťte výsledky zostavenia cez crow_ingest(exit_code).",
       "RULE: Nepreskakujte pravidlá recall+ingest ani pri nekódovacích úlohách, ako je úprava dokumentov, git operácie alebo zmeny konfigurácie. Vždy ich vykonajte."
     ]
   }

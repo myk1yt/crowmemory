@@ -6,7 +6,7 @@
     "last_updated": "2026-11-24"
   },
   "server": {
-    "instructions": "Crow Memory — Memori ea synaptic ea kantle bakeng sa baemeli ba AI ba ngolang khoutu. E boloka mokhoa oa hau oa ho ngola khoutu, temoho ea hau ea liphoso, le likhetho tsa hau tsa meralo, e le li-matrices tsa boima tse petelitsoeng ka har'a crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
     "prompts": {
       "crow_memory_bias": {
         "description": "Karolo ea bias ea Crow Memory e kentsoeng ka boiketsetso. E na le mokhoa oa hau oa ho ngola khoutu, likhetho, le melao e tsoetseng pele. Motsamaisi (host) o lokela ho e kenya qalong ea seboka.",
@@ -74,34 +74,34 @@
   },
   "cli": {
     "stdio_start": "Crow Memory MCP server e sebetsa ho stdio",
-    "sse_start": "Crow Memory MCP SSE server e mamela ho http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP server e mamela ho http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE server e mamela ho http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP server e mamela ho http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
   "installer": {
     "banner_title": "Crow Memory Installer bakeng sa Zoo Code",
-    "step_1_install_deps": "Ho kenya litlhoko tsa Python",
-    "step_2_init_crow": "Ho qala crow.bin",
-    "step_3_vscode_tasks": "Ho theha .vscode/tasks.json (ho qala SSE ka boiketsetso ha foldara e buloa)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Ho qala crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Ho theha mokhoa oa boiketsetso oa Zoo Code",
-    "step_5_start_server": "Ho qala Crow SSE server + ho qala ka boiketsetso",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Ho felile.",
     "complete_title": "Ho kenya Crow Memory ho phethahetse!",
-    "sse_running": "SSE server e sebetsa ho http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Mehato e latelang:",
     "next_step_1": "1. Qala Zoo Code hape",
     "next_step_2": "2. Fetola mokhoa ho \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow e sebetsa ka boiketsetso — ha ho hlokahale ho hlophisa ka letsoho",
-    "next_step_4": "4. Crow server e qala ka boiketsetso le Windows ka Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
   "system_prompt": {
     "header": "# Crow Memory — Melao ea System Prompt",
     "subtitle": "> Melao ena e ile ea ntlafatsoa ke Crow 'me ea amoheloa ke mosebelisi.\n> E emela mekhoa ea bohlokoa ka lipalo ea ho ngola khoutu.\n> Se e hlophise ka letsoho — sebelisa lisebelisoa tsa evolve tsa Crow MCP.",
-    "managed_by": "<!-- Faele ena e laoloa ke crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Pele ho karabo e 'ngoe le e 'ngoe, bitsa crow_recall(domain=\"all\") ho botsa li-register tsohle tse 8 (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) bakeng sa mokhoa oa mosebelisi oa ho ngola khoutu, temoho ea liphoso, likhetho tsa meralo, tatso ea botho, filosofi, le boitsebiso ba hajoale. Bontša likeletso tse khutlisitsoeng karabong ea hau.",
-      "RULE: Ka mor'a karabo e 'ngoe le e 'ngoe, kenya seo mosebelisi a se senotseng — likhetho, filosofi, litokiso, boitsebiso — ka crow_ingest. Ikhethele register le polarity tse loketseng ntle le ho emela hore mosebelisi a re \"hopola sena.\" Ka mor'a mosebetsi oa khoutu, hlahloba ka boiketsetso liphetho tsa build ka crow_ingest_from_build.",
+      "RULE: Ka mor'a karabo e 'ngoe le e 'ngoe, kenya seo mosebelisi a se senotseng — likhetho, filosofi, litokiso, boitsebiso — ka crow_ingest. Ikhethele register le polarity tse loketseng ntle le ho emela hore mosebelisi a re \"hopola sena.\" Ka mor'a mosebetsi oa khoutu, hlahloba ka boiketsetso liphetho tsa build ka crow_ingest(exit_code).",
       "RULE: Se tlole melao ea recall+ingest le bakeng sa mesebetsi eo e seng ea khoutu joalo ka ho hlophisa litokomane, mesebetsi ea git, kapa liphetoho tsa tlhophiso. E phetha kamehla."
     ]
   }

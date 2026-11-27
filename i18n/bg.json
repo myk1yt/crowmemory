@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Външна синаптична памет за AI агенти за кодиране. Съхранява вашия стил на кодиране, интуицията ви за грешки и архитектурните ви предпочитания като компресирани тегловни матрици в crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP сървърът работи на stdio",
-    "sse_start": "Crow Memory MCP SSE сървърът слуша на http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP сървърът слуша на http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE сървърът слуша на http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP сървърът слуша на http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Инсталатор на Crow Memory за Zoo Code",
-    "step_1_install_deps": "Инсталиране на Python зависимости",
-    "step_2_init_crow": "Инициализиране на crow.bin",
-    "step_3_vscode_tasks": "Създаване на .vscode/tasks.json (автоматично стартиране на SSE при отваряне на папка)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Инициализиране на crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Създаване на режим за автоматична активация на Zoo Code",
-    "step_5_start_server": "Стартиране на Crow SSE сървър + автоматично стартиране",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Готово.",
     "complete_title": "Инсталацията на Crow Memory завърши!",
-    "sse_running": "SSE сървърът работи на http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Следващи стъпки:",
     "next_step_1": "1. Рестартирайте Zoo Code",
     "next_step_2": "2. Превключете режима на \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow се активира автоматично — без нужда от ръчна настройка",
-    "next_step_4": "4. Сървърът на Crow стартира автоматично с Windows чрез Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Правила на системния промпт",
     "subtitle": "> Тези правила са еволюирани от Crow и одобрени от потребителя.\n> Представляват статистически значими кодиращи отклонения.\n> Не ги редактирайте ръчно — използвайте инструментите за еволюция на Crow MCP.",
-    "managed_by": "<!-- Този файл се управлява от crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Преди всеки отговор извикайте crow_recall(domain=\"all\"), за да заявите всички 8 регистъра (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) за стила на кодиране, интуицията за грешки, архитектурните предпочитания, личния вкус, философията и текущия контекст на потребителя. Отразете върнатите подсказки в отговора си.",
-      "RULE: След всеки отговор запишете това, което потребителят разкри — предпочитания, философия, корекции, контекст — чрез crow_ingest. Сами преценете подходящия регистър и полярност, без да чакате потребителят да каже „запомни това“. След работа с код автоматично оценявайте резултатите от билда чрез crow_ingest_from_build.",
+      "RULE: След всеки отговор запишете това, което потребителят разкри — предпочитания, философия, корекции, контекст — чрез crow_ingest. Сами преценете подходящия регистър и полярност, без да чакате потребителят да каже „запомни това“. След работа с код автоматично оценявайте резултатите от билда чрез crow_ingest(exit_code).",
       "RULE: Не пропускайте правилата recall+ingest дори за задачи извън кодирането, като редактиране на документи, git операции или промени в конфигурацията. Винаги ги изпълнявайте."
     ]
   }

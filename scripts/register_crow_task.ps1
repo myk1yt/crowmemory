@@ -1,4 +1,14 @@
-# Crow Memory — Register Task Scheduler auto-start (admin-free)
+# Crow Memory — Register Task Scheduler auto-start (admin-free)  [RETIRED IN 1.5.0]
+#
+# RETIREMENT NOTICE (2026-11-26):
+#   Crow Memory 1.5.0 is serverless: one native `crow` binary reads and writes
+#   <CROW_HOME>\crow.db directly, so there is no server to start at logon and
+#   no port to bind. This script registered the v1.4 HTTP+SSE server
+#   (start_crow_sse.bat, ports 9020/9021) with Task Scheduler.
+#   1.5.0 has no auto-start at all. To remove a leftover registration:
+#       schtasks /delete /tn "CrowMemoryAuto" /f
+#   and remove the Startup-folder shortcut Crow_Memory_SSE.bat.
+#   See docs/CROW_MEMORY_AUTOSTART_DESIGN.md section 1.3.
 param(
     [string]$CrowDir = $PSScriptRoot + "\.."
 )

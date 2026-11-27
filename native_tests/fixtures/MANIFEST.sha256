@@ -1,0 +1,3 @@
+# native_tests fixture manifest - verified by tier3.fixtures.manifest_matches
+# regenerate: see native_tests/TEST_READY.md (authoring-time only)
+fa4a59fce6728945d95b1fe9e0d710a7f4ffe57040292c91f013c2208fb5a24c  legacy_v20.db

@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Zunanji sinaptični spomin za AI kodirne agente. Shranjuje slog kodiranja, intuicijo napak in arhitekturne preference v crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Strežnik MCP Crow Memory teče na stdio",
-    "sse_start": "Strežnik MCP SSE Crow Memory posluša na http://{host}:{port}/sse",
-    "http_start": "Strežnik MCP Streamable HTTP Crow Memory posluša na http://{host}:{port}/",
-    "dual_start_sse": "Strežnik MCP SSE Crow Memory posluša na http://{host}:{sse_port}/sse",
-    "dual_start_http": "Strežnik MCP Streamable HTTP Crow Memory posluša na http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Namestitveni program Crow Memory za Zoo Code",
-    "step_1_install_deps": "Nameščanje odvisnosti Python",
-    "step_2_init_crow": "Inicializacija crow.bin",
-    "step_3_vscode_tasks": "Ustvarjanje .vscode/tasks.json (samodejni zagon SSE ob odpiranju mape)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Inicializacija crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Ustvarjanje načina samodejne aktivacije Zoo Code",
-    "step_5_start_server": "Zagon strežnika Crow SSE + samodejni zagon",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Končano.",
     "complete_title": "Namestitev Crow Memory je končana!",
-    "sse_running": "Strežnik SSE teče na http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Naslednji koraki:",
     "next_step_1": "1. Znova zaženite Zoo Code",
     "next_step_2": "2. Preklopite način na \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow se samodejno aktivira — brez ročne nastavitve",
-    "next_step_4": "4. Strežnik SSE se zažene s sistemom Windows (Načrtovalec opravil)"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Pravila sistemskega poziva",
     "subtitle": "> Ta pravila je razvil Crow in jih je odobril uporabnik.\n> Predstavljajo statistično pomembne kodirne pristranosti.\n> Ne urejajte ročno — uporabite orodja za razvoj Crow MCP.",
-    "managed_by": "<!-- To datoteko upravlja crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Pred vsakim odgovorom pokličite crow_recall(domain=\"all\") in povprašajte vseh 8 registrov (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) o uporabnikovem slogu kodiranja, intuiciji za hrošče, arhitekturnih preferencah, osebnem okusu, filozofiji in trenutnem kontekstu. Vrnjene namige odrazite v svojem odgovoru.",
-      "RULE: Po vsakem odgovoru vstavite, kar je uporabnik razkril — preference, filozofijo, popravke, kontekst — prek crow_ingest. Ustrezen register in polarnost presodite sami, brez čakanja, da uporabnik reče \"zapomni si to\". Po delu s kodo samodejno ocenite rezultate gradnje prek crow_ingest_from_build.",
+      "RULE: Po vsakem odgovoru vstavite, kar je uporabnik razkril — preference, filozofijo, popravke, kontekst — prek crow_ingest. Ustrezen register in polarnost presodite sami, brez čakanja, da uporabnik reče \"zapomni si to\". Po delu s kodo samodejno ocenite rezultate gradnje prek crow_ingest(exit_code).",
       "RULE: Pravil priklica+vstavljanja ne izpuščajte niti pri nenakitniških nalogah, kot so urejanje dokumentov, git operacije ali spremembe konfiguracije. Vedno ju izvedite."
     ]
   }

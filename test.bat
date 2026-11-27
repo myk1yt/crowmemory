@@ -1,7 +1,33 @@
 @echo on
-REM Crow Memory SSE Server - Robust auto-start
-REM Launches server FULLY DETACHED from VS Code so it survives IDE restarts.
-REM Checks port, cleans stale locks, polls health endpoint with backoff.
+REM =====================================================================
+REM  RETIRED IN 1.5.0 — kept as historical reference only.
+REM  Crow Memory 1.5.0 is serverless: one native `crow` binary reads and
+REM  writes <CROW_HOME>\crow.db directly. There is no server, no port, no
+REM  scheduler, no Python runtime, and no crow.bin state file.
+REM  This batch launched the v1.4 HTTP+SSE server on ports 9020/9021.
+REM  It is NOT installed, invoked, or needed by 1.5.0. Use `crow install`.
+REM
+REM  --- v1.4 description (archival) ---
+REM  Crow Memory SSE Server - Robust auto-start
+REM  Launches server FULLY DETACHED from VS Code so it survives IDE restarts.
+REM  Checks port, cleans stale locks, polls health endpoint with backoff.
+REM =====================================================================
+REM R4-C10: unconditional early exit. This retired entry point never runs:
+REM no python, no crow_mcp_server.py, no ports 9020/9021. Everything below
+REM is preserved historical reference only and is unreachable.
+@echo off
+echo ============================================
+echo  Crow Memory 1.5.0 - test.bat is RETIRED
+echo ============================================
+echo This v1.4 launcher will not run. No server was started.
+echo Use the native installer instead:
+echo     crow install --tools TOOL
+echo Build and test from source (no Python required):
+echo     cmake -B build -DCMAKE_BUILD_TYPE=Release
+echo     cmake --build build --config Release
+echo     ctest --test-dir build --output-on-failure
+echo Docs: README.md, AGENTS.md, docs/CROW_MEMORY_AUTOSTART_DESIGN.md
+exit /b 1
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 set "PORT=9020"

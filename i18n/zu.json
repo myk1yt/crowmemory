@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Inkumbulo yangaphandle ye-sinapse yama-ejenti e-AI abhala ikhodi. Igcina isitayela sakho sokubhala ikhodi, ukuqonda kwakho amaphutha, nezintandokazi ze-akhithikheji njengama-matrikhi ezisindo ancishisiwe ku-crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Iseva ye-Crow Memory MCP isebenza ku-stdio",
-    "sse_start": "Iseva ye-Crow Memory MCP SSE ilalela ku-http://{host}:{port}/sse",
-    "http_start": "Iseva ye-Crow Memory MCP Streamable HTTP ilalela ku-http://{host}:{port}/",
-    "dual_start_sse": "Iseva ye-Crow Memory MCP SSE ilalela ku-http://{host}:{sse_port}/sse",
-    "dual_start_http": "Iseva ye-Crow Memory MCP Streamable HTTP ilalela ku-http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Isifaki se-Crow Memory se-Zoo Code",
-    "step_1_install_deps": "Kufakwa ama-dependencies e-Python",
-    "step_2_init_crow": "Kuqalwa i-crow.bin",
-    "step_3_vscode_tasks": "Kudalwa i-.vscode/tasks.json (ukuqala ngokuzenzakalela i-SSE uma kuvulwa ifolda)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Kuqalwa i-crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Kudalwa imodi yokuzivula ngokuzenzakalela ye-Zoo Code",
-    "step_5_start_server": "Kuqalwa iseva ye-Crow SSE + ukuqala ngokuzenzakalela",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Kuqediwe.",
     "complete_title": "Ukufakwa kwe-Crow Memory kuqediwe!",
-    "sse_running": "Iseva ye-SSE isebenza ku-http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Izinyathelo ezilandelayo:",
     "next_step_1": "1. Qala kabusha i-Zoo Code",
     "next_step_2": "2. Shintsha imodi ku-\"Orchestrator + Crow\"",
     "next_step_3": "3. I-Crow izivula ngokuzenzakalela — akukho ukusetha ngesandla okudingekayo",
-    "next_step_4": "4. Iseva ye-Crow iqala ngokuzenzakalela ne-Windows nge-Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Imithetho ye-System Prompt",
     "subtitle": "> Le mithetho yathuthukiswa yi-Crow futhi yavunywa umsebenzisi.\n> Imele ama-bias okubhala ikhodi abalulekile ngokwezibalo.\n> Ungayilungisi ngesandla — sebenzisa amathuluzi okuthuthukisa e-Crow MCP.",
-    "managed_by": "<!-- Le faela ilawulwa yi-crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Ngaphambi kwempendulo ngayinye, shayela i-crow_recall(domain=\"all\") ukuze ubuze wonke ama-register ayi-8 (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) mayelana nesitayela somsebenzisi sokubhala ikhodi, ukuqonda kwakhe amaphutha, izintandokazi ze-akhithikheji, ukuthanda kwakhe, ifilosofi, kanye nomongo wamanje. Bonisa amacebo abuyisiwe empendulweni yakho.",
-      "RULE: Ngemva kwempendulo ngayinye, faka lokho umsebenzisi akuvezile — izintandokazi, ifilosofi, izilungiso, umongo — nge-crow_ingest. Hlulela wena i-register ne-polarity efanele ngaphandle kokulinda ukuthi umsebenzisi athi \"khumbula lokhu.\" Ngemva komsebenzi wekhodi, hlola imiphumela yokwakha ngokuzenzakalela nge-crow_ingest_from_build.",
+      "RULE: Ngemva kwempendulo ngayinye, faka lokho umsebenzisi akuvezile — izintandokazi, ifilosofi, izilungiso, umongo — nge-crow_ingest. Hlulela wena i-register ne-polarity efanele ngaphandle kokulinda ukuthi umsebenzisi athi \"khumbula lokhu.\" Ngemva komsebenzi wekhodi, hlola imiphumela yokwakha ngokuzenzakalela nge-crow_ingest(exit_code).",
       "RULE: Ungayeqi imithetho ye-recall+ingest ngisho emisebenzini engeyona eyekhodi njengokuhlela imibhalo, ukusebenza kwe-git, noma izinguquko zokucofwa. Yenza njalo."
     ]
   }

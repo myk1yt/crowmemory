@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI编码代理的外部突触记忆。将编码风格、错误直觉和架构偏好以压缩权重矩阵的形式存储在crow.bin中。",
+    "instructions": "Crow Memory — AI编码代理的外部突触记忆。将编码风格、错误直觉和架构偏好存储在本地crow.db文件中。",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP服务器正在stdio上运行",
-    "sse_start": "Crow Memory MCP SSE服务器正在 http://{host}:{port}/sse 上监听",
-    "http_start": "Crow Memory MCP Streamable HTTP服务器正在 http://{host}:{port}/ 上监听",
-    "dual_start_sse": "Crow Memory MCP SSE服务器正在 http://{host}:{sse_port}/sse 上监听",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP服务器正在 http://{host}:{http_port}/ 上监听"
+    "sse_start": "Crow Memory MCP stdio服务器已启动 (协议 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio服务器已启动 (协议 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio服务器已启动 (协议 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio服务器已启动 (协议 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code的Crow Memory安装程序",
-    "step_1_install_deps": "正在安装Python依赖",
-    "step_2_init_crow": "正在初始化crow.bin",
-    "step_3_vscode_tasks": "正在创建.vscode/tasks.json（打开文件夹时自动启动SSE）",
+    "step_1_install_deps": "正在安装crow二进制文件",
+    "step_2_init_crow": "正在初始化crow.db",
+    "step_3_vscode_tasks": "正在部署钩子配置 (会话启动时运行crow hook)",
     "step_4_custom_mode": "正在创建Zoo Code自动激活模式",
-    "step_5_start_server": "正在启动Crow SSE服务器 + 自动启动设置",
+    "step_5_start_server": "正在部署适配器和crow MCP条目 (无需启动服务器)",
     "step_done": "完成。",
     "complete_title": "Crow Memory安装完成！",
-    "sse_running": "SSE服务器正在 http://127.0.0.1:9020/sse 上运行",
+    "sse_running": "没有服务器在运行: crow serve-stdio由每个MCP会话按需生成",
     "next_steps_label": "下一步：",
     "next_step_1": "1. 重新启动Zoo Code",
     "next_step_2": "2. 将模式切换为「Orchestrator + Crow」",
     "next_step_3": "3. Crow自动激活 — 无需手动设置",
-    "next_step_4": "4. Crow服务器通过任务计划程序随Windows自动启动"
+    "next_step_4": "4. 记忆立即生效；无需服务器或调度程序"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — 系统提示词规则",
     "subtitle": "> 这些规则由Crow进化并经用户批准。\n> 它们代表统计显著的编码偏置。\n> 请勿手动编辑 — 请使用Crow MCP进化工具。",
-    "managed_by": "<!-- 此文件由crow_mcp_server.py管理 -->",
+    "managed_by": "<!-- 此文件由原生crow二进制文件管理 -->",
     "default_rules": [
       "RULE: 每次响应前，调用 crow_recall(domain=\"all\") 查询全部8个寄存器（style、bug、arch、context、life_pref、life_avoid、life_phil、life_context），了解用户的编码风格、错误直觉、架构偏好、个人品味、哲学和当前上下文。在响应中体现返回的提示。",
-      "RULE: 每次响应后，通过 crow_ingest 记录用户所透露的信息——偏好、哲学、纠正、上下文。无需等待用户说\"记住这个\"，自行判断合适的寄存器和极性。代码工作完成后，通过 crow_ingest_from_build 自动评估构建结果。",
+      "RULE: 每次响应后，通过 crow_ingest 记录用户所透露的信息——偏好、哲学、纠正、上下文。无需等待用户说\"记住这个\"，自行判断合适的寄存器和极性。代码工作完成后，通过 crow_ingest(exit_code) 自动评估构建结果。",
       "RULE: 即使对于非编码任务（如文档编辑、git 操作或配置更改），也不要跳过 recall+ingest 规则。始终执行它们。"
     ]
   }

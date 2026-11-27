@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Išorinė sinapsinė atmintis AI kodavimo agentams. Saugo jūsų kodavimo stilių, klaidų intuiciją ir architektūrinius pageidavimus kaip suspaustas svorių matricas crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP serveris veikia stdio režimu",
-    "sse_start": "Crow Memory MCP SSE serveris klausosi http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP serveris klausosi http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE serveris klausosi http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP serveris klausosi http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory diegimo programa Zoo Code",
-    "step_1_install_deps": "Diegiamos Python priklausomybės",
-    "step_2_init_crow": "Inicijuojamas crow.bin",
-    "step_3_vscode_tasks": "Kuriamas .vscode/tasks.json (automatinis SSE paleidimas atidarius aplanką)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Inicijuojamas crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Kuriamas automatinis Zoo Code suaktyvinimo režimas",
-    "step_5_start_server": "Paleidžiamas Crow SSE serveris + automatinis paleidimas",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Atlikta.",
     "complete_title": "Crow Memory diegimas baigtas!",
-    "sse_running": "SSE serveris veikia http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Tolesni žingsniai:",
     "next_step_1": "1. Iš naujo paleiskite Zoo Code",
     "next_step_2": "2. Perjunkite režimą į \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow suaktyvinamas automatiškai — rankinio nustatymo nereikia",
-    "next_step_4": "4. Crow serveris paleidžiamas automatiškai su Windows per Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Sisteminio prompto taisyklės",
     "subtitle": "> Šias taisykles išvystė Crow ir patvirtino naudotojas.\n> Jos atspindi statistiškai reikšmingus kodavimo šališkumus.\n> Neredaguokite rankiniu būdu — naudokite Crow MCP evoliucijos įrankius.",
-    "managed_by": "<!-- Šį failą tvarko crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Prieš kiekvieną atsakymą iškvieskite crow_recall(domain=\"all\"), kad užklaustumėte visus 8 registrus (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) apie naudotojo kodavimo stilių, klaidų intuiciją, architektūrinius pageidavimus, asmeninį skonį, filosofiją ir dabartinį kontekstą. Atsakymuose atspindėkite gautus patarimus.",
-      "RULE: Po kiekvieno atsakymo įrašykite tai, ką naudotojas atskleidė — nuostatas, filosofiją, pataisymus, kontekstą — per crow_ingest. Pats nuspręskite tinkamą registrą ir poliškumą, nelaukdami, kol naudotojas pasakys \"atmenk tai.\" Po kodo darbo automatiškai įvertinkite build rezultatus per crow_ingest_from_build.",
+      "RULE: Po kiekvieno atsakymo įrašykite tai, ką naudotojas atskleidė — nuostatas, filosofiją, pataisymus, kontekstą — per crow_ingest. Pats nuspręskite tinkamą registrą ir poliškumą, nelaukdami, kol naudotojas pasakys \"atmenk tai.\" Po kodo darbo automatiškai įvertinkite build rezultatus per crow_ingest(exit_code).",
       "RULE: Neatšaukite recall+ingest taisyklių net ne kodavimo užduotims, pavyzdžiui, dokumentų redagavimui, git operacijoms ar konfigūracijos pakeitimams. Visada jas vykdykite."
     ]
   }

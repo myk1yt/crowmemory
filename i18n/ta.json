@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI குறியீட்டு முகவர்களுக்கான வெளிப்புற நரம்பியல் நினைவகம். உங்கள் குறியீட்டு பாணி, பிழை உணர்வு, மற்றும் கட்டமைப்பு விருப்பங்களை crow.bin இல் சுருக்கப்பட்ட எடை அணிகளாகச் சேமிக்கிறது.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP சேவையகம் stdio இல் இயங்குகிறது",
-    "sse_start": "Crow Memory MCP SSE சேவையகம் http://{host}:{port}/sse இல் கேட்கிறது",
-    "http_start": "Crow Memory MCP Streamable HTTP சேவையகம் http://{host}:{port}/ இல் கேட்கிறது",
-    "dual_start_sse": "Crow Memory MCP SSE சேவையகம் http://{host}:{sse_port}/sse இல் கேட்கிறது",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP சேவையகம் http://{host}:{http_port}/ இல் கேட்கிறது"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code க்கான Crow Memory நிறுவி",
-    "step_1_install_deps": "Python சார்புகளை நிறுவுகிறது",
-    "step_2_init_crow": "crow.bin ஐத் தொடங்குகிறது",
-    "step_3_vscode_tasks": ".vscode/tasks.json உருவாக்குகிறது (கோப்புறையைத் திறக்கும்போது SSE தானியங்கித் தொடக்கம்)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db ஐத் தொடங்குகிறது",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code தானியங்கி செயல்படுத்தல் பயன்முறையை உருவாக்குகிறது",
-    "step_5_start_server": "Crow SSE சேவையகத்தைத் தொடங்குகிறது + தானியங்கித் தொடக்கம்",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "முடிந்தது.",
     "complete_title": "Crow Memory நிறுவல் முடிந்தது!",
-    "sse_running": "SSE சேவையகம் http://127.0.0.1:9020/sse இல் இயங்குகிறது",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "அடுத்த படிகள்:",
     "next_step_1": "1. Zoo Code ஐ மறுதொடக்கம் செய்யவும்",
     "next_step_2": "2. பயன்முறையை \"Orchestrator + Crow\" ஆக மாற்றவும்",
     "next_step_3": "3. Crow தானாகச் செயல்படுத்தப்படும் — கைமுறை அமைப்பு தேவையில்லை",
-    "next_step_4": "4. Task Scheduler மூலம் Windows உடன் Crow சேவையகம் தானாகத் தொடங்கும்"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — சிஸ்டம் ப்ராம்ப்ட் விதிகள்",
     "subtitle": "> இந்த விதிகள் Crow ஆல் பரிணாம வளர்ச்சியடைந்து பயனரால் அங்கீகரிக்கப்பட்டன.\n> அவை புள்ளியியல் ரீதியாக முக்கியத்துவம் வாய்ந்த குறியீட்டு சார்புகளைக் குறிக்கின்றன.\n> கைமுறையாகத் திருத்த வேண்டாம் — Crow MCP evolve கருவிகளைப் பயன்படுத்தவும்.",
-    "managed_by": "<!-- இந்தக் கோப்பு crow_mcp_server.py ஆல் நிர்வகிக்கப்படுகிறது -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: ஒவ்வொரு பதிலுக்கும் முன், பயனரின் குறியீட்டு பாணி, பிழை உணர்வு, கட்டமைப்பு விருப்பங்கள், தனிப்பட்ட ரசனை, தத்துவம், மற்றும் தற்போதைய சூழலுக்காக எட்டு registerகளையும் (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) வினவ crow_recall(domain=\"all\") ஐ அழைக்கவும். திரும்பிய குறிப்புகளை உங்கள் பதிலில் பிரதிபலிக்கவும்.",
-      "RULE: ஒவ்வொரு பதிலுக்குப் பிறகும், பயனர் வெளிப்படுத்தியதை — விருப்பங்கள், தத்துவம், திருத்தங்கள், சூழல் — crow_ingest மூலம் சேமிக்கவும். பயனர் \"இதை நினைவில் வைத்துக்கொள்\" என்று சொல்லும் வரை காத்திருக்காமல் பொருத்தமான register மற்றும் polarity ஐ நீங்களே தீர்மானிக்கவும். குறியீட்டு வேலைக்குப் பிறகு, crow_ingest_from_build மூலம் build முடிவுகளைத் தானாக மதிப்பிடவும்.",
+      "RULE: ஒவ்வொரு பதிலுக்குப் பிறகும், பயனர் வெளிப்படுத்தியதை — விருப்பங்கள், தத்துவம், திருத்தங்கள், சூழல் — crow_ingest மூலம் சேமிக்கவும். பயனர் \"இதை நினைவில் வைத்துக்கொள்\" என்று சொல்லும் வரை காத்திருக்காமல் பொருத்தமான register மற்றும் polarity ஐ நீங்களே தீர்மானிக்கவும். குறியீட்டு வேலைக்குப் பிறகு, crow_ingest(exit_code) மூலம் build முடிவுகளைத் தானாக மதிப்பிடவும்.",
       "RULE: ஆவணத் திருத்தம், git செயல்பாடுகள், அல்லது அமைப்பு மாற்றங்கள் போன்ற குறியீடு அல்லாத பணிகளுக்கும் recall+ingest விதிகளைத் தவிர்க்க வேண்டாம். எப்போதும் செயல்படுத்தவும்."
     ]
   }

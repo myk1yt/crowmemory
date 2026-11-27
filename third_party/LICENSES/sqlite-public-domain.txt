@@ -1,0 +1,24 @@
+SQLite amalgamation 3.54.1 - public domain
+==========================================
+
+Files covered: third_party/sqlite3.c, third_party/sqlite3.h, third_party/sqlite3ext.h
+
+The SQLite source code has been placed in the public domain. The authors
+disclaim copyright to the source code. Every SQLite source file carries this
+blessing:
+
+    2001 September 15
+
+    The author disclaims copyright to this source code.  In place of
+    a legal notice, here is a blessing:
+
+       May you do good and not evil.
+       May you find forgiveness for yourself and forgive others.
+       May you share freely, never taking more than you give.
+
+Upstream notice: https://www.sqlite.org/copyright.html
+
+The amalgamation is an unmodified extraction of the upstream archive
+sqlite-amalgamation-3540100.zip. Crow Memory does not patch these files; all
+compile-time behavior (SQLITE_ENABLE_FTS5, SQLITE_THREADSAFE=1, ...) is set by
+the top-level CMakeLists.txt through target compile definitions.

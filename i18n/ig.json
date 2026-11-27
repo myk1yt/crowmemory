@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Ebe nchekwa synaptic mpụga maka ndị ọrụ AI na-ede koodu. Ọ na-echekwa ụdị koodu gị, nghọta gị banyere nsogbu, na mmasị nhazi gị dị ka matrikị arọ a kpakọrọ na crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP sava na-agba na stdio",
-    "sse_start": "Crow Memory MCP SSE sava na-ege ntị na http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP sava na-ege ntị na http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE sava na-ege ntị na http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP sava na-ege ntị na http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Onye ntinye Crow Memory maka Zoo Code",
-    "step_1_install_deps": "Na-etinye ndị dabere Python",
-    "step_2_init_crow": "Na-ebido crow.bin",
-    "step_3_vscode_tasks": "Na-emepụta .vscode/tasks.json (mmalite SSE akpaghị aka mgbe emepere nchekwa)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Na-ebido crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Na-emepụta ụdị mgbake akpaghị aka Zoo Code",
-    "step_5_start_server": "Na-ebido Crow SSE sava + mmalite akpaghị aka",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Emechara.",
     "complete_title": "Ntinye Crow Memory zuru oke!",
-    "sse_running": "SSE sava na-agba na http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Nzọụkwụ ndị ọzọ:",
     "next_step_1": "1. Bido Zoo Code ọzọ",
     "next_step_2": "2. Gbanwee ụdị gaa na \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow na-arụ ọrụ akpaghị aka — ọ dịghị mkpa ịhazi ya n'aka",
-    "next_step_4": "4. Crow sava na-ebido akpaghị aka ya na Windows site na Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Iwu Prompt Sistemụ",
     "subtitle": "> Ndị a bụ iwu Crow mepụtara ma onye ọrụ kwadoro.\n> Ha na-anọchite anya nhụsị koodu bara uru n'ụzọ ọnụ ọgụgụ.\n> Edela ya n'aka — jiri ngwá ọrụ evolve Crow MCP.",
-    "managed_by": "<!-- Faịlụ a bụ crow_mcp_server.py na-elekọta -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Tupu azịza ọ bụla, kpọọ crow_recall(domain=\"all\") iji jụọ register 8 niile (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) banyere ụdị koodu, nghọta banyere nsogbu, mmasị nhazi, mmasị onwe onye, nkà ihe ọmụma, na ọnọdụ dị ugbu a nke onye ọrụ. Gosi aro ndị e weghachiri n'azịza gị.",
-      "RULE: Mgbe azịza ọ bụla gasịrị, tinye ihe onye ọrụ kpughere — mmasị, nkà ihe ọmụma, mgbazi, ọnọdụ — site na crow_ingest. Kpebie register na polarity kwesịrị ekwesị n'onwe gị n'atụghị anya ka onye ọrụ kwuo \"cheta nke a\". Mgbe ọrụ koodu gasịrị, tụlee nsonaazụ build akpaghị aka site na crow_ingest_from_build.",
+      "RULE: Mgbe azịza ọ bụla gasịrị, tinye ihe onye ọrụ kpughere — mmasị, nkà ihe ọmụma, mgbazi, ọnọdụ — site na crow_ingest. Kpebie register na polarity kwesịrị ekwesị n'onwe gị n'atụghị anya ka onye ọrụ kwuo \"cheta nke a\". Mgbe ọrụ koodu gasịrị, tụlee nsonaazụ build akpaghị aka site na crow_ingest(exit_code).",
       "RULE: Akwụsịla iwu recall+ingest ọbụlagodi maka ọrụ na-abụghị koodu dịka idezi akwụkwọ, ọrụ git, ma ọ bụ mgbanwe nhazi. Na-arụ ha mgbe niile."
     ]
   }

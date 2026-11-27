@@ -8,6 +8,10 @@
 # IMPORTANT: Zoo Code expects ARRAY format (customModes: [...]),
 # NOT map format (slug as top-level key).
 # Verified against zoo-code-3.56.0 extension.js source code (CustomModesManager class).
+#
+# The crow_recall / crow_ingest / crow_admin tools come from the "crow-memory"
+# MCP server that `crow install` writes into the tool's MCP config. The server
+# is the native `crow serve-stdio` binary: no Python, no HTTP port, no SSE.
 
 # ============================================================
 # Orchestrator + Crow Memory (orchestrator-crow)

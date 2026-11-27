@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — AI ڪوڊنگ ايجنٽن لاءِ خارجي سيناپٽڪ يادگيري. توهان جو ڪوڊنگ اسٽائل، بگ بابت وجداني سمجهه ۽ آرڪيٽيڪچر ترجيحات crow.bin ۾ دٻيل وزن ميٽرڪس طور محفوظ ڪري ٿي.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP سرور stdio تي هلي رهيو آهي",
-    "sse_start": "Crow Memory MCP SSE سرور http://{host}:{port}/sse تي ٻڌي رهيو آهي",
-    "http_start": "Crow Memory MCP Streamable HTTP سرور http://{host}:{port}/ تي ٻڌي رهيو آهي",
-    "dual_start_sse": "Crow Memory MCP SSE سرور http://{host}:{sse_port}/sse تي ٻڌي رهيو آهي",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP سرور http://{host}:{http_port}/ تي ٻڌي رهيو آهي"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Zoo Code لاءِ Crow Memory انسٽالر",
-    "step_1_install_deps": "Python انحصار انسٽال پيا وڃن",
-    "step_2_init_crow": "crow.bin شروع پيو ڪيو وڃي",
-    "step_3_vscode_tasks": ".vscode/tasks.json ٺاهيو پيو وڃي (فولڊر کولڻ تي SSE پاڻمرادو شروع)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "crow.db شروع پيو ڪيو وڃي",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Zoo Code پاڻمرادو فعال ٿيڻ وارو موڊ ٺاهيو پيو وڃي",
-    "step_5_start_server": "Crow SSE سرور شروع ڪيو پيو وڃي + پاڻمرادو شروعات",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "ڪم پورو.",
     "complete_title": "Crow Memory جي انسٽاليشن مڪمل ٿي وئي!",
-    "sse_running": "SSE سرور http://127.0.0.1:9020/sse تي هلي رهيو آهي",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "اڳيون قدم:",
     "next_step_1": "1. Zoo Code ٻيهر شروع ڪريو",
     "next_step_2": "2. موڊ \"Orchestrator + Crow\" تي تبديل ڪريو",
     "next_step_3": "3. Crow پاڻمرادو فعال ٿي وڃي ٿي — دستي سيٽ اپ جي ضرورت ناهي",
-    "next_step_4": "4. Task Scheduler ذريعي Windows سان گڏ Crow سرور پاڻمرادو شروع ٿئي ٿو"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — سسٽم پرامپٽ اصول",
     "subtitle": "> اهي اصول Crow طرفان اڀاريا ويا ۽ استعمال ڪندڙ طرفان منظور ٿيا.\n> اهي شمارياتي طور اهم ڪوڊنگ بائيسن جي نمائندگي ڪن ٿا.\n> دستي طور ترميم نه ڪريو — Crow MCP evolve اوزار استعمال ڪريو.",
-    "managed_by": "<!-- هي فائل crow_mcp_server.py طرفان سنڀالي وڃي ٿي -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: هر جواب کان اڳ crow_recall(domain=\"all\") ڪال ڪري استعمال ڪندڙ جي ڪوڊنگ اسٽائل، بگ وجدان، آرڪيٽيڪچر ترجيح، ذاتي پسند، فلسفو ۽ موجوده حوالي لاءِ سڀ 8 رجسٽر (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) ڳوليو. موٽيل اشارا پنهنجي جواب ۾ ظاهر ڪريو.",
-      "RULE: هر جواب کان پوءِ استعمال ڪندڙ جي ظاهر ڪيل ترجيحن، فلسفي، سڌارن ۽ حوالي کي crow_ingest ذريعي محفوظ ڪريو. استعمال ڪندڙ جي \"هي ياد رکو\" چوڻ جي انتظار کان سواءِ مناسب register ۽ polarity پاڻ طئي ڪريو. ڪوڊ جي ڪم کان پوءِ crow_ingest_from_build ذريعي build نتيجن جو پاڻمرادو جائزو وٺو.",
+      "RULE: هر جواب کان پوءِ استعمال ڪندڙ جي ظاهر ڪيل ترجيحن، فلسفي، سڌارن ۽ حوالي کي crow_ingest ذريعي محفوظ ڪريو. استعمال ڪندڙ جي \"هي ياد رکو\" چوڻ جي انتظار کان سواءِ مناسب register ۽ polarity پاڻ طئي ڪريو. ڪوڊ جي ڪم کان پوءِ crow_ingest(exit_code) ذريعي build نتيجن جو پاڻمرادو جائزو وٺو.",
       "RULE: دستاويزن جي ترميم، git ڪمن يا ترتيب جي تبديلين جهڙن غير ڪوڊنگ ڪمن لاءِ به recall+ingest اصول نه ڇڏيو. هميشه لاڳو ڪريو."
     ]
   }

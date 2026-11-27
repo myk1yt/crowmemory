@@ -3,7 +3,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "python <CROW_HOME>/core/crow_cli.py hook session-start --format agy",
+        "command": "<CROW_BIN> hook session-start --format agy",
         "timeout": 10
       }
     ]
@@ -12,7 +12,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python <CROW_HOME>/core/crow_cli.py hook pre-invocation --format agy",
+        "command": "<CROW_BIN> hook pre-invocation --format agy",
         "timeout": 10
       }
     ]
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python <CROW_HOME>/core/crow_cli.py hook post-tool --format agy",
+            "command": "<CROW_BIN> hook post-tool --format agy",
             "timeout": 10
           }
         ]

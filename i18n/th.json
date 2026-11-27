@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — หน่วยความจำซินแนปติกภายนอกสำหรับเอเจนต์การเขียนโค้ด AI จัดเก็บสไตล์การเขียนโค้ด สัญชาตญาณข้อบกพร่อง และความชอบทางสถาปัตยกรรมใน crow.bin",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "เซิร์ฟเวอร์ MCP Crow Memory กำลังทำงานบน stdio",
-    "sse_start": "เซิร์ฟเวอร์ MCP SSE Crow Memory กำลังรอฟังที่ http://{host}:{port}/sse",
-    "http_start": "เซิร์ฟเวอร์ MCP Streamable HTTP Crow Memory กำลังรอฟังที่ http://{host}:{port}/",
-    "dual_start_sse": "เซิร์ฟเวอร์ MCP SSE Crow Memory กำลังรอฟังที่ http://{host}:{sse_port}/sse",
-    "dual_start_http": "เซิร์ฟเวอร์ MCP Streamable HTTP Crow Memory กำลังรอฟังที่ http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "โปรแกรมติดตั้ง Crow Memory สำหรับ Zoo Code",
-    "step_1_install_deps": "กำลังติดตั้ง dependencies ของ Python",
-    "step_2_init_crow": "กำลังเริ่มต้น crow.bin",
-    "step_3_vscode_tasks": "กำลังสร้าง .vscode/tasks.json (เริ่ม SSE อัตโนมัติเมื่อเปิดโฟลเดอร์)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "กำลังเริ่มต้น crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "กำลังสร้างโหมดการเปิดใช้งานอัตโนมัติของ Zoo Code",
-    "step_5_start_server": "กำลังเริ่มเซิร์ฟเวอร์ Crow SSE + การเริ่มต้นอัตโนมัติ",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "เสร็จสิ้น",
     "complete_title": "การติดตั้ง Crow Memory เสร็จสมบูรณ์!",
-    "sse_running": "เซิร์ฟเวอร์ SSE กำลังทำงานที่ http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "ขั้นตอนถัดไป:",
     "next_step_1": "1. รีสตาร์ท Zoo Code",
     "next_step_2": "2. สลับโหมดเป็น \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow เปิดใช้งานอัตโนมัติ ไม่ต้องตั้งค่าด้วยตนเอง",
-    "next_step_4": "4. เซิร์ฟเวอร์ SSE เริ่มต้นพร้อม Windows ผ่าน Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — กฎของ System Prompt",
     "subtitle": "> กฎเหล่านี้ถูกวิวัฒนาการโดย Crow และได้รับการอนุมัติจากผู้ใช้\n> แสดงถึงอคติการเขียนโค้ดที่มีนัยสำคัญทางสถิติ\n> อย่าแก้ไขด้วยตนเอง ให้ใช้เครื่องมือวิวัฒนาการของ Crow MCP",
-    "managed_by": "<!-- ไฟล์นี้จัดการโดย crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: ก่อนทุกคำตอบ เรียก crow_recall(domain=\"all\") เพื่อสอบถามรีจิสเตอร์ทั้ง 8 ตัว (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) เกี่ยวกับสไตล์การเขียนโค้ด สัญชาตญาณข้อบกพร่อง ความชอบทางสถาปัตยกรรม รสนิยมส่วนตัว ปรัชญา และบริบทปัจจุบันของผู้ใช้ สะท้อนคำใบ้ที่ได้รับในคำตอบของคุณ",
-      "RULE: หลังทุกคำตอบ บันทึกสิ่งที่ผู้ใช้เปิดเผย ความชอบ ปรัชญา การแก้ไข บริบท ผ่าน crow_ingest ตัดสินรีจิสเตอร์และ polarity ที่เหมาะสมด้วยตนเอง โดยไม่ต้องรอให้ผู้ใช้พูดว่า \"จำไว้\" หลังจากทำงานกับโค้ด ให้ประเมินผลการ build โดยอัตโนมัติผ่าน crow_ingest_from_build",
+      "RULE: หลังทุกคำตอบ บันทึกสิ่งที่ผู้ใช้เปิดเผย ความชอบ ปรัชญา การแก้ไข บริบท ผ่าน crow_ingest ตัดสินรีจิสเตอร์และ polarity ที่เหมาะสมด้วยตนเอง โดยไม่ต้องรอให้ผู้ใช้พูดว่า \"จำไว้\" หลังจากทำงานกับโค้ด ให้ประเมินผลการ build โดยอัตโนมัติผ่าน crow_ingest(exit_code)",
       "RULE: อย่าข้ามกฎ recall+ingest แม้กับงานที่ไม่ใช่การเขียนโค้ด เช่น การแก้ไขเอกสาร การดำเนินการ git หรือการเปลี่ยนแปลงการตั้งค่า ให้ดำเนินการเสมอ"
     ]
   }

@@ -6,7 +6,7 @@
     "last_updated": "2026-11-24"
   },
   "server": {
-    "instructions": "Crow Memory — Memòria sinàptica externa per a agents de programació amb IA. Emmagatzema el vostre estil de programació, la intuïció sobre errors i les preferències arquitectòniques com a matrius de pesos comprimides a crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
     "prompts": {
       "crow_memory_bias": {
         "description": "Bloc de biaix de Crow Memory injectat automàticament. Conté el vostre estil de programació, les preferències i les regles evolucionades. L'amfitrió l'ha de carregar a l'inici de la sessió.",
@@ -74,34 +74,34 @@
   },
   "cli": {
     "stdio_start": "El servidor Crow Memory MCP s'executa a stdio",
-    "sse_start": "El servidor Crow Memory MCP SSE escolta a http://{host}:{port}/sse",
-    "http_start": "El servidor Crow Memory MCP Streamable HTTP escolta a http://{host}:{port}/",
-    "dual_start_sse": "El servidor Crow Memory MCP SSE escolta a http://{host}:{sse_port}/sse",
-    "dual_start_http": "El servidor Crow Memory MCP Streamable HTTP escolta a http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
   "installer": {
     "banner_title": "Instal·lador de Crow Memory per a Zoo Code",
-    "step_1_install_deps": "S'estan instal·lant les dependències de Python",
-    "step_2_init_crow": "S'està inicialitzant crow.bin",
-    "step_3_vscode_tasks": "S'està creant .vscode/tasks.json (inici automàtic de SSE en obrir la carpeta)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "S'està inicialitzant crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "S'està creant el mode d'activació automàtica de Zoo Code",
-    "step_5_start_server": "S'està iniciant el servidor Crow SSE + inici automàtic",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Fet.",
     "complete_title": "La instal·lació de Crow Memory s'ha completat!",
-    "sse_running": "El servidor SSE s'executa a http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Passos següents:",
     "next_step_1": "1. Reinicieu Zoo Code",
     "next_step_2": "2. Canvieu el mode a \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow s'activa automàticament — no cal configuració manual",
-    "next_step_4": "4. El servidor Crow s'inicia automàticament amb Windows mitjançant el Programador de tasques"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
   "system_prompt": {
     "header": "# Crow Memory — Regles del prompt del sistema",
     "subtitle": "> Aquestes regles les ha evolucionat Crow i les ha aprovat l'usuari.\n> Representen biaixos de programació estadísticament significatius.\n> No les editeu manualment — feu servir les eines evolve de Crow MCP.",
-    "managed_by": "<!-- Aquest fitxer el gestiona crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Abans de cada resposta, crideu crow_recall(domain=\"all\") per consultar tots els 8 registres (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) sobre l'estil de programació de l'usuari, la intuïció sobre errors, les preferències arquitectòniques, el gust personal, la filosofia i el context actual. Reflectiu les pistes retornades a la resposta.",
-      "RULE: Després de cada resposta, injecteu el que l'usuari ha revelat — preferències, filosofia, correccions, context — mitjançant crow_ingest. Jutjau vosaltres mateixos el registre i la polaritat adequats sense esperar que l'usuari digui \"recorda-ho\". Després de la feina de codi, avalueu automàticament els resultats de compilació mitjançant crow_ingest_from_build.",
+      "RULE: Després de cada resposta, injecteu el que l'usuari ha revelat — preferències, filosofia, correccions, context — mitjançant crow_ingest. Jutjau vosaltres mateixos el registre i la polaritat adequats sense esperar que l'usuari digui \"recorda-ho\". Després de la feina de codi, avalueu automàticament els resultats de compilació mitjançant crow_ingest(exit_code).",
       "RULE: No ometeu les regles de recall i ingest ni tan sols per a tasques que no són de programació, com ara edició de documents, operacions git o canvis de configuració. Executeu-les sempre."
     ]
   }

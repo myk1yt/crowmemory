@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Ekstern synaptisk hukommelse for AI-kodingsagenter. Lagrer kodestilen din, feilintuisjon og arkitektoniske preferanser som komprimerte vektmatriser i crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory MCP-server kjører på stdio",
-    "sse_start": "Crow Memory MCP SSE-server lytter på http://{host}:{port}/sse",
-    "http_start": "Crow Memory MCP Streamable HTTP-server lytter på http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory MCP SSE-server lytter på http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory MCP Streamable HTTP-server lytter på http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory-installasjonsprogram for Zoo Code",
-    "step_1_install_deps": "Installerer Python-avhengigheter",
-    "step_2_init_crow": "Initialiserer crow.bin",
-    "step_3_vscode_tasks": "Oppretter .vscode/tasks.json (auto-start SSE ved mappeåpning)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Initialiserer crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Oppretter Zoo Code auto-aktiveringsmodus",
-    "step_5_start_server": "Starter Crow SSE-server + auto-start",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Ferdig.",
     "complete_title": "Crow Memory-installasjonen er fullført!",
-    "sse_running": "SSE-server kjører på http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Neste steg:",
     "next_step_1": "1. Start Zoo Code på nytt",
     "next_step_2": "2. Bytt modus til \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow aktiveres automatisk — ingen manuelt oppsett nødvendig",
-    "next_step_4": "4. Crow-serveren starter automatisk med Windows via Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Systemprompt-regler",
     "subtitle": "> Disse reglene ble utviklet av Crow og godkjent av brukeren.\n> De representerer statistisk signifikante kodingsbiaser.\n> Ikke rediger manuelt — bruk Crow MCP evolve-verktøyene.",
-    "managed_by": "<!-- Denne filen administreres av crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Før hvert svar, kall crow_recall(domain=\"all\") for å spørre alle 8 registre (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) om brukerens kodestil, feilintuisjon, arkitektoniske preferanser, personlige smak, filosofi og gjeldende kontekst. Reflekter de returnerte hintene i svaret ditt.",
-      "RULE: Etter hvert svar, fordøy det brukeren avslørte — preferanser, filosofi, korrigeringer, kontekst — via crow_ingest. Bedøm selv passende register og polaritet uten å vente på at brukeren sier \"husk dette.\" Etter kodearbeid, evaluer automatisk byggresultater via crow_ingest_from_build.",
+      "RULE: Etter hvert svar, fordøy det brukeren avslørte — preferanser, filosofi, korrigeringer, kontekst — via crow_ingest. Bedøm selv passende register og polaritet uten å vente på at brukeren sier \"husk dette.\" Etter kodearbeid, evaluer automatisk byggresultater via crow_ingest(exit_code).",
       "RULE: Ikke hopp over recall+ingest-reglene selv for ikke-kodingsoppgaver som dokumentredigering, git-operasjoner eller konfigurasjonsendringer. Utfør dem alltid."
     ]
   }

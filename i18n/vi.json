@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Bộ nhớ khớp thần kinh bên ngoài cho tác nhân mã hóa AI. Lưu trữ phong cách mã hóa, trực giác lỗi và sở thích kiến trúc dưới dạng ma trận trọng số nén trong crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Máy chủ Crow Memory MCP đang chạy trên stdio",
-    "sse_start": "Máy chủ Crow Memory MCP SSE đang lắng nghe trên http://{host}:{port}/sse",
-    "http_start": "Máy chủ Crow Memory MCP Streamable HTTP đang lắng nghe trên http://{host}:{port}/",
-    "dual_start_sse": "Máy chủ Crow Memory MCP SSE đang lắng nghe trên http://{host}:{sse_port}/sse",
-    "dual_start_http": "Máy chủ Crow Memory MCP Streamable HTTP đang lắng nghe trên http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Trình cài đặt Crow Memory cho Zoo Code",
-    "step_1_install_deps": "Đang cài đặt các phụ thuộc Python",
-    "step_2_init_crow": "Đang khởi tạo crow.bin",
-    "step_3_vscode_tasks": "Đang tạo .vscode/tasks.json (tự động khởi động SSE khi mở thư mục)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Đang khởi tạo crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Đang tạo chế độ tự động kích hoạt Zoo Code",
-    "step_5_start_server": "Đang khởi động máy chủ Crow SSE + tự động khởi động",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Hoàn tất.",
     "complete_title": "Đã cài đặt Crow Memory hoàn tất!",
-    "sse_running": "Máy chủ SSE đang chạy trên http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Các bước tiếp theo:",
     "next_step_1": "1. Khởi động lại Zoo Code",
     "next_step_2": "2. Chuyển chế độ sang \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow tự động kích hoạt — không cần thiết lập thủ công",
-    "next_step_4": "4. Máy chủ Crow tự động khởi động cùng Windows qua Task Scheduler"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Quy tắc system prompt",
     "subtitle": "> Các quy tắc này được Crow tiến hóa và được người dùng phê duyệt.\n> Chúng đại diện cho các thiên kiến mã hóa có ý nghĩa thống kê.\n> Không chỉnh sửa thủ công — hãy dùng các công cụ tiến hóa Crow MCP.",
-    "managed_by": "<!-- Tệp này được quản lý bởi crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Trước mỗi phản hồi, hãy gọi crow_recall(domain=\"all\") để truy vấn cả 8 register (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) về phong cách mã hóa, trực giác lỗi, sở thích kiến trúc, gu cá nhân, triết lý và ngữ cảnh hiện tại của người dùng. Phản ánh các gợi ý trả về trong phản hồi của bạn.",
-      "RULE: Sau mỗi phản hồi, hãy nạp những gì người dùng tiết lộ — sở thích, triết lý, các chỉnh sửa, ngữ cảnh — qua crow_ingest. Tự xác định register và polarity phù hợp mà không chờ người dùng nói \"hãy nhớ điều này\". Sau khi làm việc với mã, tự động đánh giá kết quả build qua crow_ingest_from_build.",
+      "RULE: Sau mỗi phản hồi, hãy nạp những gì người dùng tiết lộ — sở thích, triết lý, các chỉnh sửa, ngữ cảnh — qua crow_ingest. Tự xác định register và polarity phù hợp mà không chờ người dùng nói \"hãy nhớ điều này\". Sau khi làm việc với mã, tự động đánh giá kết quả build qua crow_ingest(exit_code).",
       "RULE: Không bỏ qua các quy tắc recall+ingest ngay cả với tác vụ không phải mã hóa như chỉnh sửa tài liệu, thao tác git hoặc thay đổi cấu hình. Luôn thực thi chúng."
     ]
   }

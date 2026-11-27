@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Ulkoinen synaptinen muisti AI-koodausagenteille. Tallentaa koodaustyylin, bugi-intuition ja arkkitehtoniset mieltymykset crow.bin-tiedostoon.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Crow Memory -MCP-palvelin käynnissä stdio-tilassa",
-    "sse_start": "Crow Memory -MCP SSE -palvelin kuuntelee http://{host}:{port}/sse",
-    "http_start": "Crow Memory -MCP Streamable HTTP -palvelin kuuntelee http://{host}:{port}/",
-    "dual_start_sse": "Crow Memory -MCP SSE -palvelin kuuntelee http://{host}:{sse_port}/sse",
-    "dual_start_http": "Crow Memory -MCP Streamable HTTP -palvelin kuuntelee http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Crow Memory -asennusohjelma Zoo Codea varten",
-    "step_1_install_deps": "Asennetaan Python-riippuvuuksia",
-    "step_2_init_crow": "Alustetaan crow.bin",
-    "step_3_vscode_tasks": "Luodaan .vscode/tasks.json (SSE käynnistyy automaattisesti kansion avauksessa)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Alustetaan crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Luodaan Zoo Code -automaattitila",
-    "step_5_start_server": "Käynnistetään Crow SSE -palvelin + automaattikäynnistys",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Valmis.",
     "complete_title": "Crow Memory -asennus valmis!",
-    "sse_running": "SSE-palvelin käynnissä http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Seuraavat vaiheet:",
     "next_step_1": "1. Käynnistä Zoo Code uudelleen",
     "next_step_2": "2. Vaihda tilaan \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow aktivoituu automaattisesti — manuaalista määritystä ei tarvita",
-    "next_step_4": "4. Crow-palvelin käynnistyy Windowsin mukana automaattisesti (Task Scheduler)"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Järjestelmäkehotteen säännöt",
     "subtitle": "> Nämä säännöt on kehitetty Crow'lla ja käyttäjä on hyväksynyt ne.\n> Ne edustavat tilastollisesti merkittäviä koodausvinoumia.\n> Älä muokkaa käsin — käytä Crow MCP -evoluointityökaluja.",
-    "managed_by": "<!-- Tätä tiedostoa hallitsee crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Ennen jokaista vastausta kutsu crow_recall(domain=\"all\") kysyäksesi kaikkia 8 rekisteriä (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) käyttäjän koodaustyylin, bugi-intuition, arkkitehtonisten mieltymysten, henkilökohtaisen maun, filosofian ja nykyisen kontekstin osalta. Heijasta saadut vihjeet vastauksessasi.",
-      "RULE: Kunkin vastauksen jälkeen tallenna se, minkä käyttäjä paljasti — mieltymykset, filosofia, korjaukset, konteksti — crow_ingestin kautta. Päätä sopiva rekisteri ja polarity itse odottamatta, että käyttäjä sanoo \"muista tämä\". Koodityön jälkeen arvioi rakennustulokset automaattisesti crow_ingest_from_buildin kautta.",
+      "RULE: Kunkin vastauksen jälkeen tallenna se, minkä käyttäjä paljasti — mieltymykset, filosofia, korjaukset, konteksti — crow_ingestin kautta. Päätä sopiva rekisteri ja polarity itse odottamatta, että käyttäjä sanoo \"muista tämä\". Koodityön jälkeen arvioi rakennustulokset automaattisesti crow_ingest(exit_code)in kautta.",
       "RULE: Älä ohita recall+ingest-sääntöjä edes koodaukseen liittymättömissä tehtävissä, kuten asiakirjojen muokkaamisessa, git-toiminnoissa tai määritysmuutoksissa. Suorita ne aina."
     ]
   }

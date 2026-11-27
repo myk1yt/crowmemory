@@ -7,7 +7,7 @@
   },
 
   "server": {
-    "instructions": "Crow Memory — Memori sinaptik luaran untuk ejen pengekodan AI. Menyimpan gaya pengekodan, intuisi pepijat dan keutamaan seni bina anda sebagai matriks pemberat termampat dalam crow.bin.",
+    "instructions": "Crow Memory — External synaptic memory for AI coding agents. Stores your coding style, bug intuition, and architectural preferences in a local crow.db file.",
 
     "prompts": {
       "crow_memory_bias": {
@@ -83,36 +83,36 @@
 
   "cli": {
     "stdio_start": "Pelayan MCP Crow Memory berjalan pada stdio",
-    "sse_start": "Pelayan MCP SSE Crow Memory mendengar pada http://{host}:{port}/sse",
-    "http_start": "Pelayan MCP Streamable HTTP Crow Memory mendengar pada http://{host}:{port}/",
-    "dual_start_sse": "Pelayan MCP SSE Crow Memory mendengar pada http://{host}:{sse_port}/sse",
-    "dual_start_http": "Pelayan MCP Streamable HTTP Crow Memory mendengar pada http://{host}:{http_port}/"
+    "sse_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "http_start": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_sse": "Crow Memory MCP stdio server started (protocol 2025-03-26)",
+    "dual_start_http": "Crow Memory MCP stdio server started (protocol 2025-03-26)"
   },
 
   "installer": {
     "banner_title": "Pemasang Crow Memory untuk Zoo Code",
-    "step_1_install_deps": "Memasang kebergantungan Python",
-    "step_2_init_crow": "Memulakan crow.bin",
-    "step_3_vscode_tasks": "Mencipta .vscode/tasks.json (auto-start SSE semasa folder dibuka)",
+    "step_1_install_deps": "Installing the crow binary",
+    "step_2_init_crow": "Memulakan crow.db",
+    "step_3_vscode_tasks": "Deploying hook configuration (the crow hook runs on session start)",
     "step_4_custom_mode": "Mencipta mod pengaktifan automatik Zoo Code",
-    "step_5_start_server": "Memulakan pelayan SSE Crow + auto-start",
+    "step_5_start_server": "Deploying adapters and the crow MCP entry (no server to start)",
     "step_done": "Selesai.",
     "complete_title": "Pemasangan Crow Memory selesai!",
-    "sse_running": "Pelayan SSE berjalan pada http://127.0.0.1:9020/sse",
+    "sse_running": "No server is running: crow serve-stdio is spawned per MCP session",
     "next_steps_label": "Langkah seterusnya:",
     "next_step_1": "1. Mulakan semula Zoo Code",
     "next_step_2": "2. Tukar mod kepada \"Orchestrator + Crow\"",
     "next_step_3": "3. Crow mengaktifkan secara automatik — tiada persediaan manual diperlukan",
-    "next_step_4": "4. Pelayan Crow bermula secara automatik dengan Windows melalui Pengurus Tugas"
+    "next_step_4": "4. Memory works immediately; no server or scheduler is needed"
   },
 
   "system_prompt": {
     "header": "# Crow Memory — Peraturan Prompt Sistem",
     "subtitle": "> Peraturan ini telah dikembangkan oleh Crow dan diluluskan oleh pengguna.\n> Ia mewakili kecenderungan pengekodan yang bererti secara statistik.\n> Jangan edit secara manual — gunakan alat evolve Crow MCP.",
-    "managed_by": "<!-- Fail ini diuruskan oleh crow_mcp_server.py -->",
+    "managed_by": "<!-- This file is managed by the native crow binary -->",
     "default_rules": [
       "RULE: Sebelum setiap respons, panggil crow_recall(domain=\"all\") untuk mempertanyakan kesemua 8 daftar (style, bug, arch, context, life_pref, life_avoid, life_phil, life_context) tentang gaya pengekodan pengguna, intuisi pepijat, keutamaan seni bina, selera peribadi, falsafah dan konteks semasa. Pantulkan petua yang dikembalikan dalam respons anda.",
-      "RULE: Selepas setiap respons, serap apa yang pengguna dedahkan — keutamaan, falsafah, pembetulan, konteks — melalui crow_ingest. Tentukan daftar dan polariti yang sesuai sendiri tanpa menunggu pengguna berkata \"ingat ini.\" Selepas kerja kod, nilai hasil binaan secara automatik melalui crow_ingest_from_build.",
+      "RULE: Selepas setiap respons, serap apa yang pengguna dedahkan — keutamaan, falsafah, pembetulan, konteks — melalui crow_ingest. Tentukan daftar dan polariti yang sesuai sendiri tanpa menunggu pengguna berkata \"ingat ini.\" Selepas kerja kod, nilai hasil binaan secara automatik melalui crow_ingest(exit_code).",
       "RULE: Jangan langkau peraturan recall+ingest walaupun untuk tugas bukan pengekodan seperti penyuntingan dokumen, operasi git atau perubahan konfigurasi. Sentiasa laksanakannya."
     ]
   }
