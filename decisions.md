@@ -57,3 +57,8 @@ Appended per plan binding decision: "decisions.md records the native C++ decisio
 ## 2026-11-27 — Native Crow Brain final gates completed
 
 The native C++20 conversion completed final R4/R5 remediation. Independent MiMo+DeepSeek code and security swarms returned unconditional PASS, and blind QA passed the exact clean configure/build/CTest gate plus real CLI/hook/MCP/install/migrate/backup scenarios. Final evidence: 14 CTest suites, 150/150 cases, zero skips; cold recall median 15.90 ms / p95 21.87 ms; warm p95 2.328 ms; AVX2/scalar parity 188/188 bit-identical and 5/5 top-k. Thresholds were not changed. R4-C1 read-lock regression, R4-C2 explicit extension disable, recall-cache invalidation including recover/heal failure, JSON bounds, token documentation and test gaps were closed. Session report folders and build outputs remain uncommitted. Deferred owner decisions are recorded in fix-list-4.md: R3-S6, R3-S7, R4-F7 and R5-F2.
+
+
+## 2026-11-27 — Workspace artifact cleanup approved
+
+The user authorized classification, deletion, commits and .gitignore changes for source-control clutter. Recycled 22 reproducible native-session scratch directories (1096 files, 714 MB) plus untracked CTest Testing output. Preserved all non-scratch reports/contracts/fix-lists, docs/context handoff, and build/crow.exe. Added ignore rules for build/, Testing/, docs/context/ and docs/*_session_*/; ordinary documentation remains tracked. The cleanup report remains on disk under the ignored native session folder.

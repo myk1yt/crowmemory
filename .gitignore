@@ -58,6 +58,19 @@ docs/260830_0001_session_mcp2-migration/
 docs/feedbacks/
 docs/plans/
 
+# Build output (reproducible; crow.exe kept on disk, never committed)
+build/
+
+# CTest generated output (reproducible)
+Testing/
+
+# Context handoffs (kept on disk, not for distribution)
+docs/context/
+
+# Session working folders (reports/scratch kept on disk; *_session_* dirs only,
+# ordinary docs files and non-session folders stay visible)
+docs/*_session_*/
+
 # OS
 .DS_Store
 Thumbs.db
