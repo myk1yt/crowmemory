@@ -30,6 +30,17 @@ namespace {
 // memcpy on a little-endian host; every supported target is little-endian)
 // ---------------------------------------------------------------------------
 
+// The brain_meta key recording which encoder space the home's vectors live
+// in. Same literal as the migration unit's; kept local so this unit does not
+// depend on the migration header for one constant.
+constexpr std::string_view kBrainMetaEncoderIdentity = "encoder_identity";
+
+// The vendored English model's identity (same literal as the migration
+// unit's kLegacyNativeIdentity). Pre-T6 native banks were embedded
+// exclusively with it, so a bank with no identity ledger is provable - and
+// its vectors readable - only under exactly this encoder.
+constexpr std::string_view kLegacyNativeIdentity = "potion-base-8M";
+
 constexpr std::size_t kVectorBlobHeaderBytes = 24;
 constexpr std::size_t kCentroidBlobHeaderBytes = 16;
 
@@ -344,6 +355,24 @@ void observe_ingest(db::Database& db, std::string_view reg,
     const bool has_value = value.size() == kEmbeddingDim;
     if (!has_key && !has_value) {
         return;
+    }
+
+    // T6 identity stamp: the first vector write of a fresh home records which
+    // encoder space it lives in, so later opens can keep one space per bank.
+    // Only a home with no recorded identity and at most this just-inserted
+    // vector row qualifies (anything else is the migration unit's job), and
+    // ON CONFLICT DO NOTHING makes the stamp race-safe between writers.
+    if (brain_enabled()) {
+        const std::optional<std::string> existing = home_vector_identity(db);
+        if (!existing.has_value() &&
+            db.query_int(
+                "SELECT COUNT(*) FROM memories WHERE key_vec IS NOT NULL") <= 1) {
+            (void)db.execute(
+                "INSERT INTO brain_meta(key, value) VALUES(?, ?)"
+                " ON CONFLICT(key) DO NOTHING",
+                {db::SqlValue(std::string(kBrainMetaEncoderIdentity)),
+                 db::SqlValue(std::string(shared_encoder().identity()))});
+        }
     }
 
     const Centroid current = load_centroid(db, reg);
@@ -703,6 +732,15 @@ bool neural_row_admitted(double activation, double spread) noexcept {
     return activation >= db::kNeuralActivationGate || spread >= db::kNeuralSpreadGate;
 }
 
+bool neural_row_admitted(double activation, double spread, double semantic) noexcept {
+    // The two frozen gates first (identical to the two-argument form), then the
+    // calibrated absolute semantic floor. `semantic` is the key/value cosine for
+    // a row that carries a value vector and is exactly 0.0 otherwise, so a row
+    // without one keeps the legacy outcome.
+    return activation >= db::kNeuralActivationGate ||
+           spread >= db::kNeuralSpreadGate || semantic >= db::kSemanticFloor;
+}
+
 bool brain_enabled() noexcept {
     const std::string raw = platform::getenv_trimmed("CROW_BRAIN");
     if (raw.empty()) {
@@ -723,12 +761,85 @@ const Encoder& shared_encoder() {
     return encoder;
 }
 
+// ---------------------------------------------------------------------------
+// Vector-space identity (T6)
+// ---------------------------------------------------------------------------
+
+std::optional<std::string> home_vector_identity(const db::Database& db) noexcept {
+    try {
+        const std::optional<db::SqlRow> row = db.query_one(
+            "SELECT value FROM brain_meta WHERE key = ?",
+            {db::SqlValue(std::string(kBrainMetaEncoderIdentity))});
+        if (!row.has_value() || row->is_null("value")) {
+            return std::nullopt;
+        }
+        return row->get_text("value");
+    } catch (...) {
+        // A unreadable ledger must never break the guard: "unknown" reads as
+        // no identity, which keeps legacy behavior on the read path and fails
+        // closed on the write path (no rows <-> no proof is not implied; the
+        // write guard re-checks the row count itself).
+        return std::nullopt;
+    }
+}
+
+bool vector_space_writable(const db::Database& db) noexcept {
+    if (!brain_enabled() || !db.is_open()) {
+        return false;
+    }
+    try {
+        const std::string encoder_id = shared_encoder().identity();
+        const std::optional<std::string> home = home_vector_identity(db);
+        if (home.has_value()) {
+            // Same space: writable. Anything else (model home under a hash
+            // encoder, hash home under a model encoder, cross-model swap,
+            // unverified pre-T6 space) is refused so two spaces never mix.
+            return *home == encoder_id;
+        }
+        // No identity recorded yet: writable only on a genuinely fresh home.
+        // A home that already stores vectors without an identity is a
+        // pre-T6 model space; only the migration unit may touch it.
+        return db.query_int(
+                   "SELECT COUNT(*) FROM memories WHERE key_vec IS NOT NULL") == 0;
+    } catch (...) {
+        return false;  // fail closed: an unreadable bank gets no neural writes
+    }
+}
+
+bool neural_reads_active(const db::Database& db) noexcept {
+    try {
+        const std::optional<std::string> home = home_vector_identity(db);
+        if (!home.has_value()) {
+            // No identity ledger. The bank's vectors are provable only while
+            // the process encoder is the vendored legacy model (pre-T6 banks
+            // were written in its space) or while the bank stores no vectors
+            // at all (a fresh home, whose first vector write stamps the
+            // ledger). Any other encoder over an identity-less vector bank
+            // is an unproven space: the neural channel fails closed until an
+            // unbounded open runs the vector migration. This also covers the
+            // window where a bounded open's meta-only "unknown-model" stamp
+            // lost a write race, so no hook can ever score one encoder's
+            // query against another encoder's stored vectors.
+            if (std::string_view(shared_encoder().identity()) ==
+                kLegacyNativeIdentity) {
+                return true;
+            }
+            return db.query_int("SELECT COUNT(*) FROM memories"
+                                " WHERE key_vec IS NOT NULL") == 0;
+        }
+        return *home == shared_encoder().identity();
+    } catch (...) {
+        return false;  // fail closed on the neural channel only
+    }
+}
+
 NeuralActivation neural_activation(
     const db::Database& db, std::string_view query,
     const std::vector<NeuralCandidate>& candidates) {
     NeuralActivation out;
     out.activation.assign(candidates.size(), 0.0);
     out.spread.assign(candidates.size(), 0.0);
+    out.semantic.assign(candidates.size(), 0.0);
     if (!brain_enabled() || candidates.empty()) {
         return out;
     }
@@ -742,10 +853,41 @@ NeuralActivation neural_activation(
     if (!any_vector) {
         return out;  // no neural state at all: the legacy text path
     }
+    // T6 read guard: a home whose recorded encoder identity disagrees with
+    // this process's encoder (pending migration, missing model, artifact
+    // swap) gets zero neural contribution; the lexical channel is untouched.
+    if (!neural_reads_active(db)) {
+        return out;
+    }
     const Encoding encoding = shared_encoder().encode(query);
     if (encoding.vector.size() != kEmbeddingDim ||
         simd::l2_norm(encoding.vector.data(), encoding.vector.size()) <= 0.0f) {
         return out;  // the query has no encoder signal
+    }
+
+    // T8b: absolute semantic evidence per candidate, from the stored vectors.
+    // Two-sided by construction - a row is eligible only when it carries a
+    // value vector, so a synthetic fixture that sets only `key_vec` (the cofire
+    // contracts) can never be admitted by embedding similarity. Vectors are
+    // L2-normalized on write, so a dot product is the cosine; a vector of the
+    // wrong length (foreign space, corrupt blob) reads as no evidence rather than
+    // being read past its end.
+    {
+        const float* q = encoding.vector.data();
+        for (std::size_t i = 0; i < candidates.size(); ++i) {
+            const NeuralCandidate& candidate = candidates[i];
+            if (candidate.val_vec.size() != kEmbeddingDim) {
+                continue;
+            }
+            double semantic =
+                static_cast<double>(simd::dot(q, candidate.val_vec.data(), kEmbeddingDim));
+            if (candidate.key_vec.size() == kEmbeddingDim) {
+                const double key_semantic = static_cast<double>(
+                    simd::dot(q, candidate.key_vec.data(), kEmbeddingDim));
+                semantic = std::max(semantic, key_semantic);
+            }
+            out.semantic[i] = std::min(std::max(semantic, 0.0), 1.0);
+        }
     }
 
     // Group the vector-carrying rows by register (first-seen order). The
@@ -826,15 +968,24 @@ NeuralActivation neural_activation(
 
     // SYNAPSE (P2-02): the two-hop LIF diffusion over the persisted synapse
     // graph, seeded by the rows the text channel admitted. The graph is read
-    // once and never written on this path.
+    // once and never written on this path. The frozen cutoff is the SYNAPSE
+    // contract, not a recall detail, so it is applied here. Zero-lexical-
+    // overlap rows (T8) reach this point as 0.0-similarity candidates; they
+    // are admitted only through the frozen gates below (activation >= 0.55 or
+    // spread >= 0.45, cap kNeuralExtraRowsCap), never by a new evidence
+    // source: raw embedding cosine cannot separate paraphrase from lexical
+    // near-twin hard negatives (measured on the frozen corpus - accent-
+    // distinct forbids like "cafe" vs "café" are embeddings-close), so a
+    // cosine seed would manufacture exactly the matches the precision floor
+    // forbids. Semantic association without lexical overlap arrives through
+    // usage (co-recall wiring), which seeds this diffusion like any other
+    // text-admitted row.
     std::vector<std::string> uids;
     std::vector<double> seeds;
     uids.reserve(candidates.size());
     seeds.reserve(candidates.size());
     for (const NeuralCandidate& candidate : candidates) {
         uids.push_back(candidate.entry_uid);
-        // A seed is a row the text channel admitted: the frozen cutoff is the
-        // SYNAPSE contract, not a recall detail, so it is applied here.
         seeds.push_back(candidate.text_similarity >= db::kSimCutoff
                             ? candidate.text_similarity
                             : 0.0);
@@ -845,6 +996,20 @@ NeuralActivation neural_activation(
         out.activation[i] = fused_activation(anchors[i], out.spread[i]);
     }
     return out;
+}
+
+}  // namespace brain
+}  // namespace crow
+
+namespace crow {
+namespace brain {
+
+// Defined here (not in crow_recall.cpp, where the cache lives) so the accessor
+// sits in the same library unit as its declaration; the recall unit increments
+// these counters around its generation-keyed decode cache.
+ValueDecodeStats& value_decode_stats() {
+    static ValueDecodeStats stats;
+    return stats;
 }
 
 }  // namespace brain

@@ -69,6 +69,14 @@ inline constexpr double kUpsertCosine = 0.90;
 inline constexpr std::size_t kKeyMaxChars = 500;
 inline constexpr std::size_t kValueMaxChars = 2000;
 inline constexpr std::size_t kPromptRuleMaxChars = 400;
+// Recall query budget (R4-S2): the query reaches the scoring loops
+// (tokenize, per-channel admission, df/tf passes over the whole bank), and
+// the MCP/hook frame guards admit up to 8 MiB. An unclipped query is a CPU
+// denial of service (O(query terms x bank x row terms)), so the core entry
+// clips to a fixed generic code-point budget exactly like the key/value
+// caps. Normal prompts are far below this; results for in-budget queries are
+// unchanged.
+inline constexpr std::size_t kQueryMaxChars = 4000;
 inline constexpr int kSessionBucketsMax = 50;
 
 // Busy-timeout split (plan addendum): hooks fail open at 250 ms;
@@ -84,6 +92,26 @@ inline constexpr int kNeuralExtraRowsCap = 2;
 inline constexpr double kNeuralBonusCap = 0.60;
 inline constexpr double kWAnchor = 0.35;
 inline constexpr double kWSpread = 0.25;
+
+// Semantic admission (T8b). A calibrated, ABSOLUTE cosine floor on the stored
+// key/value vectors: the frozen fusion can never admit a zero-lexical-overlap row
+// (kNeuralActivationGate 0.55 > kWAnchor 0.35 with a zero spread), so the
+// semantic evidence gets its own gate instead of bending the cofire contract.
+//
+// kSemanticFloor is PROVISIONAL and artifact-specific: pinned for the blink
+// artifact only, derived from the disjoint calibration fixture
+// native_tests/fixtures/multilingual/semantic_calibration.json (provenance in
+// golden_metadata.json and models/blink-multilingual-64M/blink_manifest.json).
+// Measured calibration maximum 0.3069 over 75 probes x 75 memories, rounded UP
+// to 0.31. It is NOT fitted to the T0 evaluation negatives (their peak, 0.2747,
+// is only a post-hoc validation that this floor also keeps them empty) and must
+// be re-derived for any other encoder identity; the limitation is recorded in
+// the T8b fix report.
+inline constexpr double kSemanticFloor = 0.31;
+// Ranking-only contribution of the semantic evidence, in [0, kNeuralBonusCap].
+// The public `similarity` of a semantic-only row stays 0.0: the text channel did
+// not support it, so the hint must not claim a lexical score.
+inline constexpr double kSemanticWeight = 0.60;
 
 // ---------------------------------------------------------------------------
 // DbError
@@ -359,6 +387,30 @@ struct ReadCacheStats {
 };
 
 [[nodiscard]] ReadCacheStats& read_cache_stats();
+
+// ---------------------------------------------------------------------------
+// Open-maintenance hook (T6 seam)
+// ---------------------------------------------------------------------------
+//
+// apply_open calls this exactly once per open, after the schema is complete
+// and before the owner-only permission sweep. It carries the cheap,
+// fail-open migrations (versioned token backfill, vector-space identity
+// reconciliation) so every entry point (CLI, hook, MCP, installer) gets them
+// without duplicating wiring. The hook is invoked through a function pointer
+// so this translation unit stays linkable standalone (the schema white-box
+// tests link crow_db.cpp without the migration unit): when no unit
+// registered a hook the open performs no maintenance at all. The hook must
+// never throw; apply_open wraps it in a catch-all so a maintenance fault can
+// never break a recall or fail-open hook path.
+using OpenMaintenanceHook = void (*)(Database&);
+
+// Registers the process-wide maintenance hook. Passing nullptr unregisters.
+// The last registration wins; production registers exactly one (the T6
+// migration unit, from a static initializer in the full binary only).
+void set_open_maintenance_hook(OpenMaintenanceHook hook) noexcept;
+
+// The registered hook, or nullptr when no migration unit is linked.
+[[nodiscard]] OpenMaintenanceHook open_maintenance_hook() noexcept;
 
 // ---------------------------------------------------------------------------
 // Database

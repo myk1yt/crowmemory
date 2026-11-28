@@ -91,10 +91,32 @@ def deploy_root() -> Path:
 
 
 def rewrite_tokens(text: str, home: Path, escape: bool) -> str:
-    """Replace <CROW_HOME> with the real home path.
+    """Replace <CROW_HOME> and <CROW_BIN> with the real paths.
 
     escape=True doubles backslashes for JSON / TOML double-quoted strings.
+
+    The adapters adopted the native-binary token <CROW_BIN> in 1.5.0, but
+    this legacy Python installer deploys no native binary, so the token
+    resolves to the Python entry points it does deploy — the exact inverse
+    of the native installer's normalization (src/install/installer.cpp
+    rewrites ``python <CROW_HOME>/bin/crow_cli.py`` back to <CROW_BIN>):
+
+    * MCP spawn payloads (``"command": "<CROW_BIN>"`` together with
+      ``"args": ["serve-stdio"]``) become ``command: python`` plus
+      ``args: [<CROW_HOME>/bin/crow_mcp_stdio.py]``, the pre-1.5.0 form:
+      MCP clients spawn one executable, so the script path belongs in args.
+    * every other occurrence (hook commands, TOML snippets, markdown prose)
+      becomes ``python <CROW_HOME>/bin/crow_cli.py``, which is both the
+      legacy hook command and what CROW_HOOK_MARKER matches, so merging an
+      existing hooks.json replaces Crow's entries in place instead of
+      appending a duplicate on every re-run.
     """
+    if ('"command": "<CROW_BIN>"' in text
+            and '"args": ["serve-stdio"]' in text):
+        text = text.replace('"command": "<CROW_BIN>"', '"command": "python"')
+        text = text.replace('"args": ["serve-stdio"]',
+                            '"args": ["<CROW_HOME>/bin/crow_mcp_stdio.py"]')
+    text = text.replace("<CROW_BIN>", "python <CROW_HOME>/bin/crow_cli.py")
     h = str(home)
     if escape:
         h = h.replace("\\", "\\\\")

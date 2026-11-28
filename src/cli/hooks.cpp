@@ -1168,6 +1168,14 @@ HookOutcome hook_pre_invocation(const HookArgs& args) {
 // which changes neither the hook envelope nor the exit code. A salient event
 // reports its eligibility delta for the incoming synapses of the new row.
 // With CROW_BRAIN=0 none of this runs and the legacy write path is untouched.
+//
+// T7 surface guard: the database opens BEFORE any encode, on the bounded hook
+// timeout (250 ms), so open-maintenance runs the model-independent token
+// migration and never a vector re-embedding (plan L19/L20). Vectors, the
+// Titans observation and the synapse wiring that depends on them run only
+// while brain::vector_space_writable proves this process writes the home's
+// active encoder space; during pending/mismatch the text half of the ingest
+// still stores and the hook still exits 0.
 void auto_ingest_build_result() {
     const json payload = load_payload();
     Signals signals;
@@ -1214,12 +1222,24 @@ void auto_ingest_build_result() {
     options.reg = "context";
     options.polarity = polarity;
 
+    // T7: open before encoding. The bounded open runs the token migration and
+    // never a vector migration, and the write guard below can only be
+    // answered against the open home.
+    Database db{hook_open_options()};
+
+    // T7 write guard: attach the encoder vectors only when this process
+    // provably writes the home's active encoder space (this includes
+    // CROW_BRAIN=0). The storage gate in insert_row would drop the blobs
+    // anyway, but skipping the encode here also keeps the Titans observation
+    // below from reading centroids of a space this hook may not write.
+    const bool neural_writable = crow::brain::vector_space_writable(db);
+
     // Encode exactly what the engine stores: the scrubbed key and the value
     // after this pipeline's own scrub and clip (both are what ingest sees,
     // and both transformations are idempotent).
     std::vector<float> key_vector;
     std::vector<float> value_vector;
-    if (crow::brain::brain_enabled()) {
+    if (neural_writable) {
         const auto& encoder = crow::brain::shared_encoder();
         key_vector = encoder.encode_vector(crow::text::scrub_text(options.key));
         value_vector = encoder.encode_vector(options.value);
@@ -1233,7 +1253,6 @@ void auto_ingest_build_result() {
         }
     }
 
-    Database db{hook_open_options()};
     std::optional<crow::brain::TitansSession> titans;
     if (options.key_vec && options.val_vec) {
         titans.emplace(db);
@@ -1273,13 +1292,18 @@ void auto_ingest_build_result() {
     }
 
     // Causal error -> fix plasticity: remember a recorded failure, wire it on
-    // the next recorded success of the same command (synapse §6.3).
+    // the next recorded success of the same command (synapse §6.3). The
+    // remembered failure is a home state file, not neural state, so it is
+    // written whenever the brain is on; the synapse edge that consumes it is
+    // a neural write and waits for the active space - while pending/mismatch
+    // the success leaves the failure in the TTL-capped file and a later
+    // writable success pairs it.
     if (crow::brain::brain_enabled()) {
         const std::string uid = result.at("entry_uid").get<std::string>();
         const double at = row_event_time(db, uid).value_or(platform::now_seconds());
         if (*failed) {
             remember_pending_failure(home, key, uid, at);
-        } else {
+        } else if (neural_writable) {
             resolve_pending_failure(db, home, key, uid, at);
         }
     }

@@ -1086,3 +1086,454 @@ json migrate(const MigrateOptions& options) {
 }
 
 }  // namespace crow::db
+
+// ---------------------------------------------------------------------------
+// T6: independent token and vector migrations (multilingual recall)
+// ---------------------------------------------------------------------------
+//
+// See crow_migrate.hpp for the contract. Implementation notes:
+//
+//   * Generation validation uses COUNT(*) + SUM(id) + SUM(updated_at): an
+//     insert changes the count and the id sum, a merge changes updated_at,
+//     so any concurrent writer is detected before a single row is written.
+//   * The migrated token blob is the canonical joint form
+//     text::tokens_blob(key, value) - the exact bytes every fresh ingest,
+//     merge and sleep write - so a converted row is byte-identical to a
+//     freshly written row for the same texts (cross-boundary spaceless
+//     bigrams included) and decodes to the legacy joint frequency vector.
+//     The migration's progress record is the persisted tokenizer_version,
+//     not per-row bytes: a row whose legacy blob already equals the
+//     canonical form legitimately keeps its bytes.
+//   * Everything here is fail-open and never throws out of the maintenance
+//     hook: exhausted retries record migration_pending and the next open
+//     retries.
+
+#include "brain/crow_brain.hpp"
+
+namespace crow::db {
+namespace {
+
+constexpr int kMigrationMaxAttempts = 3;
+
+// Pre-T6 native homes were embedded exclusively with the vendored English
+// model; v1.5.0 shipped no other artifact. That makes the identity provable
+// without re-embedding when exactly that encoder is present.
+constexpr std::string_view kLegacyNativeIdentity = "potion-base-8M";
+
+[[nodiscard]] std::optional<std::string> meta_get(const Database& db,
+                                                  std::string_view key) {
+    try {
+        const std::optional<SqlRow> row = db.query_one(
+            "SELECT value FROM brain_meta WHERE key = ?",
+            {SqlValue(std::string(key))});
+        if (!row.has_value() || row->is_null("value")) {
+            return std::nullopt;
+        }
+        return row->get_text("value");
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+// Single autocommit statement: atomic on its own and joined to a caller's
+// transaction when one is active (same pattern as observe_ingest).
+[[nodiscard]] bool meta_upsert(Database& db, std::string_view key,
+                               std::string_view value) {
+    try {
+        (void)db.execute(
+            "INSERT INTO brain_meta(key, value) VALUES(?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            {SqlValue(std::string(key)), SqlValue(std::string(value))});
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+// Database-wide write-generation snapshot. NULL SUM results (empty bank)
+// read back as 0 through COALESCE.
+struct GenerationSnapshot {
+    std::int64_t count = 0;
+    std::int64_t sum_id = 0;
+    double sum_updated = 0.0;
+};
+
+[[nodiscard]] std::optional<GenerationSnapshot> read_generation(
+    const Database& db) {
+    try {
+        const std::optional<SqlRow> row = db.query_one(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(id), 0) AS sid,"
+            " COALESCE(SUM(updated_at), 0.0) AS sup FROM memories");
+        if (!row.has_value()) {
+            return std::nullopt;
+        }
+        GenerationSnapshot out;
+        out.count = row->get_int("n");
+        out.sum_id = row->get_int("sid");
+        out.sum_updated = row->get_real("sup");
+        return out;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+[[nodiscard]] bool same_generation(const GenerationSnapshot& a,
+                                   const GenerationSnapshot& b) {
+    return a.count == b.count && a.sum_id == b.sum_id &&
+           std::fabs(a.sum_updated - b.sum_updated) <= 1e-6;
+}
+
+// The lexical token blob the migration writes. The format has exactly one
+// owner - text::tokens_blob, the joint key + space + value tokenization every
+// fresh writer stores - so a migrated row's blob is byte-identical to a fresh
+// row's blob for the same texts. This alias owns no format of its own and
+// exists only as the migration unit's named call site (the crow_migrate.hpp
+// tokenizer-generation note points here).
+[[nodiscard]] std::string token_blob_v2(std::string_view key_text,
+                                        std::string_view value_text) {
+    return text::tokens_blob(key_text, value_text);
+}
+
+// Records the exhausted-retry diagnostic. Best-effort: the bank stays
+// servable either way and the next open retries the migration.
+void mark_pending(Database& db, std::string_view kind) {
+    (void)meta_upsert(db, kBrainMetaMigrationPending,
+                      std::string(kind) + "@" +
+                          platform::now_iso8601_seconds());
+}
+
+void clear_pending(Database& db) {
+    try {
+        (void)db.execute("DELETE FROM brain_meta WHERE key = ?",
+                         {SqlValue(std::string(kBrainMetaMigrationPending))});
+    } catch (...) {
+        // Diagnostic only.
+    }
+}
+
+// True for the bounded (hook-style) opens: they run the cheap, model-free
+// token migration but must never run a vector re-embedding.
+[[nodiscard]] bool bounded_open(const Database& db) noexcept {
+    return db.busy_timeout() < kBusyTimeoutAdminMs;
+}
+
+// ---------------------------------------------------------------------------
+// Open-maintenance reconciliation (registered into Database::apply_open)
+// ---------------------------------------------------------------------------
+
+void run_open_maintenance(Database& db) {
+    // 1. Token migration: model-independent, permitted on every open
+    //    (bounded hook/install/upgrade paths included) and under
+    //    CROW_BRAIN=0 / missing models. Bounded retries, fail-open.
+    const json token_report = migrate_token_blobs(db);
+    if (token_report.value("status", std::string()) == "ok") {
+        clear_pending(db);
+    }
+
+    // 2. Vector-space identity reconciliation.
+    if (!brain::brain_enabled()) {
+        return;  // brain off: no neural writes happen, nothing to reconcile
+    }
+    std::int64_t vector_rows = 0;
+    try {
+        vector_rows = db.query_int(
+            "SELECT COUNT(*) FROM memories WHERE key_vec IS NOT NULL");
+    } catch (...) {
+        return;
+    }
+    const std::optional<std::string> identity =
+        meta_get(db, kBrainMetaEncoderIdentity);
+    if (!identity.has_value()) {
+        if (vector_rows == 0) {
+            return;  // fresh home: the first vector write stamps the identity
+        }
+        const std::string encoder_id = brain::shared_encoder().identity();
+        const bool model_encoder =
+            brain::shared_encoder().backend() != brain::EncoderBackend::Hash;
+        if (encoder_id == kLegacyNativeIdentity) {
+            // A pre-multilingual native bank provably lives in the vendored
+            // English model's space: record the identity without a costly
+            // and pointless re-embed. Meta-only write, safe on any open.
+            (void)meta_upsert(db, kBrainMetaEncoderIdentity, encoder_id);
+            return;
+        }
+        if (!model_encoder) {
+            // No usable model for a bank that holds real vectors: mark the
+            // space unverifiable. Hash projection must never write here and
+            // neural reads stay dark until a real model returns.
+            (void)meta_upsert(db, kBrainMetaEncoderIdentity,
+                              kVectorIdentityUnknownModel);
+            return;
+        }
+        // A different model than the provable legacy one (e.g. the
+        // multilingual artifact appeared): the stored space cannot be
+        // trusted, so rewrite it - but never from a bounded hook open. A
+        // bounded open stamps the unverifiable marker instead (meta-only,
+        // the same cost class as the hash branch above): the identity-less
+        // bank then reads neural-dark until a non-bounded open migrates it,
+        // so a hook never scores one encoder's query against another
+        // encoder's vectors and never writes vectors itself.
+        if (bounded_open(db)) {
+            (void)meta_upsert(db, kBrainMetaEncoderIdentity,
+                              kVectorIdentityUnknownModel);
+            return;
+        }
+        (void)migrate_vector_space(db);
+        return;
+    }
+    if (*identity == brain::shared_encoder().identity()) {
+        return;  // same space: steady state, nothing to do
+    }
+    if (*identity == kVectorIdentityUnknownModel) {
+        // A model is back: rewrite the whole space into it (non-hook only).
+        if (brain::shared_encoder().backend() != brain::EncoderBackend::Hash &&
+            !bounded_open(db)) {
+            (void)migrate_vector_space(db);
+        }
+        return;
+    }
+    if (*identity == "hash") {
+        return;  // explicit hash-only home: it keeps its identity until the
+                 // user promotes it through an explicit migration call
+    }
+    // Recorded model space that differs from the process encoder. A hash
+    // encoder (missing/corrupt model) never re-embeds and never
+    // contaminates; a different model rewrites the space (non-hook only).
+    if (brain::shared_encoder().backend() != brain::EncoderBackend::Hash &&
+        !bounded_open(db)) {
+        (void)migrate_vector_space(db);
+    }
+}
+
+// Registers the maintenance hook exactly once, from the full binary only
+// (this translation unit is part of the crow executable's source list and of
+// no white-box test target, so schema-only linkers never see it).
+struct OpenMaintenanceRegistration {
+    OpenMaintenanceRegistration() {
+        set_open_maintenance_hook(&run_open_maintenance);
+    }
+};
+
+const OpenMaintenanceRegistration g_open_maintenance_registration{};
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// migrate_token_blobs
+// ---------------------------------------------------------------------------
+
+json migrate_token_blobs(Database& db) {
+    json report;
+    report["kind"] = "token";
+
+    const std::optional<std::string> version =
+        meta_get(db, kBrainMetaTokenizerVersion);
+    if (version.has_value()) {
+        if (*version == kTokenizerVersionCurrent) {
+            report["status"] = "noop";
+            return report;  // second-open no-op: not even a write lock
+        }
+        // A foreign version is never guessed over: it belongs to a newer or
+        // different build. Leave the bank exactly as it is.
+        report["status"] = "foreign";
+        report["version"] = *version;
+        return report;
+    }
+
+    struct RowUpdate {
+        std::int64_t id = 0;
+        std::string tokens;
+    };
+
+    bool done = false;
+    // Started attempts: one per entered try, including one that breaks out
+    // below. The report must state this count truthfully in every outcome.
+    int attempts = 0;
+    std::size_t row_count = 0;
+    while (attempts < kMigrationMaxAttempts && !done) {
+        ++attempts;
+        const std::optional<GenerationSnapshot> before = read_generation(db);
+        if (!before.has_value()) {
+            break;
+        }
+        // Precompute outside the write lock (plan L19).
+        std::vector<RowUpdate> computed;
+        try {
+            const std::vector<SqlRow> rows = db.query(
+                "SELECT id, key_text, value_text FROM memories ORDER BY id");
+            computed.reserve(rows.size());
+            for (const SqlRow& row : rows) {
+                computed.push_back(
+                    {row.get_int("id"),
+                     token_blob_v2(row.get_text("key_text"),
+                                   row.get_text("value_text"))});
+            }
+        } catch (...) {
+            break;
+        }
+
+        try {
+            Transaction txn(db);
+            const std::optional<GenerationSnapshot> inside =
+                read_generation(db);
+            if (!inside.has_value() || !same_generation(*before, *inside)) {
+                txn.rollback();  // a writer slipped in: full retry
+                continue;
+            }
+            Statement stmt = db.prepare("UPDATE memories SET tokens = ?"
+                                        " WHERE id = ?");
+            for (const RowUpdate& update : computed) {
+                stmt.bind(1, std::string_view(update.tokens));
+                stmt.bind(2, update.id);
+                (void)stmt.step();
+                stmt.reset();
+            }
+            if (!meta_upsert(db, kBrainMetaTokenizerVersion,
+                             kTokenizerVersionCurrent)) {
+                txn.rollback();
+                continue;
+            }
+            txn.commit();
+            row_count = computed.size();
+            done = true;
+        } catch (const DbError&) {
+            continue;  // BUSY/locked: retry within the bounded budget
+        } catch (...) {
+            break;
+        }
+    }
+
+    if (!done) {
+        report["status"] = "pending";
+        report["attempts"] = attempts;
+        mark_pending(db, "token");
+        return report;  // fail-open: lexical service continues on old tokens
+    }
+    report["status"] = "ok";
+    report["rows"] = static_cast<std::int64_t>(row_count);
+    report["attempts"] = attempts;
+    db.note_rows_written();  // every row's stored tokens were re-derived
+    return report;
+}
+
+// ---------------------------------------------------------------------------
+// migrate_vector_space
+// ---------------------------------------------------------------------------
+
+json migrate_vector_space(Database& db) {
+    json report;
+    report["kind"] = "vector";
+
+    const brain::Encoder& encoder = brain::shared_encoder();
+    if (encoder.backend() == brain::EncoderBackend::Hash) {
+        // The hash projection never re-embeds and never writes into an
+        // existing model space (plan L22). This is also the missing-model
+        // upgrade path: pending lexical service, vectors untouched.
+        report["status"] = "skipped";
+        report["reason"] = "hash-encoder";
+        return report;
+    }
+    if (!brain::brain_enabled()) {
+        report["status"] = "skipped";
+        report["reason"] = "brain-disabled";
+        return report;
+    }
+    const std::string target_identity = encoder.identity();
+
+    struct RowUpdate {
+        std::int64_t id = 0;
+        SqlValue key_vec;
+        SqlValue val_vec;
+    };
+    auto encode_blob = [&encoder](std::string_view text) -> SqlValue {
+        const std::vector<float> vector = encoder.encode_vector(text);
+        const Blob blob = brain::serialize_vector(vector);
+        return blob.empty() ? SqlValue(nullptr) : SqlValue(blob);
+    };
+
+    bool done = false;
+    // Started attempts: one per entered try, including one that breaks out
+    // below. The report must state this count truthfully in every outcome.
+    int attempts = 0;
+    std::size_t row_count = 0;
+    while (attempts < kMigrationMaxAttempts && !done) {
+        ++attempts;
+        const std::optional<GenerationSnapshot> before = read_generation(db);
+        const std::optional<std::string> identity_before =
+            meta_get(db, kBrainMetaEncoderIdentity);
+        if (!before.has_value()) {
+            break;
+        }
+        // Precompute every current key/value vector outside the write lock.
+        std::vector<RowUpdate> computed;
+        try {
+            const std::vector<SqlRow> rows = db.query(
+                "SELECT id, key_text, value_text FROM memories ORDER BY id");
+            computed.reserve(rows.size());
+            for (const SqlRow& row : rows) {
+                computed.push_back({row.get_int("id"),
+                                    encode_blob(row.get_text("key_text")),
+                                    encode_blob(row.get_text("value_text"))});
+            }
+        } catch (...) {
+            break;
+        }
+
+        try {
+            Transaction txn(db);
+            const std::optional<GenerationSnapshot> inside =
+                read_generation(db);
+            const std::optional<std::string> identity_inside =
+                meta_get(db, kBrainMetaEncoderIdentity);
+            if (!inside.has_value() || !same_generation(*before, *inside) ||
+                identity_before != identity_inside) {
+                txn.rollback();  // concurrent writer or identity flip: retry
+                continue;
+            }
+            Statement stmt = db.prepare(
+                "UPDATE memories SET key_vec = ?, val_vec = ?"
+                " WHERE id = ?");
+            for (const RowUpdate& update : computed) {
+                stmt.bind(1, update.key_vec);
+                stmt.bind(2, update.val_vec);
+                stmt.bind(3, update.id);
+                (void)stmt.step();
+                stmt.reset();
+            }
+            // State derived from the old space is meaningless in the new one:
+            // centroids/MLP (register_state), the synapse graph, the evolve
+            // similarity ledger and every in-process read cache keyed on the
+            // pre-commit read state. Texts, polarity and importance stay.
+            (void)db.execute("DELETE FROM register_state");
+            (void)db.execute("DELETE FROM synapses");
+            (void)db.execute("DELETE FROM entry_evolve_hits");
+            if (!meta_upsert(db, kBrainMetaEncoderIdentity, target_identity)) {
+                txn.rollback();
+                continue;
+            }
+            txn.commit();
+            row_count = computed.size();
+            done = true;
+        } catch (const DbError&) {
+            continue;
+        } catch (...) {
+            break;
+        }
+    }
+
+    if (!done) {
+        report["status"] = "pending";
+        report["attempts"] = attempts;
+        mark_pending(db, "vector");
+        return report;
+    }
+    report["status"] = "ok";
+    report["rows"] = static_cast<std::int64_t>(row_count);
+    report["identity"] = target_identity;
+    report["attempts"] = attempts;
+    db.note_rows_written();
+    db.note_synapses_written();
+    return report;
+}
+
+}  // namespace crow::db

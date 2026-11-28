@@ -11,10 +11,24 @@
 //      value wins, importance ratchet, external-content FTS delete + reinsert
 //   -> same-sign semantic upsert at token cosine >= 0.90
 //   -> insertion with sha256(register|key|ns)[:12] uid, |pol| importance and
-//      'superseded' status for pol <= -1.0
+//      'superseded' status for pol <= -1.0, except for the registers whose
+//      negative lessons must stay usable (see below)
 //   -> retention: MAX_BANK=500 behind the 3600 s grace shield and the
 //      MIN_PER_REGISTER=15 quota shield; a fully shielded bank overflows
 //      instead of evicting (the oracle returns, it never force-evicts).
+//
+// Negative-lesson exemption (plan L24, mirrored in core/crow_db.py):
+// 'superseded' is not cosmetic. Recall admits it (`status != 'archived'`), so
+// the stance still shows, but the semantic-upsert scan only reads
+// `status = 'active'` and `admin purge` defaults to `only_status=superseded`.
+// A superseded bug lesson therefore never absorbs a repeat of the same failure
+// and is the first thing the default purge deletes: the lesson is stored and
+// useless. `bug` and `life_avoid` are the two registers whose whole point is
+// carrying a negative lesson, so an exempt register stores and keeps a
+// negative row as 'active'. Every other register keeps the v1.5 behavior byte
+// for byte. 'archived' is never reactivated by any register: an explicit
+// archive outranks the exemption, and purge/delete still remove exempt rows on
+// request.
 //
 // Three deliberate extensions over the oracle, all mandated by the plan and
 // all inert unless the caller supplies the neural fields:
@@ -56,6 +70,35 @@
 #include "text/crow_text.hpp"
 
 namespace crow::db {
+
+// ---------------------------------------------------------------------------
+// Active-space guard (narrow seam for T6/T7)
+// ---------------------------------------------------------------------------
+//
+// Every neural column in this home belongs to exactly one encoder space. A
+// writer may only touch key_vec / val_vec when the process encoder produces
+// vectors in that same space, otherwise a model-less run (hash projection) or a
+// swapped artifact would mix two spaces in one bank and every later cosine
+// would compare unrelated directions. T6 persists that identity in `brain_meta`
+// and T7 routes every reader/writer through it.
+//
+// This function is the single decision point those units extend, and it is
+// deliberately narrow: it answers only what is knowable today (the brain is
+// enabled for this process and the home is open), and it does NOT claim the
+// identity check has landed. Callers must keep the consequence of an unproven
+// identity in mind: a merge refresh under a degraded encoder writes the same
+// vectors an insert would write today, so T6/T7 close both holes at once, not
+// just this one.
+//
+// Defined here because crow_ingest.cpp owns the merge path and T3 may not add a
+// header; crow_sleep.cpp declares the same signature for its promotion write.
+// T6 moved the identity-aware implementation next to the persisted identity
+// reader (crow::brain::vector_space_writable, crow_brain.cpp) per this
+// contract; the signature is unchanged and crow_sleep.cpp needs no edit.
+[[nodiscard]] bool vector_space_writable(const Database& db) noexcept {
+    return crow::brain::vector_space_writable(db);
+}
+
 namespace {
 
 // ---------------------------------------------------------------------------
@@ -79,6 +122,16 @@ constexpr RegisterDays kHalfLifeDays[] = {
 constexpr double kHalfLifeFallbackDays = 60.0;
 constexpr std::string_view kNegDampenExempt[] = {"bug", "life_avoid"};
 constexpr double kNegDampenDefault = 0.6;
+
+// Registers whose negative lessons must stay active (plan L24). The same two
+// registers skip negative damping, for a related reason: a bug lesson is
+// supposed to dominate its register, so neither the strength nor the stance of
+// a failure should be quietly softened away. Kept as its own list, not derived
+// from kNegDampenExempt, because the two rules must be able to diverge.
+// crow_sleep.cpp carries the matching copy for the promotion write; T6/T7/T9
+// should hoist both into a header when the shared neural-write helper lands.
+constexpr std::string_view kNegativeLessonRegisters[] = {"bug", "life_avoid"};
+constexpr double kSupersededPolarity = -1.0;
 
 // Titans salience band (plan L94: "surprise only modulates importance"; the
 // architect report's write gate defines the two edges). The row is always
@@ -139,6 +192,48 @@ constexpr std::string_view kEvictionColumns =
 
 [[nodiscard]] double clamp_importance(double value) {
     return std::min(std::max(value, 0.05), kImportanceCap);
+}
+
+[[nodiscard]] bool keeps_negative_lesson_active(std::string_view reg) {
+    for (const std::string_view exempt : kNegativeLessonRegisters) {
+        if (exempt == reg) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Status of a freshly inserted row: the v1.5 auto-supersession for a lesson
+// that already weighs negative, except in the registers where that would throw
+// the lesson away (see the file comment). Full-strength or damped, the landed
+// polarity is what decides: -0.6 in `style` is not a supersession.
+[[nodiscard]] std::string insert_status(std::string_view reg, double pol) {
+    if (pol <= kSupersededPolarity && !keeps_negative_lesson_active(reg)) {
+        return "superseded";
+    }
+    return "active";
+}
+
+// Status of a row after a merge. `current` is the stored status, so the three
+// rules are exhaustive and ordered:
+//   1. an archived row stays archived for every register - the exemption
+//      applies only to non-archived rows, so a merge can never un-delete
+//      something the user removed from recall;
+//   2. an exempt register never ends a merge superseded - superseded is the
+//      state that made the lesson useless, and reactivating a legacy
+//      superseded lesson is the point of the fix;
+//   3. every other register keeps the v1.5 rule exactly.
+[[nodiscard]] std::string merged_status(std::string_view reg,
+                                        const std::string& current,
+                                        double polarity_net) {
+    if (current == "archived") {
+        return current;
+    }
+    if (keeps_negative_lesson_active(reg)) {
+        return "active";
+    }
+    return polarity_net <= kSupersededPolarity ? std::string("superseded")
+                                               : current;
 }
 
 // Half-life decayed effective importance: scoring and eviction both rank on
@@ -340,11 +435,32 @@ void fts_insert(Database& db, std::int64_t rowid, std::string_view key_text,
 // Merge
 // ---------------------------------------------------------------------------
 
+// The blob the insert path would store for this text, or NULL when the encoder
+// has no signal for it (an all-unknown piece stream, a degenerate norm). An
+// empty result is not a reason to keep the previous text's vector.
+[[nodiscard]] SqlValue vector_or_null(const std::string& text) {
+    const Blob blob = brain::encode_text_blob(text);
+    return blob.empty() ? SqlValue(nullptr) : SqlValue(blob);
+}
+
 // _merge: signed polarity sum (the v1.5 |pol| bug stays fixed), importance
-// ratchet, longer value wins, tokens recomputed, FTS resynced. Neural vectors
-// and surprise belong to the insert path: a merge never rewrites them, so a
-// sign can never flip underneath a stored embedding.
+// ratchet, longer value wins, tokens recomputed, FTS resynced, and the vector
+// of every text this merge rewrites refreshed in the active space.
+//
+// `key_text` is the key the row holds after the merge. Neither caller rewrites
+// it today (the exact-key merge matched on it, the semantic upsert deliberately
+// keeps the incumbent key), so both pass row.key_text; the parameter is here so
+// the key is an input of the merge decision rather than a constant, and a future
+// key rewrite gets the key_vec refresh instead of silently keeping an embedding
+// of the old key.
+//
+// Vector discipline: a changed text must never keep the previous text's vector,
+// which is exactly what this path did before. The refreshed blob is the one the
+// insert path would store for that text (same encoder, same CVEC form), so a
+// merged row stays comparable with a freshly inserted one. Polarity still never
+// flips a vector sign: the refresh reads text only.
 [[nodiscard]] json merge_row(Database& db, const MemoryRow& row,
+                             const std::string& key_text,
                              const std::string& value_s, double pol, double now,
                              std::optional<double> cosine) {
     const double polarity_net = row.polarity_net + pol;
@@ -353,19 +469,47 @@ void fts_insert(Database& db, std::int64_t rowid, std::string_view key_text,
         text::code_point_count(value_s) > text::code_point_count(row.value_text)
             ? value_s
             : row.value_text;
-    const std::string status =
-        polarity_net <= -1.0 ? std::string("superseded") : row.status;
-    const std::string tokens = text::tokens_blob(row.key_text, value_text);
+    const std::string status = merged_status(row.reg, row.status, polarity_net);
+    const std::string tokens = text::tokens_blob(key_text, value_text);
 
-    (void)db.execute(
+    // The text columns are always rewritten (writing the unchanged value back is
+    // a no-op that keeps one statement shape). A vector is rewritten only when
+    // its own text changed and this process may write the active space, so a
+    // brain-off merge touches no neural column at all.
+    const bool key_changed = key_text != row.key_text;
+    const bool value_changed = value_text != row.value_text;
+    const bool writable = vector_space_writable(db);
+
+    std::string sql =
         "UPDATE memories SET polarity_net = ?, importance = ?,"
         " ingest_count = ingest_count + 1, value_text = ?, updated_at = ?,"
-        " status = ?, tokens = ? WHERE id = ?",
-        {SqlValue(polarity_net), SqlValue(importance), SqlValue(value_text),
-         SqlValue(now), SqlValue(status), SqlValue(tokens), SqlValue(row.id)});
+        " status = ?, tokens = ?";
+    std::vector<SqlValue> params;
+    params.reserve(9);
+    params.emplace_back(polarity_net);
+    params.emplace_back(importance);
+    params.emplace_back(value_text);
+    params.emplace_back(now);
+    params.emplace_back(status);
+    params.emplace_back(tokens);
+    if (key_changed) {
+        sql += ", key_text = ?";
+        params.emplace_back(key_text);
+    }
+    if (key_changed && writable) {
+        sql += ", key_vec = ?";
+        params.emplace_back(vector_or_null(key_text));
+    }
+    if (value_changed && writable) {
+        sql += ", val_vec = ?";
+        params.emplace_back(vector_or_null(value_text));
+    }
+    sql += " WHERE id = ?";
+    params.emplace_back(row.id);
+    (void)db.execute(sql, params);
 
     fts_delete(db, row);
-    fts_insert(db, row.id, row.key_text, value_text);
+    fts_insert(db, row.id, key_text, value_text);
 
     json out;
     out["status"] = "merged";
@@ -395,8 +539,9 @@ void bump_episode_counter(Database& db) {
         " value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)");
 }
 
-// _insert: unique uid, |pol| importance (floored at 0.05), superseded status
-// for a lesson that already outweighs its positive side, then FTS + episode.
+// _insert: unique uid, |pol| importance (floored at 0.05), insert_status (the
+// v1.5 supersession, minus the registers that must keep their negative
+// lessons), then FTS + episode.
 [[nodiscard]] json insert_row(Database& db, const IngestOptions& options,
                               const std::string& key_s, const std::string& value_s,
                               double pol,
@@ -405,8 +550,19 @@ void bump_episode_counter(Database& db) {
     const std::string uid = new_entry_uid(options.reg, key_s);
     const double base_importance =
         pol != 0.0 ? clamp_importance(std::fabs(pol)) : 0.05;
-    const std::optional<Blob> key_vec = checked_vector(options.key_vec, "key_vec");
-    const std::optional<Blob> val_vec = checked_vector(options.val_vec, "val_vec");
+    // T6: vectors are stored only when this process provably writes the
+    // home's active encoder space (brain::vector_space_writable). A caller
+    // that encoded with the hash projection (missing/corrupt model) against
+    // a model-space home reaches ingest with hash blobs attached; storing
+    // them would mix two vector spaces in one bank, so they drop to NULL
+    // while the text half of the row is stored unchanged.
+    const bool space_writable = vector_space_writable(db);
+    const std::optional<Blob> key_vec =
+        space_writable ? checked_vector(options.key_vec, "key_vec")
+                       : std::nullopt;
+    const std::optional<Blob> val_vec =
+        space_writable ? checked_vector(options.val_vec, "val_vec")
+                       : std::nullopt;
 
     double importance = base_importance;
     double surprise = kDefaultSurprise;
@@ -417,8 +573,7 @@ void bump_episode_counter(Database& db) {
         surprise = *options.surprise;
         importance = apply_salience(base_importance, surprise);
     }
-    const std::string status = pol <= -1.0 ? std::string("superseded")
-                                           : std::string("active");
+    const std::string status = insert_status(options.reg, pol);
 
     std::vector<SqlValue> params;
     params.reserve(15);
@@ -583,12 +738,18 @@ json Database::ingest(const IngestOptions& options) {
         {SqlValue(options.reg), SqlValue(key_s)});
     if (existing.has_value()) {
         const MemoryRow row = read_memory_row(*existing);
-        json out = merge_row(*this, row, value_s, pol, now, std::nullopt);
+        json out = merge_row(*this, row, row.key_text, value_s, pol, now,
+                             std::nullopt);
         txn.commit();
         return out;
     }
 
     // Semantic upsert: same register, same polarity sign, token cosine >= 0.90.
+    // Only 'active' rows are candidates, which is why the negative-lesson
+    // exemption matters: a repeat of the same failure now finds the earlier
+    // Lesson and merges into it instead of piling up duplicate rows. An archived
+    // row is never a candidate here at all (an exact-key merge still reaches it,
+    // but merge_row refuses to change its status).
     const std::string new_tokens = text::tokens_blob(key_s, value_s);
     const text::TokenVector new_vector = text::token_vector_from_blob(new_tokens);
     const bool new_negative = pol < 0.0;
@@ -610,7 +771,8 @@ json Database::ingest(const IngestOptions& options) {
         }
     }
     if (best_row.has_value() && best_sim >= kUpsertCosine) {
-        json out = merge_row(*this, *best_row, value_s, pol, now, best_sim);
+        json out = merge_row(*this, *best_row, best_row->key_text, value_s, pol,
+                             now, best_sim);
         txn.commit();
         return out;
     }

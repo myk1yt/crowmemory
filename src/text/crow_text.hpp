@@ -53,12 +53,66 @@ inline constexpr std::size_t kHintMaxCharsFloor = 450;
 // trailing whitespace, i.e. " ".join(text.split()).
 [[nodiscard]] std::string flatten_whitespace(std::string_view text);
 
+// --- lexical normalization (contract S3) ------------------------------------
+// Byte-level text stays exactly as the user wrote it; only the token stream is
+// normalized, and it is normalized once, here, so every caller that compares
+// lexical text agrees with the tokenizer.
+
+// Unicode NFC: canonical decomposition, canonical ordering of every
+// combining-mark run, then canonical composition. Hangul syllables are
+// composed and decomposed by the algorithmic rules. Text that is already
+// composed (and all ASCII) is returned unchanged.
+[[nodiscard]] std::string nfc_normalize(std::string_view text);
+
+// NFC, then simple lowercase (not casefold, so `ß` stays `ß`, `ẞ` folds to
+// `ß`, and `Straße` != `Strasse`), then the Turkish fold of U+0130: the one
+// multi-code-point lowercase mapping `i` + U+0307 folds back to `i` while
+// dotless `ı` stays a different letter, then the Arabic mark policy: tatweel
+// U+0640 and the vowel marks U+064B..U+0650, U+0652, U+0656..U+065F and U+0670
+// are removed, while shadda, maddah, the hamza marks, the Quranic annotation
+// signs and every Arabic Extended-A mark are preserved. Other accents, Indic
+// matras and every other mark stay: non-ASCII `cafe` != `café`, and the legacy
+// all-ASCII FTS5 path stays accent-insensitive as before.
+[[nodiscard]] std::string lexical_normalize(std::string_view text);
+
+// Near-twin lexical distinction (T8b semantic veto).
+// True when two lexical-normalized tokens are the SAME word under a broader fold
+// than the matcher uses - they differ only by combining marks (canonical
+// decomposition with every mark dropped), by the sharp-s expansion `ß` -> `ss`,
+// or by the dotless-i fold - and are therefore words the lexical policy
+// deliberately declares DIFFERENT (`café` != `cafe`, `Straße` != `Strasse`,
+// `ışık` != `isik`, `مدّة` != `مدة`, `किताब` != `कताब`). The fold also covers
+// a single inserted/deleted/substituted letter between two long-enough tokens.
+//
+// The verdict is deliberately BOUNDED, matching is_near_twin exactly: two
+// O(1) prefilter windows reject any pair whose code-point counts differ by
+// more than 2 (the ß->ss expansion is the widest possible swing) or whose
+// skeleton byte lengths differ by more than 8, before any folding runs; the
+// mark/ß/i fold speaks only for tokens of at least 3 code points, and the
+// one-edit rule only for tokens of at least 4 code points, because shorter
+// tokens (single letters, kana, Thai clusters) collide under the fold for
+// reasons unrelated to a declared distinction. Pairs outside those bounds
+// return false even when the fold would call them twins. Equal tokens return
+// false: an exact match is not a twin.
+[[nodiscard]] bool near_twin_token(std::string_view a, std::string_view b);
+
+// Precomputed twin key of one token, so a caller can test the SAME query token
+// against many stored terms without rebuilding its skeleton every time (the veto
+// runs inside the recall warm path, so it must not allocate per pair).
+struct TwinKey {
+    std::size_t code_points = 0;
+    std::string skeleton;
+};
+[[nodiscard]] TwinKey twin_key(std::string_view token);
+[[nodiscard]] bool is_near_twin(const TwinKey& key, std::string_view token);
+
 // --- tokenizer (contract S3) ------------------------------------------------
-// Lowercase first, then: ASCII alphanumeric runs become whole words, scripts
-// written without inter-word spaces (Hangul, CJK, kana, Thai, ...) become
-// character unigrams plus adjacent bigrams, every other non-ASCII, non-space
-// code point that is not punctuation/symbol/separator/other is its own word,
-// and punctuation, symbols and whitespace separate tokens. Stopword-free.
+// Tokenizes the lexical normalization of the text: a maximal run of letters,
+// digits and combining marks is one word, whatever the script, so `café` is a
+// single word and a combining mark joins the word it belongs to; scripts
+// written without inter-word spaces (Hangul, CJK, kana, Thai, Lao, traditional
+// Mongolian, ...) become character unigrams plus adjacent bigrams instead; and
+// punctuation, symbols and whitespace separate tokens. Stopword-free.
 [[nodiscard]] std::vector<std::string> tokenize(std::string_view text);
 
 // " ".join(tokenize(key_text + " " + value_text)): the v2.1 `tokens` column.
@@ -91,9 +145,27 @@ struct TokenVector {
 // token_cosine(a_tokens, b_tokens) of the oracle.
 [[nodiscard]] double token_cosine(const std::vector<std::string>& a, const std::vector<std::string>& b);
 
+// --- channel routing (multilingual lexical recall) ----------------------------
+// True when the code point belongs to a script written without inter-word
+// spaces (Hangul, CJK, kana, Thai, Lao, traditional Mongolian, ...): the
+// tokenizer emits character unigrams and adjacent bigrams for these instead
+// of word runs.
+[[nodiscard]] bool is_spaceless_script(std::uint32_t code_point);
+// True when every code point of the token belongs to a spaceless script, i.e.
+// the token is a spaceless unigram or bigram rather than a word term. Lexical
+// recall routes word terms to the in-process BM25 channel and spaceless
+// bigrams to the idf-weighted bigram cosine channel.
+[[nodiscard]] bool is_spaceless_token(std::string_view token);
+
 // --- FTS5 term extraction ---------------------------------------------------
-// The unicode61 tokenizer only indexes ASCII alphanumerics (plus underscore),
-// so the BM25 half of the score blend needs the query's ASCII words.
+// The legacy BM25 half is an FTS5 `unicode61` index, which is authoritative
+// only for an all-ASCII query: it folds case, strips Latin-script diacritics and
+// treats a combining mark as a separator, so it does not agree with crow::text
+// on non-ASCII text (it splits "الكِتَاب" at the kasra and indexes "café" as
+// "cafe"). A query that carries any non-ASCII code point therefore yields no
+// FTS terms and is scored by the in-process lexical channel instead; an
+// all-ASCII query yields its ASCII alphanumeric/underscore runs exactly as
+// before.
 [[nodiscard]] std::vector<std::string> fts_terms(std::string_view query);
 // `"t1" OR "t2"` for the terms, with embedded quotes removed, ready to bind
 // as a MATCH argument. An empty term list yields an empty string.

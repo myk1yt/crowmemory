@@ -18,7 +18,12 @@
 // stored text, the Titans surprise gate observing before the ingest/centroid
 // write, and an explicit flush on a stored outcome. CROW_BRAIN=0 keeps the
 // legacy text-only ingest. The resident server opens the shared encoder (and
-// thus the installed model mapping) exactly once per process.
+// thus the installed model mapping) exactly once per process. T7 surface
+// guard: every tool entry runs prepare_neural_space (the explicit
+// hash->model promotion open-maintenance leaves to a surface), and vectors/
+// Titans attach only while brain::vector_space_writable proves this process
+// writes the home's active encoder space; this server is never a hook, so it
+// never runs under the bounded token-only open.
 //
 // The pump reads stdin and writes stdout itself; dispatch never does, so the
 // same code path is reachable from a test without a subprocess.
@@ -39,6 +44,7 @@
 
 #include "brain/crow_brain.hpp"
 #include "brain/crow_titans.hpp"
+#include "db/crow_migrate.hpp"
 #include "db/crow_security.hpp"
 #include "platform/crow_platform.hpp"
 #include "text/crow_sanitize.hpp"
@@ -601,6 +607,48 @@ private:
     return std::string();
 }
 
+// ---------------------------------------------------------------------------
+// T7 surface guard: active-space preparation (MCP only)
+// ---------------------------------------------------------------------------
+
+// The one vector migration an MCP surface may run. The server opens on the
+// admin-timeout, so the T6 open-maintenance reconciliation has already
+// handled every automatic identity state; the single state it deliberately
+// leaves untouched is an explicit `hash`-identity home, which keeps that
+// identity until a surface promotes it (T6 handoff). This call is that
+// promotion, run before a tool reaches neural state, so crow_recall's neural
+// channel, crow_ingest's vectors/Titans and crow_admin evolve's consolidation
+// never run against a space the process encoder cannot prove. The stdio
+// server is never a hook, but it still must never re-embed without a usable
+// model. Fail-open: a promotion fault leaves the bank serving lexically with
+// neural state dark; migration_pending is recorded and a later call retries.
+void prepare_neural_space(db::Database& database) {
+    if (!brain::brain_enabled()) {
+        return;
+    }
+    try {
+        if (brain::vector_space_writable(database)) {
+            return;  // steady state: the process encoder owns this space
+        }
+        const std::optional<std::string> identity =
+            brain::home_vector_identity(database);
+        if (!identity.has_value() || *identity != "hash") {
+            return;  // every other mismatch is open-maintenance's job (T6)
+        }
+        if (brain::shared_encoder().backend() == brain::EncoderBackend::Hash) {
+            return;  // no usable model: never re-embed, never contaminate
+        }
+        (void)db::migrate_vector_space(database);
+    } catch (...) {
+        if (!platform::getenv_trimmed("CROW_DEBUG").empty()) {
+            std::fputs(
+                "crow: hash vector-space promotion failed; neural state stays"
+                " dark\n",
+                stderr);
+        }
+    }
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -858,6 +906,7 @@ std::vector<db::json> StdioServer::tool_recall(const db::json& arguments) {
         arguments.at("format").get<std::string>() == "bias_block";
 
     db::Database& db = require_database();
+    prepare_neural_space(db);
     if (bias_block_format) {
         db::BiasOptions bias;
         bias.query = options.query;
@@ -909,17 +958,21 @@ std::vector<db::json> StdioServer::tool_ingest(const db::json& arguments) {
     options.project = optional_string(arguments, "project");
 
     db::Database& db = require_database();
+    prepare_neural_space(db);
     // Neural path, identical to the direct CLI (src/main.cpp run_ingest): the
     // vectors encode the text exactly as the engine will store it (scrubbed,
     // value smart-truncated to kValueMaxChars), so a stored row always carries
-    // the embedding of its own content. CROW_BRAIN=0 skips the encoder and
-    // keeps the legacy NULL-vector ingest; either way an accepted ingest
-    // stores. No shared encoder+Titans+ingest helper exists in the tree (only
+    // the embedding of its own content. T7 write guard: the encoder runs only
+    // while brain::vector_space_writable proves this process writes the home's
+    // active encoder space (it includes CROW_BRAIN=0), so during
+    // pending/mismatch the text half still stores and the tool still answers;
+    // skipping the encode also keeps Titans from observing a space it may not
+    // write. No shared encoder+Titans+ingest helper exists in the tree (only
     // brain::encode_text_blob covers the encode step), so the wiring mirrors
     // the CLI block literally; the two call sites must stay in lockstep.
     std::vector<float> key_vector;
     std::vector<float> value_vector;
-    if (brain::brain_enabled()) {
+    if (brain::vector_space_writable(db)) {
         std::string key_text = text::scrub_text(options.key);
         std::string value_text = text::scrub_text(options.value);
         if (text::code_point_count(value_text) > db::kValueMaxChars) {
@@ -974,6 +1027,7 @@ std::vector<db::json> StdioServer::tool_admin(const db::json& arguments) {
     }
 
     db::Database& db = require_database();
+    prepare_neural_space(db);
     return std::vector<db::json>{json_item(db.admin(action, args))};
 }
 
@@ -1015,6 +1069,7 @@ db::json StdioServer::prompts_get(const db::json& params) {
 std::string StdioServer::raw_prompt_text() {
     db::Database& db = require_database();
     try {
+        prepare_neural_space(db);
         db::json args = db::json::object();
         args["action"] = "read";
         return prompt_text_of(db.admin("prompt", args));

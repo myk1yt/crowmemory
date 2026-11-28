@@ -101,7 +101,7 @@ CT_TEST("selftest.registry_is_complete_and_unique", "selftest", "0",
         "the registry covers every registered tier with unique ids and known phases",
         {
           std::vector<std::string> ids;
-          int tier_counts[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+          int tier_counts[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
           for (const auto& tc : ct::registry()) {
             ids.push_back(tc.id);
             CT_FALSE(tc.summary.empty());
@@ -116,6 +116,9 @@ CT_TEST("selftest.registry_is_complete_and_unique", "selftest", "0",
             else if (tc.tier == "sleep_wiring") ++tier_counts[6];
             else if (tc.tier == "posttool_brain") ++tier_counts[7];
             else if (tc.tier == "ingest_parity") ++tier_counts[8];
+            // T3 negative-lesson lifecycle unit (TU-E), registered by the
+            // multilingual recall session.
+            else if (tc.tier == "lifecycle") ++tier_counts[9];
             else CT_FAIL("unknown tier: " + tc.tier);
           }
           std::sort(ids.begin(), ids.end());

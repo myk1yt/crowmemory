@@ -7,9 +7,13 @@
 //
 //   * candidate set: the registers named by (register, domain), status
 //     != 'archived'
-//   * similarity: 0.5 * token cosine + 0.5 * inverted min-max BM25, or the
-//     bigram TF-IDF cosine when the query yields no FTS5 term at all (a pure
-//     Hangul/CJK/Thai query), so the BM25 half is never silently lost
+//   * similarity: 0.5 * token cosine + 0.5 * inverted min-max BM25 for an
+//     all-ASCII query (FTS5), 0.5 * word cosine + 0.5 * in-process BM25 rank
+//     for a spaced non-ASCII word-term query, the idf-weighted bigram cosine
+//     for a spaceless query, merged per row by maximum when a mixed-script
+//     query activates more than one channel; when the query activates no
+//     channel at all (a pure Hangul/CJK/Thai single unigram), the legacy
+//     half-weighted cosine keeps the BM25 half from being silently lost
 //   * 0.35 cutoff, half-life decayed importance factor, project boost/penalty
 //   * deterministic order: final score descending, then entry_uid ascending
 //   * the 8-field hint object (4-decimal similarity/confidence, signed stance)
@@ -32,18 +36,33 @@
 //      raising. Only this engine writes those rows, so the change is invisible
 //      in normal use, and a tampered cache must not be able to break recall.
 //
+// One further deliberate deviation, again traceable to the multilingual plan
+// rather than local preference: when the shared encoder has degraded to the
+// hash projection (no model artifact), the anchor component of the neural
+// activation is a deterministic function of token overlap, not a semantic
+// signal, so it is kept out of the ranking key and the sub-cutoff admission
+// (the SYNAPSE spread still admits on every tier, and the unmodified
+// activation still drives the co-recall wiring in track_hits). With a
+// model-backed encoder the neural ranking is exactly the legacy fusion.
+//
 // Neural ranking (P1-16) is integrated here as an additive term. The brain
 // unit computes one anchor per candidate row from the stored `key_vec` blob
 // (alpha-entmax Hopfield retrieval over the register's centered vectors) and,
 // since Phase 2, one SYNAPSE spread per candidate row from the persisted
 // synapse graph; this file fuses them as
-// `(text_similarity + activation) * f * pf`. The public
-// text similarity, the confidence formula, the 8-field payload and the
-// CROW_BRAIN=0 text-only path are unchanged: a database whose rows carry no
-// vectors, a query with no encoder signal, or CROW_BRAIN=0 all reproduce the
-// oracle ranking exactly. Rows below the 0.35 text cutoff can only enter as
-// neural-only rows (activation >= 0.55 or spread >= 0.45, at most two extra
-// rows) and report their true sub-cutoff similarity.
+// `(text_similarity + activation) * f * pf`. For rows the text channel
+// admits at or above the 0.35 cutoff, the public text similarity, the
+// confidence formula, the 8-field payload and the CROW_BRAIN=0 text-only path
+// are unchanged: a database whose rows carry no vectors, a query with no
+// encoder signal, or CROW_BRAIN=0 all reproduce the oracle ranking exactly.
+// Rows below the 0.35 text cutoff enter through TWO independent budgets
+// (T8b): the frozen legacy gate (activation >= 0.55 or spread >= 0.45,
+// capped at kNeuralExtraRowsCap extra rows) and the calibrated semantic
+// floor (kSemanticFloor, capped at the recall's own top_k budget); up to
+// 2 + top_k sub-cutoff rows can therefore surface. Every below-cutoff row
+// reports shown similarity 0.0 (the text channel did not support it) and its
+// confidence is the frozen oracle formula applied to that shown 0.0, so a
+// neural-only hint reads similarity 0.0 / confidence 0.0.
 //
 // Failure policy: the engine throws DbError and never prints. Invalid register
 // or domain is ValueError before any query runs, so a CLI can print
@@ -64,6 +83,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -192,7 +212,23 @@ std::optional<std::string> slug_of(const std::optional<std::string>& project) {
 struct RowStats {
     text::TokenVector freq;
     double norm = 0.0;
+    // Sublinear term -> count lookup (R4-S2): term_count used to scan
+    // freq.terms linearly, which is O(query terms x bank x row terms) on the
+    // hot scoring loops. The index is built once per blob alongside the
+    // cached RowStats, maps term -> counts slot, and is consumed with
+    // stats_term_count() below. freq.terms iteration order (the float
+    // accumulation order) is untouched.
+    std::unordered_map<std::string, std::uint32_t> index;
 };
+
+// O(1) count of one term in a row's stats; 0 when the term is absent.
+std::int64_t stats_term_count(const RowStats& stats, std::string_view term) {
+    const auto found = stats.index.find(std::string(term));
+    if (found == stats.index.end()) {
+        return 0;
+    }
+    return static_cast<std::int64_t>(stats.freq.counts[found->second]);
+}
 
 struct CandidateRow {
     std::int64_t id = 0;
@@ -213,6 +249,16 @@ struct CandidateRow {
     // malformed, or the caller did not ask for vectors). Only the recall
     // path with the brain enabled fills this.
     std::vector<float> key_vec;
+    // Raw `val_vec` blob (never decoded on the ordinary path: the copy is cheap,
+    // the CRC-and-allocate decode is not). T8b semantic evidence is two-sided:
+    // a row without a value vector is never admitted by embedding similarity.
+    db::Blob val_blob;
+    std::vector<float> val_vec;
+    // T8b near-twin veto: the query and this row contain a pair of tokens the
+    // lexical policy declares distinct (`café` vs `cafe`, `Straße` vs `Strasse`).
+    // Set only for rows whose semantic evidence clears the floor, and it
+    // suppresses ONLY the semantic admission, never a text match.
+    bool semantic_veto = false;
     // Frequency vector of that blob (see row_stats). Terms keep first-seen
     // order so the cosine accumulates in the oracle's order.
     std::shared_ptr<const RowStats> stats;
@@ -234,7 +280,7 @@ constexpr const char* kCandidateColumns =
 // Appended only when the brain is enabled: the neural anchor source. A bank
 // without vectors pays nothing (the column reads NULL), and CROW_BRAIN=0
 // keeps the exact legacy scan.
-constexpr const char* kCandidateVectorColumn = ", key_vec";
+constexpr const char* kCandidateVectorColumn = ", key_vec, val_vec";
 
 std::vector<CandidateRow> load_candidates(const Database& db,
                                           const std::vector<std::string>& registers,
@@ -291,9 +337,144 @@ std::vector<CandidateRow> load_candidates(const Database& db,
             // returns an empty vector), so a corrupted row cannot break recall.
             candidate.key_vec = brain::deserialize_vector(stmt.column_blob(10));
         }
+        if (with_vectors && !stmt.column_is_null(11)) {
+            candidate.val_blob = stmt.column_blob(11);
+        }
         out.push_back(std::move(candidate));
     }
     return out;
+}
+
+// A failed data_version probe reads as UINT64_MAX; the token is then unknown,
+// so an entry must neither be served nor stored under it (R4-F4).
+constexpr std::uint64_t kUnknownDataVersion =
+    std::numeric_limits<std::uint64_t>::max();
+
+// ---------------------------------------------------------------------------
+// Decoded value-vector cache (R4-C3, T8-cache)
+// ---------------------------------------------------------------------------
+
+// The CRC-checked deserialize of one val_vec blob is a pure function of the
+// blob bytes, so a decoded vector may be reused until the row's bytes change.
+// The entry carries the same authority token as the FTS5 snapshot cache: the
+// DB path (process-wide cache, one file per entry) plus ReadState::same_rows
+// (data_version for another connection's commits, rows_generation for this
+// connection's writes to memories). The blob bytes remain the final validity
+// token, so even a write path that forgot to bump rows_generation cannot serve
+// a stale decode. One generation per entry: a state change makes the entry
+// unusable by definition, so it is overwritten rather than kept alongside.
+struct ValSnapshot {
+    std::string path;
+    ReadState state;
+    Blob blob;
+    std::shared_ptr<const std::vector<float>> vec;
+};
+
+std::mutex& val_cache_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+std::unordered_map<std::int64_t, ValSnapshot>& val_cache() {
+    static std::unordered_map<std::int64_t, ValSnapshot> cache;
+    return cache;
+}
+
+// Decode the raw value blobs (T8b/T8-cache). The value column is read as a
+// blob in the candidate query - a copy, not a decode - and the CRC-checked
+// decode runs through the generation-keyed cache above, so a warm recall over
+// an unchanged bank pays one map lookup plus a blob compare per row instead of
+// a deserialize plus allocation. This is what allows the semantic channel to
+// read its two-sided evidence on every recall instead of only on queries with
+// no text-admitted row. A NULL, malformed or foreign blob keeps an empty
+// vector, i.e. no semantic evidence, exactly like a missing key.
+void decode_value_vectors(const Database& db, std::vector<CandidateRow>& rows) {
+    bool any_blob = false;
+    for (const CandidateRow& row : rows) {
+        if (!row.val_blob.empty()) {
+            any_blob = true;
+            break;
+        }
+    }
+    if (!any_blob) {
+        return;
+    }
+    const std::string path = platform::path_to_utf8(db.db_path());
+    const ReadState state = db.read_state();  // one PRAGMA data_version
+    const bool state_known = state.data_version != kUnknownDataVersion;
+    std::vector<std::size_t> misses;
+    if (state_known) {
+        std::lock_guard<std::mutex> guard(val_cache_mutex());
+        auto& cache = val_cache();
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (rows[i].val_blob.empty()) {
+                continue;
+            }
+            const auto found = cache.find(rows[i].id);
+            if (found != cache.end() && found->second.path == path &&
+                found->second.state.same_rows(state) &&
+                found->second.blob == rows[i].val_blob) {
+                rows[i].val_vec = *found->second.vec;
+            } else {
+                misses.push_back(i);
+            }
+        }
+    } else {
+        // A failed data_version probe reads as unknown: serve nothing, store
+        // nothing (R4-F4), decode straight from the blobs.
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (!rows[i].val_blob.empty()) {
+                misses.push_back(i);
+            }
+        }
+    }
+    // One counter event per recall that touched blobs, matching the FTS5
+    // cache: a fully served recall is a hit, anything that decoded is a miss.
+    if (misses.empty()) {
+        ++brain::value_decode_stats().hits;
+    } else {
+        ++brain::value_decode_stats().misses;
+    }
+    if (misses.empty()) {
+        for (CandidateRow& row : rows) {
+            row.val_blob.clear();
+            row.val_blob.shrink_to_fit();
+        }
+        return;
+    }
+    std::vector<std::pair<std::shared_ptr<const std::vector<float>>, std::size_t>>
+        built;
+    built.reserve(misses.size());
+    for (const std::size_t i : misses) {
+        std::shared_ptr<std::vector<float>> vec = std::make_shared<std::vector<float>>(
+            brain::deserialize_vector(rows[i].val_blob));
+        rows[i].val_vec = *vec;
+        built.emplace_back(std::shared_ptr<const std::vector<float>>(std::move(vec)), i);
+    }
+    // Never cache across a write that landed while the decodes ran: a second
+    // token read is the only way to tell. An unknown token on either side
+    // drops the store, exactly like the FTS snapshot.
+    const ReadState after = db.read_state();
+    if (state_known && after.data_version != kUnknownDataVersion &&
+        after.same_rows(state)) {
+        std::lock_guard<std::mutex> guard(val_cache_mutex());
+        auto& cache = val_cache();
+        if (cache.size() > static_cast<std::size_t>(4 * kMaxBank)) {
+            cache.clear();
+        }
+        for (auto& entry : built) {
+            ValSnapshot snapshot;
+            snapshot.path = path;
+            snapshot.state = state;
+            snapshot.blob = rows[entry.second].val_blob;
+            snapshot.vec = std::move(entry.first);
+            cache[rows[entry.second].id] = std::move(snapshot);
+        }
+    }
+    for (CandidateRow& row : rows) {
+        row.val_blob.clear();
+        row.val_blob.shrink_to_fit();
+    }
 }
 
 // One SELECT for a set of memory ids. Ids come from the database itself and are
@@ -332,10 +513,42 @@ RowText text_for(const TextMap& texts, std::int64_t id) {
 // Derive the `tokens` blob of pre-v2.1 rows in memory (no UPDATE, unlike the
 // oracle's read-path backfill: plan addendum "read-only recall derives missing
 // values in memory and never opens a write transaction").
+//
+// T8 (T6 handoff): the same in-memory derivation applies to rows whose stored
+// blob is STALE because the home's persisted tokenizer generation is ABSENT -
+// that is the pending state of a bounded migration under a contended write
+// lock, or a pre-T6 home - and the plan requires recall to re-derive stored
+// row tokens with the current tokenizer on every recall until the migration
+// flips the version (including rows inserted while the migration is pending).
+// The database is never written by this path.
+//
+// Deliberate absent-only policy: a FOREIGN persisted generation (a version
+// written by a different build, e.g. a downgrade to a pre-T1 binary) is
+// served from the stored blobs exactly as the migration itself leaves that
+// bank untouched (crow_migrate.cpp never guesses across versions). Recall
+// re-deriving foreign blobs in memory would score current-tokenizer query
+// tokens against a blob the home does not claim to own; serving the stored
+// blob keeps one tokenizer authority per home. The two policies are stated
+// here once so a future change cannot silently fork them.
+bool stored_tokens_stale(const Database& db) {
+    try {
+        const std::optional<SqlRow> meta = db.query_one(
+            "SELECT value FROM brain_meta WHERE key = 'tokenizer_version'");
+        // Absent means legacy or a pending bounded migration and triggers the
+        // re-derivation above; a FOREIGN version is deliberately served from
+        // the stored blobs (see the absent-only policy comment above), exactly
+        // like the migration itself (crow_migrate.cpp).
+        return !meta.has_value();
+    } catch (...) {
+        return false;  // unreadable ledger: keep the stored blobs
+    }
+}
+
 void ensure_token_blobs(const Database& db, std::vector<CandidateRow>& rows) {
+    const bool stale = stored_tokens_stale(db);
     std::vector<std::int64_t> missing;
     for (const CandidateRow& row : rows) {
-        if (!row.has_tokens) {
+        if (!row.has_tokens || stale) {
             missing.push_back(row.id);
         }
     }
@@ -344,12 +557,11 @@ void ensure_token_blobs(const Database& db, std::vector<CandidateRow>& rows) {
     }
     const TextMap texts = fetch_texts(db, missing);
     for (CandidateRow& row : rows) {
-        if (row.has_tokens) {
-            continue;
+        if (!row.has_tokens || stale) {
+            const RowText text = text_for(texts, row.id);
+            row.tokens = text::tokens_blob(text.key, text.value);
+            row.has_tokens = true;
         }
-        const RowText text = text_for(texts, row.id);
-        row.tokens = text::tokens_blob(text.key, text.value);
-        row.has_tokens = true;
     }
 }
 
@@ -400,6 +612,10 @@ void ensure_stats(std::vector<CandidateRow>& rows) {
         std::shared_ptr<RowStats> stats = std::make_shared<RowStats>();
         stats->freq = text::token_vector_from_blob(rows[i].tokens);
         stats->norm = stats->freq.norm();
+        stats->index.reserve(stats->freq.terms.size());
+        for (std::size_t t = 0; t < stats->freq.terms.size(); ++t) {
+            stats->index.emplace(stats->freq.terms[t], static_cast<std::uint32_t>(t));
+        }
         rows[i].stats = stats;
         built.emplace_back(std::shared_ptr<const RowStats>(std::move(stats)), i);
     }
@@ -447,21 +663,39 @@ std::vector<FtsSnapshot>& fts_cache() {
 
 constexpr std::size_t kFtsCacheEntries = 8;
 
+// R4-S2: cap the number of query terms that enter the FTS MATCH expression.
+// A clipped adversarial query still yields up to ~kQueryMaxChars/4 terms, and
+// an OR-of-thousands MATCH string is itself a per-row cost; every realistic
+// query is far below this. The cap is applied to the same term prefix in
+// fts_bm25_terms() and the ASCII admission channel, so MATCH and admission always
+// agree.
+constexpr std::size_t kFtsMatchMaxTerms = 64;
+
 // Raw bm25 rows of one MATCH expression for the current read state. A build
 // failure leaves the cache untouched and propagates the DbError, which the
 // caller degrades to the all-zero BM25 half exactly as before.
 std::optional<std::vector<std::pair<std::int64_t, double>>> fts_rows_for(
     const Database& db, const std::string& match);
 
-// ScoreMap of the candidate set, unchanged in value and order of operations.
-ScoreMap fts_bm25(const Database& db, std::string_view query,
-                  const std::vector<CandidateRow>& rows) {
+// ScoreMap of the candidate set for one term list, unchanged in value and
+// order of operations. Callers that cap their own term list apply the
+// kFtsMatchMaxTerms cap before calling. When `matched` is non-null it
+// receives the ids of the candidate rows the MATCH expression actually
+// matched (membership in the FTS hit set, independent of the normalized
+// score: R5-C1 - the worst matched row rescales to exactly 0.0, so a
+// normalized value can never testify membership).
+ScoreMap fts_bm25_terms(const Database& db,
+                        const std::vector<std::string>& terms,
+                        const std::vector<CandidateRow>& rows,
+                        std::unordered_set<std::int64_t>* matched = nullptr) {
     ScoreMap result;
     result.reserve(rows.size() * 2 + 1);
     for (const CandidateRow& row : rows) {
         result.emplace(row.id, 0.0);
     }
-    const std::vector<std::string> terms = text::fts_terms(query);
+    if (matched != nullptr) {
+        matched->clear();
+    }
     if (terms.empty() || rows.empty()) {
         return result;
     }
@@ -486,6 +720,9 @@ ScoreMap fts_bm25(const Database& db, std::string_view query,
             continue;
         }
         scores.emplace_back(match_row.first, match_row.second);
+        if (matched != nullptr) {
+            matched->insert(match_row.first);
+        }
     }
     if (scores.empty()) {
         return result;
@@ -504,11 +741,6 @@ ScoreMap fts_bm25(const Database& db, std::string_view query,
     }
     return result;
 }
-
-// A failed data_version probe reads as UINT64_MAX; the token is then unknown,
-// so an entry must neither be served nor stored under it (R4-F4).
-constexpr std::uint64_t kUnknownDataVersion =
-    std::numeric_limits<std::uint64_t>::max();
 
 std::optional<std::vector<std::pair<std::int64_t, double>>> fts_rows_for(
     const Database& db, const std::string& match) {
@@ -575,6 +807,9 @@ struct Scored {
     // the row entered below the text cutoff as a neural-only row.
     double activation = 0.0;
     bool neural_only = false;
+    // T8b: the row was admitted by the calibrated semantic floor alone (no
+    // fused activation, no spread) and therefore draws from its own budget.
+    bool semantic_only = false;
 };
 
 // Number of query-term occurrences in one row, 0 when the term is absent.
@@ -587,25 +822,57 @@ std::int64_t term_count(const text::TokenVector& freq, std::string_view term) {
     return 0;
 }
 
+// Count of one term in a frequency vector, through that same vector's
+// term->slot index when one is available (R4-S2) and through the linear scan
+// otherwise. The index and the counts must belong to the SAME vector: a slot
+// from one vector indexing another vector's counts is the R5-C2 defect.
+std::int64_t indexed_term_count(
+    const text::TokenVector& freq,
+    const std::unordered_map<std::string, std::uint32_t>* index,
+    std::string_view term) {
+    if (index != nullptr) {
+        const auto found = index->find(std::string(term));
+        if (found == index->end()) {
+            return 0;
+        }
+        return static_cast<std::int64_t>(freq.counts[found->second]);
+    }
+    return term_count(freq, term);
+}
+
 // _cosine_stats: token cosine over precomputed frequency vectors and norms.
 // The smaller vector drives the accumulation, which is both the oracle's loop
-// order and the reason the dot product stays bit-identical.
+// order and the reason the dot product stays bit-identical. Each side may
+// carry a term->slot index (R4-S2); an indexed lookup reads the count from the
+// SAME vector's slot space, and nullptr falls back to the linear scan. R5-C2:
+// the branch that walks the row vector needs the QUERY's count of each row
+// term, so it must consult the query's index, never the row's - a row slot
+// used to index query.counts, inflating every cosine whose query had more
+// distinct terms than the row.
 double cosine_stats(const text::TokenVector& query, double query_norm,
-                    const text::TokenVector& row, double row_norm) {
+                    const std::unordered_map<std::string, std::uint32_t>* query_index,
+                    const text::TokenVector& row, double row_norm,
+                    const std::unordered_map<std::string, std::uint32_t>* row_index) {
     if (query.empty() || row.empty()) {
         return 0.0;
     }
     double dot = 0.0;
     if (query.distinct() > row.distinct()) {
+        // Row vector drives: the other count is the QUERY's count of the row
+        // term, looked up in the query's own slot space.
         for (std::size_t i = 0; i < row.terms.size(); ++i) {
-            const std::int64_t other = term_count(query, row.terms[i]);
+            const std::int64_t other = indexed_term_count(query, query_index,
+                                                          row.terms[i]);
             if (other != 0) {
                 dot += static_cast<double>(row.counts[i]) * static_cast<double>(other);
             }
         }
     } else {
+        // Query vector drives: the other count is the ROW's count of the
+        // query term, looked up in the row's own slot space.
         for (std::size_t i = 0; i < query.terms.size(); ++i) {
-            const std::int64_t other = term_count(row, query.terms[i]);
+            const std::int64_t other = indexed_term_count(row, row_index,
+                                                          query.terms[i]);
             if (other != 0) {
                 dot += static_cast<double>(query.counts[i]) * static_cast<double>(other);
             }
@@ -617,11 +884,84 @@ double cosine_stats(const text::TokenVector& query, double query_norm,
     return dot / (query_norm * row_norm);
 }
 
+// Ordered (term, query count) pair of one lexical channel, in first-seen
+// query order.
+struct ChannelTerms {
+    std::vector<std::pair<std::string, std::int64_t>> terms;
+    std::unordered_map<std::string, std::size_t> index;
+};
+
+// Returns the term's slot (existing or newly appended).
+std::size_t add_term(ChannelTerms& channel, const std::string& token) {
+    const auto found = channel.index.find(token);
+    if (found != channel.index.end()) {
+        ++channel.terms[found->second].second;
+        return found->second;
+    }
+    const std::size_t slot = channel.terms.size();
+    channel.index.emplace(token, slot);
+    channel.terms.emplace_back(token, 1);
+    return slot;
+}
+
+// Content-term policy of the recall channels, identical to the corpus
+// authority (fixtures/multilingual/validate_corpus.py content_tokens): a term
+// carries content only at four or more code points and not as a pure digit
+// run. This is the generic, script-agnostic proxy that keeps function words
+// (de, un, for, में, ...) from fabricating matches in any language, without a
+// language allowlist. The spaceless bigram channel keeps its own whole-run
+// rule and is unaffected.
+bool is_content_term(std::string_view term) {
+    if (text::code_point_count(term) < 4) {
+        return false;
+    }
+    bool any_non_digit = false;
+    for (const unsigned char byte : term) {
+        if (byte > 0x7F || byte < '0' || byte > '9') {
+            any_non_digit = true;
+            break;
+        }
+    }
+    return any_non_digit;
+}
+
 // Text similarity of every candidate row, in candidate order. A nullopt entry
-// means the row is not a candidate at all: the CJK channel found no shared
-// weighted term. The ranking loop and the SYNAPSE diffusion both consume this
-// one computation, so the seeds of the diffusion are exactly the rows the
-// text channel admits and no similarity is ever computed twice.
+// means the row is not a candidate on any lexical channel. Candidate
+// admission on the in-process channels is the exact-match policy (the plan's
+// "principled exact-match/score-cutoff behavior"): a row must share at least
+// one content term with the query - a term of four or more code points that
+// is not a pure digit run, the corpus-authoritative content definition
+// (fixtures/multilingual/validate_corpus.py). Function words (de, un, for,
+// में, ...) therefore cannot manufacture a match in any language there, and
+// a query without any content term (a short word like Fuß or phở) falls back
+// to any shared term, so short-word recall keeps working. The all-ASCII FTS
+// channel carries one deliberate legacy exemption to this policy; see the
+// channel comment below. Channel routing (plan v4 T2):
+//
+//   * all-ASCII query: the legacy FTS5 bm25 + token cosine blend, unchanged
+//     (MATCH expression, snapshot cache, min-max rescale); the content-term
+//     admission above is the only gate;
+//   * spaced word terms (every token that is not a spaceless unigram/bigram):
+//     0.5 * word cosine + 0.5 * in-process BM25 rank. BM25 uses k1=1.2,
+//     b=0.75, idf=ln(1+(N-df+0.5)/(df+0.5)) over the admitted population
+//     (the FTS MATCH-row population concept), N/avgdl from that population
+//     and tf from the stored TokenVector; raw scores are min-max ranked so
+//     the best row maps to 1.0, exactly like the FTS half;
+//   * spaceless bigrams (Hangul/CJK/Thai/Lao/traditional Mongolian): the
+//     idf-weighted bigram cosine, unchanged, with whole-run admission -
+//     every query bigram must be present, the unspaced analog of one word
+//     term, which rejects near-superset forbids without a threshold change.
+//     A row with ZERO bigram overlap stays a 0.0 candidate so the neural
+//     channel can admit it (T8 zero-overlap admission); a partial run still
+//     drops out;
+//   * a mixed-script query merges the channels applicable to each row by
+//     per-row maximum; a row that reacted to none of the activated channels
+//     stays a 0.0 candidate for the same T8 reason, while a row that reacted
+//     but failed admission keeps its nullopt drop.
+//
+// The ranking loop and the SYNAPSE diffusion both consume this one
+// computation, so the seeds of the diffusion are exactly the rows the text
+// channel admits and no similarity is ever computed twice.
 std::vector<std::optional<double>> row_similarities(
     const Database& db, std::string_view query,
     const std::vector<CandidateRow>& rows) {
@@ -630,92 +970,446 @@ std::vector<std::optional<double>> row_similarities(
         return out;
     }
     const std::vector<std::string> q_tokens = text::tokenize(query);
-    const ScoreMap bm25 = fts_bm25(db, query, rows);
-
-    // FTS5/unicode61 indexes ASCII alnum terms only. When the query has none
-    // (pure Hangul/CJK/Thai), the BM25 half is structurally unavailable, so the
-    // blend switches to an idf-weighted bigram cosine against this candidate
-    // set instead of silently halving every score.
-    const std::vector<std::string> fts_terms = text::fts_terms(query);
     const text::TokenVector q_freq = text::token_vector(q_tokens);
     const double q_norm = q_freq.norm();
+    // Query-side term->slot index (R5-C2): cosine_stats walks the smaller of
+    // query/row per row, so the query vector needs its own index in the slot
+    // space of q_freq.counts whenever the row drives the accumulation.
+    std::unordered_map<std::string, std::uint32_t> q_index;
+    q_index.reserve(q_freq.terms.size());
+    for (std::size_t t = 0; t < q_freq.terms.size(); ++t) {
+        q_index.emplace(q_freq.terms[t], static_cast<std::uint32_t>(t));
+    }
 
-    // Ordered (term, query count) pairs of the CJK channel: unigrams carry no
-    // discriminative weight, so only terms of two or more code points count.
-    std::vector<std::pair<std::string, std::int64_t>> q_tf;
-    std::unordered_map<std::string, std::size_t> q_tf_index;
-    std::vector<double> idf;
-    std::vector<double> idf2;
-    double nq = 0.0;
-    if (fts_terms.empty()) {
-        for (const std::string& token : q_tokens) {
-            if (text::code_point_count(token) <= 1) {
-                continue;
+    // Channel 0 (legacy): an all-ASCII query keeps the FTS5 blend. The MATCH
+    // expression, the bm25 snapshot and the cosine are unchanged; candidate
+    // admission keeps the exact-match policy of the in-process channels, with
+    // one deliberate legacy exemption (R4-C1, R5-C1): a row the FTS5 index
+    // itself MATCHed is admitted without a shared stored content term - but
+    // only when that FTS match can rest on a query CONTENT term (a second,
+    // content-term-only MATCH decides). Membership in the MATCH hit set, not
+    // the normalized bm25 value, testifies the match: the min-max rescale
+    // maps the worst matched row to exactly 0.0, so a `> 0.0` test on the
+    // normalized score rejects a genuinely matched row whenever a better
+    // literal match exists. That is the pre-channel population - FTS5
+    // unicode61 folds accents (an ASCII `cafe` recalls a `café` row whose
+    // stored tokens never contain "cafe") and keeps `_` inside a term
+    // (`snake_case`), neither of which the stored crow-token content gate can
+    // see. The content-gated exemption keeps an unrelated all-ASCII query
+    // empty: a row sharing only a function word with the query is matched by
+    // the full MATCH but not by the content-only MATCH, so function-word
+    // coincidences cannot fabricate candidates, while a query without any
+    // content term keeps the legacy population unconditionally. A row with no
+    // content overlap and no qualifying FTS match drops exactly like the word
+    // channel; a row with no lexical reaction at all stays a 0.0 candidate.
+    std::vector<std::string> fts_terms = text::fts_terms(query);
+    if (fts_terms.size() > kFtsMatchMaxTerms) {
+        // Same cap as fts_bm25_terms() (see kFtsMatchMaxTerms), so the MATCH
+        // expression and this admission channel see the identical term set.
+        fts_terms.resize(kFtsMatchMaxTerms);
+    }
+    if (!fts_terms.empty()) {
+        // Matched-id sets of the two MATCH expressions (R5-C1): the
+        // normalized ScoreMap maps the worst matched row to exactly 0.0 and
+        // initializes every candidate to 0.0, so only snapshot membership can
+        // say a row was matched.
+        std::unordered_set<std::int64_t> fts_matched;
+        const ScoreMap bm25 = fts_bm25_terms(db, fts_terms, rows, &fts_matched);
+        std::vector<std::string> content;
+        std::vector<std::string> content_raw;
+        for (const std::string& term : fts_terms) {
+            if (is_content_term(term)) {
+                // Stored tokens are lexical-normalized (lowercase); fts_terms
+                // keeps the query's case because MATCH is case-insensitive.
+                content.push_back(text::lexical_normalize(term));
+                content_raw.push_back(term);
             }
-            const auto found = q_tf_index.find(token);
-            if (found != q_tf_index.end()) {
-                ++q_tf[found->second].second;
-                continue;
-            }
-            q_tf_index.emplace(token, q_tf.size());
-            q_tf.emplace_back(token, 1);
         }
-        if (!q_tf.empty()) {
-            const double n = static_cast<double>(rows.size());
-            idf.assign(q_tf.size(), 0.0);
-            idf2.assign(q_tf.size(), 0.0);
-            for (std::size_t t = 0; t < q_tf.size(); ++t) {
-                std::int64_t df = 0;
-                for (const CandidateRow& row : rows) {
-                    if (term_count(row.stats->freq, q_tf[t].first) > 0) {
-                        ++df;
+        // Content-term-only MATCH population: the authority for whether an
+        // FTS match of a content-bearing query can rest on content. A second
+        // cached snapshot (~0.3 ms), empty map when there are no content
+        // terms.
+        std::unordered_set<std::int64_t> content_matched;
+        if (!content_raw.empty()) {
+            (void)fts_bm25_terms(db, content_raw, rows, &content_matched);
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const double cosine = cosine_stats(q_freq, q_norm, &q_index,
+                                               rows[i].stats->freq,
+                                               rows[i].stats->norm,
+                                               &rows[i].stats->index);
+            const auto found = bm25.find(rows[i].id);
+            const double b = found == bm25.end() ? 0.0 : found->second;
+            if (!content.empty()) {
+                bool shared = false;
+                for (const std::string& term : content) {
+                    if (stats_term_count(*rows[i].stats, term) > 0) {
+                        shared = true;
+                        break;
                     }
                 }
-                idf[t] = std::log((n + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
-                idf2[t] = idf[t] * idf[t];
-            }
-            double nq_sum = 0.0;
-            for (std::size_t t = 0; t < q_tf.size(); ++t) {
-                const double count = static_cast<double>(q_tf[t].second);
-                nq_sum += count * count * idf2[t];
-            }
-            nq = std::sqrt(nq_sum);
-        }
-    }
-    const bool cjk_channel = !idf.empty();
-
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        const CandidateRow& row = rows[i];
-        if (cjk_channel) {
-            // Row term counts for the query terms, in query order.
-            std::vector<std::pair<std::size_t, std::int64_t>> r_tf;
-            for (std::size_t t = 0; t < q_tf.size(); ++t) {
-                const std::int64_t count = term_count(row.stats->freq, q_tf[t].first);
-                if (count > 0) {
-                    r_tf.emplace_back(t, count);
+                // R4-C1/R5-C1: an FTS-matched row keeps the legacy population
+                // when the match can rest on a content term; both tests are
+                // MATCH membership, never the normalized score (the worst
+                // matched row normalizes to exactly 0.0).
+                const bool fts_match = fts_matched.count(rows[i].id) > 0;
+                const bool fts_content_match = content_matched.count(rows[i].id) > 0;
+                if (!shared && !(fts_match && fts_content_match)) {
+                    // No content-term overlap and no content-qualified FTS
+                    // match. A row that still reacts only through a function
+                    // word is a fabricated candidate and drops out; a row
+                    // with no lexical reaction at all stays a 0.0 candidate
+                    // so the neural channel can admit it (the zero-overlap
+                    // admission contract).
+                    if (cosine == 0.0) {
+                        out[i] = 0.0;
+                    }
+                    continue;
                 }
             }
-            if (r_tf.empty()) {
-                // No shared weighted term: the row is not a candidate at all,
-                // which is what keeps an unrelated Korean query empty.
-                continue;
-            }
-            double dot = 0.0;
-            double nr_sum = 0.0;
-            for (const auto& term : r_tf) {
-                const double query_count = static_cast<double>(q_tf[term.first].second);
-                const double row_count = static_cast<double>(term.second);
-                dot += query_count * row_count * idf2[term.first];
-                nr_sum += row_count * row_count * idf2[term.first];
-            }
-            const double nr = std::sqrt(nr_sum);
-            out[i] = (nq != 0.0 && nr != 0.0) ? dot / (nq * nr) : 0.0;
-        } else {
-            const double cosine =
-                cosine_stats(q_freq, q_norm, row.stats->freq, row.stats->norm);
-            const auto found = bm25.find(row.id);
-            const double b = found == bm25.end() ? 0.0 : found->second;
             out[i] = 0.5 * cosine + 0.5 * b;
+        }
+        return out;
+    }
+
+    // Classify the query tokens: a token whose code points all belong to
+    // spaceless scripts is a spaceless unigram or bigram; every other token
+    // is a word term (Latin, Arabic, Cyrillic, Indic, ... and the ASCII words
+    // of a mixed-script query). Unigrams carry no discriminative weight.
+    ChannelTerms words;
+    for (const std::string& token : q_tokens) {
+        if (!text::is_spaceless_token(token)) {
+            add_term(words, token);
+        }
+    }
+
+    // Spaceless bigrams, grouped by whitespace-delimited run (R4-C3). An
+    // unspaced run is a single lexical unit (the analog of one word term),
+    // so whole-run admission - every bigram of the run must be present in
+    // the row - applies PER RUN, not to the query's bigram union. tokenize()
+    // keeps bigrams across ASCII spaces, and a global whole-run rule over
+    // the union dropped rows that fully match one run of a multi-run query
+    // (a cross-run bigram can never be present); grouping by run restores
+    // that population while a run with a different middle (the near-superset
+    // single-run forbids) still fails its own run and drops out.
+    struct GramRun {
+        // Run-local bigrams in first-seen order, each with its index into
+        // the global `grams` table (one shared idf space).
+        std::vector<std::pair<std::string, std::size_t>> terms;
+    };
+    ChannelTerms grams;  // distinct bigrams across all runs (global idf)
+    std::vector<GramRun> runs;
+    {
+        std::size_t begin = 0;
+        while (begin <= query.size()) {
+            std::size_t end = begin;
+            while (end < query.size() && query[end] != ' ' && query[end] != '\t' &&
+                   query[end] != '\n' && query[end] != '\r') {
+                ++end;
+            }
+            if (end > begin) {
+                const std::vector<std::string> run_tokens =
+                    text::tokenize(query.substr(begin, end - begin));
+                GramRun run;
+                for (const std::string& token : run_tokens) {
+                    if (text::is_spaceless_token(token) &&
+                        text::code_point_count(token) == 2) {
+                        const std::size_t global = add_term(grams, token);
+                        run.terms.emplace_back(token, global);
+                    }
+                }
+                if (!run.terms.empty()) {
+                    runs.push_back(std::move(run));
+                }
+            }
+            if (end == query.size()) {
+                break;
+            }
+            begin = end + 1;
+        }
+    }
+    // Run-adjacency bigrams: the 2-code-point spaceless tokens of the whole
+    // query that span a run boundary (every within-run bigram is already in
+    // `grams`). One adjacency bigram is the evidence that two matched runs
+    // appear next to each other in the row - a near-superset forbid (the
+    // row extends one query run and contains the other separately, with the
+    // boundary bigram absent) cannot produce it.
+    std::vector<std::string> adjacency_grams;
+    for (const std::string& token : q_tokens) {
+        if (text::is_spaceless_token(token) && text::code_point_count(token) == 2 &&
+            grams.index.find(token) == grams.index.end()) {
+            adjacency_grams.push_back(token);
+        }
+    }
+
+    // Spaceless channel: the legacy idf-weighted bigram cosine. df/idf are
+    // computed against the whole candidate set exactly as before, over the
+    // global bigram table; admission and scoring are per run. A row is
+    // admitted when at least one run is fully present; when TWO OR MORE runs
+    // are fully present, a run-adjacency bigram must also be present in the
+    // row - that is the evidence the runs appear next to each other in the
+    // row, which a near-superset forbid (each run present separately, the
+    // boundary bigram missing) cannot produce. The score is the best
+    // (maximum) run cosine. A single-run query therefore reproduces the
+    // legacy math bit for bit (same terms, same order, same norms) and its
+    // admission reduces to the certified whole-run rule. A row with ZERO
+    // bigram overlap stays a 0.0 candidate so the neural channel can admit
+    // it (T8 zero-overlap admission); a row that reacted but matched no run
+    // in full (a partial run, the near-superset forbid) keeps its nullopt
+    // drop.
+    std::vector<std::optional<double>> gram_sim(rows.size(), std::nullopt);
+    std::vector<char> reacted(rows.size(), 0);
+    std::vector<double> gram_idf2;
+    std::vector<double> run_nq;
+    if (!grams.terms.empty()) {
+        const double n = static_cast<double>(rows.size());
+        std::vector<double> idf(grams.terms.size(), 0.0);
+        gram_idf2.assign(grams.terms.size(), 0.0);
+        for (std::size_t t = 0; t < grams.terms.size(); ++t) {
+            std::int64_t df = 0;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                if (stats_term_count(*rows[i].stats, grams.terms[t].first) > 0) {
+                    ++df;
+                    reacted[i] = 1;
+                }
+            }
+            idf[t] = std::log((n + 1.0) / (static_cast<double>(df) + 1.0)) + 1.0;
+            gram_idf2[t] = idf[t] * idf[t];
+        }
+        run_nq.assign(runs.size(), 0.0);
+        for (std::size_t r = 0; r < runs.size(); ++r) {
+            double nq_sum = 0.0;
+            for (const auto& term : runs[r].terms) {
+                const double count =
+                    static_cast<double>(grams.terms[term.second].second);
+                nq_sum += count * count * gram_idf2[term.second];
+            }
+            run_nq[r] = std::sqrt(nq_sum);
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const RowStats& stats = *rows[i].stats;
+            bool any_overlap = false;
+            std::size_t matched_runs = 0;
+            double best = 0.0;
+            for (std::size_t r = 0; r < runs.size(); ++r) {
+                const GramRun& run = runs[r];
+                std::vector<std::pair<std::size_t, std::int64_t>> r_tf;
+                for (std::size_t t = 0; t < run.terms.size(); ++t) {
+                    const std::int64_t count =
+                        stats_term_count(stats, run.terms[t].first);
+                    if (count > 0) {
+                        r_tf.emplace_back(t, count);
+                    }
+                }
+                if (r_tf.size() != run.terms.size()) {
+                    if (!r_tf.empty()) {
+                        any_overlap = true;
+                    }
+                    continue;
+                }
+                ++matched_runs;
+                double dot = 0.0;
+                double nr_sum = 0.0;
+                for (const auto& term : r_tf) {
+                    const std::size_t g = run.terms[term.first].second;
+                    const double query_count =
+                        static_cast<double>(grams.terms[g].second);
+                    const double row_count = static_cast<double>(term.second);
+                    dot += query_count * row_count * gram_idf2[g];
+                    nr_sum += row_count * row_count * gram_idf2[g];
+                }
+                const double nr = std::sqrt(nr_sum);
+                const double sim = (run_nq[r] != 0.0 && nr != 0.0)
+                                       ? dot / (run_nq[r] * nr)
+                                       : 0.0;
+                if (sim > best) {
+                    best = sim;
+                }
+            }
+            bool adjacent = adjacency_grams.empty();
+            for (const std::string& gram : adjacency_grams) {
+                if (stats_term_count(stats, gram) > 0) {
+                    adjacent = true;
+                    break;
+                }
+            }
+            if (matched_runs > 0 && (matched_runs == 1 || adjacent)) {
+                gram_sim[i] = best;
+            } else if (!any_overlap && matched_runs == 0) {
+                // Zero bigram overlap with the query: the spaceless analog
+                // of a row sharing no word term. Stay a 0.0 candidate so the
+                // neural channel can admit the row (the zero-overlap
+                // admission contract). A partial run (a near-superset
+                // forbid) reacted to the query and still drops out.
+                gram_sim[i] = 0.0;
+            }
+        }
+    }
+
+    // Word channel: BM25 over the scored population blended with the
+    // word-term cosine. Candidate admission is the exact-match policy: a row
+    // must share at least one content term (is_content_term) with the query.
+    // Short words (Fuß, phở) are real vocabulary in many languages, so when
+    // the query carries no content term at all, admission falls back to any
+    // shared word term and the short query still recalls its row.
+    std::vector<std::optional<double>> word_sim(rows.size(), std::nullopt);
+    if (!words.terms.empty()) {
+        std::vector<bool> content_term(words.terms.size(), false);
+        bool query_has_content = false;
+        for (std::size_t t = 0; t < words.terms.size(); ++t) {
+            content_term[t] = is_content_term(words.terms[t].first);
+            query_has_content = query_has_content || content_term[t];
+        }
+        // Per-row word-term counts of the query terms, plus the document
+        // length (total stored token count) of every row.
+        std::vector<std::vector<std::pair<std::size_t, std::int64_t>>> row_tf(rows.size());
+        std::vector<char> admitted(rows.size(), 0);
+        std::vector<double> dl(rows.size(), 0.0);
+        std::size_t scored = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const text::TokenVector& freq = rows[i].stats->freq;
+            double len = 0.0;
+            for (const std::uint32_t count : freq.counts) {
+                len += static_cast<double>(count);
+            }
+            dl[i] = len;
+            bool shared_content = false;
+            for (std::size_t t = 0; t < words.terms.size(); ++t) {
+                const std::int64_t count =
+                    stats_term_count(*rows[i].stats, words.terms[t].first);
+                if (count > 0) {
+                    row_tf[i].emplace_back(t, count);
+                    reacted[i] = 1;
+                    if (content_term[t]) {
+                        shared_content = true;
+                    }
+                }
+            }
+            if (query_has_content ? shared_content : !row_tf[i].empty()) {
+                admitted[i] = 1;
+                ++scored;
+            } else if (row_tf[i].empty()) {
+                // No lexical reaction at all: stay a 0.0 candidate so the
+                // neural channel can admit the row (the zero-overlap
+                // admission contract). A reaction resting only on function
+                // words is a fabricated candidate and drops out.
+                word_sim[i] = 0.0;
+            }
+        }
+        if (scored > 0) {
+            constexpr double k1 = 1.2;
+            constexpr double b = 0.75;
+            const double n = static_cast<double>(scored);
+            double avgdl = 0.0;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                if (admitted[i]) {
+                    avgdl += dl[i];
+                }
+            }
+            avgdl /= n;
+            if (avgdl <= 0.0) {
+                avgdl = 1.0;
+            }
+            std::vector<double> idf(words.terms.size(), 0.0);
+            for (std::size_t t = 0; t < words.terms.size(); ++t) {
+                std::size_t df = 0;
+                for (std::size_t i = 0; i < rows.size(); ++i) {
+                    if (!admitted[i]) {
+                        continue;
+                    }
+                    for (const auto& term : row_tf[i]) {
+                        if (term.first == t) {
+                            ++df;
+                            break;
+                        }
+                    }
+                }
+                idf[t] = std::log(1.0 + (n - static_cast<double>(df) + 0.5) /
+                                            (static_cast<double>(df) + 0.5));
+            }
+            // Raw BM25 of every admitted row, then the same min-max rescale
+            // the FTS half uses (best raw score maps to 1.0).
+            std::vector<std::pair<std::size_t, double>> raw;
+            raw.reserve(scored);
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                if (!admitted[i]) {
+                    continue;
+                }
+                double score = 0.0;
+                for (const auto& term : row_tf[i]) {
+                    const double tf = static_cast<double>(term.second);
+                    const double denom = tf + k1 * (1.0 - b + b * dl[i] / avgdl);
+                    score += idf[term.first] * tf * (k1 + 1.0) / denom;
+                }
+                raw.emplace_back(i, score);
+            }
+            double lo = raw.front().second;
+            double hi = raw.front().second;
+            for (const auto& entry : raw) {
+                lo = std::min(lo, entry.second);
+                hi = std::max(hi, entry.second);
+            }
+            // Query word vector: first-seen order, so cosine_stats stays
+            // bit-identical in accumulation order.
+            text::TokenVector q_words;
+            for (const auto& term : words.terms) {
+                q_words.terms.push_back(term.first);
+                q_words.counts.push_back(static_cast<std::uint32_t>(term.second));
+            }
+            const double q_words_norm = q_words.norm();
+            std::unordered_map<std::string, std::uint32_t> q_words_index;
+            q_words_index.reserve(q_words.terms.size());
+            for (std::size_t t = 0; t < q_words.terms.size(); ++t) {
+                q_words_index.emplace(q_words.terms[t],
+                                      static_cast<std::uint32_t>(t));
+            }
+            for (const auto& entry : raw) {
+                const std::size_t i = entry.first;
+                const double rank = hi > lo ? (entry.second - lo) / (hi - lo) : 1.0;
+                // Row word vector: every stored word term of the row (the
+                // spaceless unigrams/bigrams stay out of the cosine), in the
+                // blob's first-seen order.
+                text::TokenVector r_words;
+                const text::TokenVector& freq = rows[i].stats->freq;
+                for (std::size_t t = 0; t < freq.terms.size(); ++t) {
+                    if (!text::is_spaceless_token(freq.terms[t])) {
+                        r_words.terms.push_back(freq.terms[t]);
+                        r_words.counts.push_back(freq.counts[t]);
+                    }
+                }
+                const double cosine = cosine_stats(q_words, q_words_norm,
+                                                   &q_words_index, r_words,
+                                                   r_words.norm(), nullptr);
+                word_sim[i] = 0.5 * cosine + 0.5 * rank;
+            }
+        }
+    }
+
+    const bool any_channel = !words.terms.empty() || !grams.terms.empty();
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const bool has_word = word_sim[i].has_value();
+        const bool has_gram = gram_sim[i].has_value();
+        if (has_word && has_gram) {
+            out[i] = std::max(*word_sim[i], *gram_sim[i]);
+        } else if (has_word) {
+            out[i] = *word_sim[i];
+        } else if (has_gram) {
+            out[i] = *gram_sim[i];
+        } else if (!any_channel) {
+            // No channel applies (e.g. a single spaceless unigram query):
+            // keep the legacy half-weighted cosine so this degrades exactly
+            // the way the pre-channel code did.
+            out[i] = 0.5 * cosine_stats(q_freq, q_norm, &q_index,
+                                        rows[i].stats->freq,
+                                        rows[i].stats->norm,
+                                        &rows[i].stats->index);
+        } else if (!reacted[i]) {
+            // The query activated at least one channel but this row reacted
+            // to none of them: the zero-overlap case, which stays a 0.0
+            // candidate so the neural channel can admit it. A row that DID
+            // react (word or bigram) but failed admission is a fabricated
+            // candidate and keeps its nullopt drop.
+            out[i] = 0.0;
         }
     }
     return out;
@@ -725,7 +1419,9 @@ std::vector<Scored> score_rows(const std::vector<CandidateRow>& rows,
                                const std::optional<std::string>& project,
                                const std::vector<double>& activation,
                                const std::vector<double>& spread,
-                               const std::vector<std::optional<double>>& sims) {
+                               const std::vector<std::optional<double>>& sims,
+                               const std::vector<double>& semantic,
+                               std::size_t semantic_budget) {
     const double now = platform::now_seconds();
     // Neural ranking is active only when the caller computed one activation
     // per candidate row (brain on, at least one vector, query with signal).
@@ -733,6 +1429,9 @@ std::vector<Scored> score_rows(const std::vector<CandidateRow>& rows,
     // SYNAPSE spread (P2-02): one value per candidate row, zero when the brain
     // found no traversable edge.
     const bool spread_on = spread.size() == rows.size() && !rows.empty();
+    // T8b semantic evidence: present only when the brain computed it (brain on,
+    // vectors readable in this space). Absent means the legacy path exactly.
+    const bool semantic_on = semantic.size() == rows.size() && !rows.empty();
 
     bool same_project_present = false;
     if (project.has_value() && !project->empty()) {
@@ -745,11 +1444,8 @@ std::vector<Scored> score_rows(const std::vector<CandidateRow>& rows,
         }
     }
 
-    // FTS5/unicode61 indexes ASCII alnum terms only. When the query has none
-    // (pure Hangul/CJK/Thai), the BM25 half is structurally unavailable, so the
-    // blend switches to an idf-weighted bigram cosine against this candidate
-    // set instead of silently halving every score. That whole channel lives in
-    // row_similarities() above; this loop only ranks.
+    // Channel routing and candidate admission live in row_similarities()
+    // above; this loop only ranks the rows that channel admitted.
 
     std::vector<Scored> scored;
     scored.reserve(rows.size());
@@ -759,15 +1455,28 @@ std::vector<Scored> score_rows(const std::vector<CandidateRow>& rows,
             continue;  // not a candidate on the text channel at all
         }
         const double sim = *sims[i];
+        const double sem = semantic_on ? semantic[i] : 0.0;
+        const double act = neural_on ? activation[i] : 0.0;
+        const double sp = spread_on ? spread[i] : 0.0;
+        bool semantic_only = false;
         if (sim < kSimCutoff) {
             // Below the text cutoff a row survives only as a neural-only row:
-            // either the fused activation clears its gate or the SYNAPSE
-            // spread does on its own (plan Round-2 addendum).
-            const double act = neural_on ? activation[i] : 0.0;
-            const double sp = spread_on ? spread[i] : 0.0;
-            if (!brain::neural_row_admitted(act, sp)) {
+            // either the fused activation clears its gate or the SYNAPSE spread
+            // does on its own (plan Round-2 addendum). T8b adds the third,
+            // calibrated evidence source: the absolute key/value cosine. It is
+            // refused when the row is a near-twin of the query (the lexical
+            // policy declares those distinct words, and a static encoder cannot
+            // tell them apart), and only when the two frozen gates did not
+            // already admit the row - a veto never overrides the cofire path.
+            if (!brain::neural_row_admitted(act, sp, sem)) {
                 continue;
             }
+            const bool legacy_gate = act >= db::kNeuralActivationGate ||
+                                     sp >= db::kNeuralSpreadGate;
+            if (!legacy_gate && row.semantic_veto) {
+                continue;  // semantic-only admission, and the row is a near-twin
+            }
+            semantic_only = !legacy_gate && sem > 0.0;
         }
         const double ref_ts = std::max(row.last_recalled_at, row.updated_at);
         const double eff = effective_importance(row.importance, row.reg, ref_ts, now);
@@ -782,16 +1491,25 @@ std::vector<Scored> score_rows(const std::vector<CandidateRow>& rows,
             pf *= 0.9;
         }
         // P1-16: the neural activation is added inside the ranking key only.
-        // The reported similarity and confidence stay the frozen text values.
-        const double act = neural_on ? activation[i] : 0.0;
-        const double final_score = (sim + act) * f * pf;
+        // For a text-admitted row the reported similarity and confidence stay
+        // the frozen text values; a below-cutoff (neural-only / semantic-only)
+        // row reports shown similarity 0.0 and its confidence is the frozen
+        // formula applied to that 0.0 (see the hint rendering below and the
+        // file header).
+        // T8b: a semantic-only row ranks by its calibrated evidence (never above
+        // kNeuralBonusCap); a text-admitted row keeps the frozen activation.
+        const double semantic_rank =
+            semantic_only ? std::min(db::kNeuralBonusCap, db::kSemanticWeight * sem) : 0.0;
+        const double rank_activation = std::max(act, semantic_rank);
+        const double final_score = (sim + rank_activation) * f * pf;
         Scored entry;
         entry.index = i;
         entry.sim = sim;
         entry.final_score = final_score;
         entry.avoid = row.polarity_net < 0.0;
-        entry.activation = act;
+        entry.activation = rank_activation;
         entry.neural_only = sim < kSimCutoff;
+        entry.semantic_only = semantic_only;
         scored.push_back(entry);
     }
     std::sort(scored.begin(), scored.end(), [&rows](const Scored& a, const Scored& b) {
@@ -800,32 +1518,35 @@ std::vector<Scored> score_rows(const std::vector<CandidateRow>& rows,
         }
         return rows[a.index].entry_uid < rows[b.index].entry_uid;
     });
-    // Neural-only rows are capped at kNeuralExtraRowsCap extra rows. Walking
-    // the globally sorted list keeps the two highest-ranked ones, and the
-    // order itself stays final descending then entry_uid ascending.
+    // Neural-only rows are capped. The cofire path keeps its frozen
+    // kNeuralExtraRowsCap budget (walking the globally sorted list keeps the two
+    // highest-ranked legacy rows). T8b semantic-only rows draw from
+    // `semantic_budget` instead, so a top-k read can actually surface the
+    // top-3 semantic rows the pre-registered floor measures; the two budgets are
+    // independent and the order itself stays final descending then entry_uid.
     if (neural_on) {
-        std::size_t extras = 0;
-        for (const Scored& entry : scored) {
-            if (entry.neural_only) {
-                ++extras;
-            }
-        }
-        if (extras > static_cast<std::size_t>(kNeuralExtraRowsCap)) {
-            std::size_t kept = 0;
-            scored.erase(
-                std::remove_if(scored.begin(), scored.end(),
-                               [&kept](const Scored& entry) {
-                                   if (!entry.neural_only) {
-                                       return false;
-                                   }
-                                   if (kept < static_cast<std::size_t>(kNeuralExtraRowsCap)) {
-                                       ++kept;
+        std::size_t legacy_kept = 0;
+        std::size_t semantic_kept = 0;
+        scored.erase(
+            std::remove_if(scored.begin(), scored.end(),
+                           [&legacy_kept, &semantic_kept, semantic_budget](const Scored& entry) {
+                               if (!entry.neural_only) {
+                                   return false;
+                               }
+                               if (entry.semantic_only) {
+                                   if (semantic_kept < semantic_budget) {
+                                       ++semantic_kept;
                                        return false;
                                    }
                                    return true;
-                               }),
-                scored.end());
-        }
+                               }
+                               if (legacy_kept < static_cast<std::size_t>(kNeuralExtraRowsCap)) {
+                                   ++legacy_kept;
+                                   return false;
+                               }
+                               return true;
+                           }),
+            scored.end());
     }
     return scored;
 }
@@ -1047,7 +1768,11 @@ constexpr char kTaskSection[] = "[Task Recall]";
 json Database::recall(const RecallOptions& options) {
     const std::vector<std::string> registers = registers_for(options.reg, options.domain);
     const std::optional<std::string> project = slug_of(options.project);
-    const std::string query = text::scrub_text(options.query);
+    // R4-S2: bound the query by the generic code-point budget before any
+    // scoring loop sees it. code_point_slice clamps, so an oversized query
+    // degrades to its in-budget prefix instead of wedging the process.
+    const std::string query = text::code_point_slice(
+        text::scrub_text(options.query), 0, kQueryMaxChars);
     const bool block_format = options.format == "bias_block";
     if (query.empty()) {
         if (block_format) {
@@ -1076,11 +1801,64 @@ json Database::recall(const RecallOptions& options) {
     const std::vector<std::optional<double>> sims =
         row_similarities(*this, query, rows);
 
+    // Hash-tier anchors are a deterministic lexical projection, not a semantic
+    // signal (the plan makes blink the semantic encoder and the hash
+    // projection an explicit fallback identity), so they must not reorder
+    // lexical ranks: doing so fabricates matches that the precision floor
+    // forbids. The same tier restriction applies to the seeds of the SYNAPSE
+    // diffusion: a marginal lexical match (a shared function word scoring
+    // barely above the cutoff) must not put a row's ingest-order temporal
+    // neighbours into the result set, while a match resting on a content
+    // term - or any match of a query without content terms - stays an
+    // unambiguous seed, which is the case the co-recall wiring contract
+    // pins. A model-backed encoder reproduces the legacy behavior exactly.
+    const bool hash_tier =
+        neural &&
+        brain::shared_encoder().backend() == brain::EncoderBackend::Hash;
+    // Hash-tier seed mask: a row seeds the diffusion only when its text
+    // match rests on a content term (the exact-match policy of
+    // row_similarities) or the query carries no content term at all.
+    std::vector<char> content_seed;
+    if (hash_tier) {
+        std::vector<std::string> q_content;
+        for (const std::string& token : text::tokenize(query)) {
+            if (!text::is_spaceless_token(token) && is_content_term(token)) {
+                q_content.push_back(token);
+            }
+        }
+        content_seed.assign(rows.size(), 0);
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (!sims[i].has_value()) {
+                continue;
+            }
+            if (q_content.empty()) {
+                content_seed[i] = 1;
+                continue;
+            }
+            for (const std::string& term : q_content) {
+                if (stats_term_count(*rows[i].stats, term) > 0) {
+                    content_seed[i] = 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    // T8b/T8-cache: the semantic channel's two-sided evidence (the decoded
+    // val_vec) is prepared on every recall. The decode runs through a
+    // generation-keyed cache (DB path + ReadState + blob token), so a warm
+    // recall over an unchanged bank pays map lookups and blob compares, not
+    // per-row CRC decodes; the unscoped channel is what recovers cross-language
+    // recall that the zero-text-hit-only scope left on the table, and the
+    // calibrated floor plus the near-twin veto keep the precision contract.
+    decode_value_vectors(*this, rows);
+
     // Neural anchors (P1-16) and SYNAPSE spread (P2-02). Both vectors stay
     // empty - and score_rows runs the exact legacy path - when the brain is
     // off, no row carries a usable key_vec, or the query has no encoder signal.
     std::vector<double> activation;
     std::vector<double> spread;
+    std::vector<double> semantic;
     if (neural) {
         std::vector<brain::NeuralCandidate> candidates;
         candidates.reserve(rows.size());
@@ -1089,20 +1867,106 @@ json Database::recall(const RecallOptions& options) {
             brain::NeuralCandidate candidate;
             candidate.entry_uid = row.entry_uid;
             candidate.reg = row.reg;
-            // The decoded vector feeds only the neural pass; move it instead of
-            // copying another 1 KB per row (the row keeps no later use of it).
+            // The decoded vectors feed only the neural pass; move them instead of
+            // copying another 1 KB per row (the row keeps no later use of them).
             candidate.key_vec = std::move(row.key_vec);
-            candidate.text_similarity = sims[i].value_or(0.0);
+            // Two-sided semantic eligibility on every recall: only a row
+            // carrying a value vector can be admitted by embedding similarity.
+            candidate.val_vec = std::move(row.val_vec);
+            // The seed of the SYNAPSE diffusion is the frozen text
+            // similarity; on the hash tier only a content-anchored match
+            // seeds (see above).
+            const double sim = sims[i].value_or(0.0);
+            candidate.text_similarity =
+                (hash_tier && !content_seed[i]) ? 0.0 : sim;
             candidates.push_back(std::move(candidate));
         }
         const brain::NeuralActivation neural_state =
             brain::neural_activation(*this, query, candidates);
         activation = neural_state.activation;
         spread = neural_state.spread;
+        semantic = neural_state.semantic;
     }
 
-    std::vector<Scored> scored =
-        score_rows(rows, project, activation, spread, sims);
+    // The hash tier keeps its anchor out of the ranking key (see above); the
+    // unmodified activation still feeds track_hits, where the co-recall
+    // wiring contract consumes it.
+    std::vector<double> ranking_activation = activation;
+    if (hash_tier) {
+        std::fill(ranking_activation.begin(), ranking_activation.end(), 0.0);
+        // A deterministic lexical projection is not a semantic signal either:
+        // admitting on it would fabricate exactly the matches the precision
+        // floor forbids (the same reason the anchor stays out of the key).
+        std::fill(semantic.begin(), semantic.end(), 0.0);
+    }
+
+    // T8b near-twin veto. Only rows whose semantic evidence clears the floor can
+    // be admitted on it, so only those are checked; the comparison is over the
+    // query tokens and the row's stored token vector (the same tokens the
+    // lexical channel scores), so no text is fetched for it. A veto suppresses
+    // the semantic admission only - a text match on the same row is untouched.
+    //
+    // Work is bounded by the result budget, not the bank: a recall can surface at
+    // most `top_k` semantic rows, so only the strongest 2*top_k semantic
+    // candidates are worth checking (a vetoed row below that cut could never
+    // appear). This is what keeps the warm recall budget intact on a full bank.
+    if (!semantic.empty()) {
+        const std::size_t top_k_rows =
+            static_cast<std::size_t>(std::max(1, options.top_k));
+        std::vector<std::size_t> eligible;
+        eligible.reserve(rows.size());
+        for (std::size_t i = 0; i < rows.size() && i < semantic.size(); ++i) {
+            if (!sims[i].has_value() || *sims[i] >= kSimCutoff ||
+                semantic[i] < kSemanticFloor || rows[i].stats == nullptr) {
+                continue;
+            }
+            const double act = i < activation.size() ? activation[i] : 0.0;
+            const double sp = i < spread.size() ? spread[i] : 0.0;
+            if (act >= db::kNeuralActivationGate || sp >= db::kNeuralSpreadGate) {
+                continue;  // the frozen gates already admit this row; no veto
+            }
+            eligible.push_back(i);
+        }
+        const std::size_t keep = top_k_rows * 2;
+        if (eligible.size() > keep) {
+            std::partial_sort(eligible.begin(), eligible.begin() + static_cast<std::ptrdiff_t>(keep),
+                              eligible.end(), [&semantic](std::size_t a, std::size_t b) {
+                                  if (semantic[a] != semantic[b]) {
+                                      return semantic[a] > semantic[b];
+                                  }
+                                  return a < b;
+                              });
+            eligible.resize(keep);
+        }
+        if (!eligible.empty()) {
+            // Query-side twin keys are built once per recall; the stored terms are
+            // folded on demand. This keeps the veto off the allocation path that
+            // used to cost ~1 ms per warm recall on a full bank.
+            std::vector<text::TwinKey> q_keys;
+            for (const std::string& q_token : text::tokenize(query)) {
+                q_keys.push_back(text::twin_key(q_token));
+            }
+            for (const std::size_t i : eligible) {
+                bool twin = false;
+                for (const text::TwinKey& q_key : q_keys) {
+                    for (const std::string& row_term : rows[i].stats->freq.terms) {
+                        if (text::is_near_twin(q_key, row_term)) {
+                            twin = true;
+                            break;
+                        }
+                    }
+                    if (twin) {
+                        break;
+                    }
+                }
+                rows[i].semantic_veto = twin;
+            }
+        }
+    }
+
+    std::vector<Scored> scored = score_rows(
+        rows, project, ranking_activation, spread, sims, semantic,
+        static_cast<std::size_t>(std::max(1, options.top_k)));
     const std::size_t limit = static_cast<std::size_t>(std::max(1, options.top_k));
     if (scored.size() > limit) {
         scored.resize(limit);
@@ -1140,14 +2004,20 @@ json Database::recall(const RecallOptions& options) {
         const CandidateRow& row = rows[entry.index];
         const RowText text = text_for(texts, row.id);
         const double ingest_cap = static_cast<double>(std::min<std::int64_t>(row.ingest_count, 4));
-        // confidence = round(min(1, sim * min(1, 0.75 + 0.25 * ingest_cap / 4)), 4)
+        // A row admitted below the text cutoff reports similarity 0.0 (T8
+        // contract): the text channel did not support it, so the hint must
+        // not claim a lexical score. The confidence formula itself is the
+        // frozen oracle function, and it is applied to the SHOWN similarity:
+        // for a below-cutoff row that is 0.0, so a neural-only hint reads
+        // similarity 0.0 / confidence 0.0 (T8 behavior, R4-C9).
+        const double shown_sim = entry.neural_only ? 0.0 : entry.sim;
         const double confidence =
-            std::min(1.0, entry.sim * std::min(1.0, 0.75 + 0.25 * ingest_cap / 4.0));
+            std::min(1.0, shown_sim * std::min(1.0, 0.75 + 0.25 * ingest_cap / 4.0));
         json hint;
         hint["register"] = row.reg;
         hint["key"] = text.key;
         hint["value"] = text::smart_truncate(text.value);
-        hint["similarity"] = round4(entry.sim);
+        hint["similarity"] = round4(shown_sim);
         hint["confidence"] = round4(confidence);
         if (row.has_project) {
             hint["project"] = row.project;

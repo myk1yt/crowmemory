@@ -35,6 +35,16 @@
 #include "text/crow_text.hpp"
 
 namespace crow {
+namespace db {
+// Defined in src/db/crow_ingest.cpp (the T3 active-space guard seam). Declared
+// here because T3 may not add a header: the ingest merge path and the promotion
+// write below must share ONE decision about whether this process may write
+// neural columns into this home. T6/T7 move the definition into a header next to
+// the persisted encoder identity and extend it with the identity comparison; the
+// signature must then stay identical or both call sites change together.
+[[nodiscard]] bool vector_space_writable(const Database& db) noexcept;
+}  // namespace db
+
 namespace brain {
 
 namespace {
@@ -182,6 +192,40 @@ struct PlannedPromotion {
     double polarity_net = 0.0;
     double importance = 1.0;
 };
+
+constexpr double kSupersededPolarity = -1.0;
+
+// Registers whose negative lessons must stay active (plan L24). Byte-identical
+// copy of kNegativeLessonRegisters in src/db/crow_ingest.cpp; the two lists and
+// the guard forward-declared above are one contract split across two TUs only
+// because T3 may not add a header.
+constexpr std::string_view kNegativeLessonRegisters[] = {"bug", "life_avoid"};
+
+[[nodiscard]] bool keeps_negative_lesson_active(std::string_view reg) {
+    for (const std::string_view exempt : kNegativeLessonRegisters) {
+        if (exempt == reg) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Promotion status, the sleep half of the ingest insert_status rule: a cluster
+// whose averaged polarity already weighs negative is stored superseded so the
+// default purge can clear a rejected conclusion, unless its register is one
+// whose negative lessons must stay usable. Cluster promotion targets only
+// style/arch today, so the exemption is unreachable here today; it is stated
+// anyway so this write cannot drift away from insert/merge if the target rule
+// ever changes. Exempt negatives are now `active`, so they also participate in
+// episode clustering as inputs - the intended consequence, not a side effect.
+[[nodiscard]] std::string promotion_status(std::string_view reg,
+                                           double polarity_net) {
+    if (polarity_net <= kSupersededPolarity &&
+        !keeps_negative_lesson_active(reg)) {
+        return "superseded";
+    }
+    return "active";
+}
 
 bool is_sleep_key(std::string_view key) {
     return key.size() >= kSleepKeyPrefix.size() &&
@@ -681,11 +725,16 @@ std::string new_promotion_uid(const std::string& reg, const std::string& key,
 void write_promotion(Database& db, const PlannedPromotion& plan, double now) {
     const std::string uid = new_promotion_uid(plan.reg, plan.key_text, now);
     const std::string tokens = text::tokens_blob(plan.key_text, plan.value_text);
-    const std::optional<db::Blob> key_vec = encode_text_blob(plan.key_text);
-    const std::optional<db::Blob> val_vec = encode_text_blob(plan.value_text);
-    const std::string status =
-        plan.polarity_net <= -1.0 ? std::string("superseded")
-                                  : std::string("active");
+    // Neural columns go through the shared active-space guard (see the
+    // forward declaration above): a consolidation that may not write this
+    // home's vector space still promotes the text, it just stores no vectors.
+    crow::db::Blob key_vec;
+    crow::db::Blob val_vec;
+    if (crow::db::vector_space_writable(db)) {
+        key_vec = encode_text_blob(plan.key_text);
+        val_vec = encode_text_blob(plan.value_text);
+    }
+    const std::string status = promotion_status(plan.reg, plan.polarity_net);
     std::vector<SqlValue> params;
     params.reserve(15);
     params.emplace_back(uid);
@@ -701,10 +750,10 @@ void write_promotion(Database& db, const PlannedPromotion& plan, double now) {
     params.emplace_back(now);
     params.emplace_back(now);
     params.emplace_back(tokens);
-    params.emplace_back(key_vec.has_value() ? SqlValue(*key_vec)
-                                            : SqlValue(nullptr));
-    params.emplace_back(val_vec.has_value() ? SqlValue(*val_vec)
-                                            : SqlValue(nullptr));
+    params.emplace_back(key_vec.empty() ? SqlValue(nullptr)
+                                        : SqlValue(key_vec));
+    params.emplace_back(val_vec.empty() ? SqlValue(nullptr)
+                                        : SqlValue(val_vec));
     params.emplace_back(SqlValue(nullptr));  // surprise: schema default
     (void)db.execute(
         "INSERT INTO memories (entry_uid, register, key_text, value_text,"
@@ -894,7 +943,11 @@ namespace {
 SleepStats consolidate_impl(Database& db, double now,
                             const std::optional<double> deadline_ms) {
     SleepStats stats;
-    if (!brain_enabled() || !db.is_open()) {
+    // One decision point for "may this process write neural state in this
+    // home?" (the T3 guard seam in crow_ingest.cpp). Brain-off keeps the exact
+    // zero-write behavior it had; T6/T7 will close the identity half here too,
+    // which also covers the spectral rewrite and the centroid upserts below.
+    if (!crow::db::vector_space_writable(db)) {
         return stats;
     }
 
@@ -1082,7 +1135,7 @@ db::json run_evolve(db::Database& db, double now) {
 }
 
 SleepStats consolidate_if_due(db::Database& db, double now) {
-    if (!brain_enabled() || !db.is_open()) {
+    if (!crow::db::vector_space_writable(db)) {
         return SleepStats{};
     }
     if (!consolidation_due(db, now)) {

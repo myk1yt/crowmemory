@@ -125,6 +125,40 @@ std::string ingest_with_vector(Database& db, std::string_view key,
   return result.at("entry_uid").get<std::string>();
 }
 
+// Same fixture shape with an explicit value vector: the T8-cache decoded
+// value-vector cache only has entries to manage when rows carry val_vec.
+std::string ingest_with_vectors(Database& db, std::string_view key,
+                                std::string_view value,
+                                const std::vector<float>& key_vec,
+                                const std::vector<float>& val_vec) {
+  static int sequence = 0;
+  IngestOptions options;
+  options.key = std::string(key);
+  options.value = std::string(value) + " vvec" + std::to_string(++sequence);
+  options.reg = "context";
+  options.polarity = 1.0;
+  options.key_vec = crow::brain::serialize_vector(key_vec);
+  options.val_vec = crow::brain::serialize_vector(val_vec);
+  const json result = db.ingest(options);
+  CT_EQ(result.at("status"), "ingested");
+  return result.at("entry_uid").get<std::string>();
+}
+
+// The decoded value-vector cache reports its own counter pair; snapshot them
+// the same way as the FTS/edge counters above.
+struct ValCounters {
+  std::uint64_t hits = 0;
+  std::uint64_t misses = 0;
+};
+
+ValCounters snapshot_val_stats() {
+  const crow::brain::ValueDecodeStats& live = crow::brain::value_decode_stats();
+  ValCounters copy;
+  copy.hits = live.hits.load();
+  copy.misses = live.misses.load();
+  return copy;
+}
+
 // The co-recall fixture's 1.0 temporal edge: it makes both rows fire on the
 // first recall, which is the precondition for the co-fire writer.
 void seed_edge(Database& db, const std::string& src, const std::string& dst) {
@@ -520,6 +554,162 @@ CT_TEST("read_cache.recover_heal_failure_still_invalidates",
           CT_TRUE(!contains_uid(after, beta));
           const Counters cold = snapshot_stats();
           CT_GT(cold.fts_misses, warm.fts_misses);
+        })
+
+// ---------------------------------------------------------------------------
+// Decoded value-vector cache (T8-cache): parity, hit, invalidation.
+// ---------------------------------------------------------------------------
+
+CT_TEST("read_cache.value_decode_parity_and_hit",
+        "read_cache", "1",
+        "the decoded val_vec evidence is cached per (db path, read state, blob):"
+        " the first recall decodes (miss), identical recalls hit, and a "
+        "zero-text-overlap query is served from the same entries",
+        {
+          Database db = open_home("v1_value_decode");
+          const std::vector<float> kv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("anchor one"));
+          const std::vector<float> vv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("value one"));
+          (void)ingest_with_vectors(db, "alpha row", kBody, kv, vv);
+          (void)ingest_with_vectors(db, "beta row", kBody, kv, vv);
+
+          const ValCounters zero = snapshot_val_stats();
+          const json first = db.recall(recall_options(false));
+          CT_GE(first.size(), std::size_t(1));
+          const ValCounters after_first = snapshot_val_stats();
+          CT_EQ(after_first.misses, zero.misses + 1);
+
+          // An identical recall is served entirely from the cache: one hit,
+          // no new miss, byte-identical output (cached path == decoded path).
+          const json second = db.recall(recall_options(false));
+          CT_EQ(dump(first), dump(second));
+          const ValCounters after_second = snapshot_val_stats();
+          CT_EQ(after_second.hits, after_first.hits + 1);
+          CT_EQ(after_second.misses, after_first.misses);
+
+          // The decoded evidence is a pure function of the stored blobs, not
+          // of the query: a zero-text-overlap query hits the same entries.
+          RecallOptions disjoint = recall_options(false);
+          disjoint.query = "omega psi chi";
+          const json third = db.recall(disjoint);
+          const ValCounters after_third = snapshot_val_stats();
+          CT_EQ(after_third.hits, after_second.hits + 1);
+          CT_EQ(after_third.misses, after_second.misses);
+          (void)third;
+        })
+
+CT_TEST("read_cache.value_decode_stats_and_synapse_writes_keep_cache_hot",
+        "read_cache", "1",
+        "a stats-on recall (recall counters + co-fire synapse write) bumps "
+        "neither data_version nor rows_generation, so the decoded value cache "
+        "keeps hitting",
+        {
+          Database db = open_home("v2_value_stats_hot");
+          const std::vector<float> q = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob(kQuery));
+          std::vector<float> neg(q.size());
+          for (std::size_t i = 0; i < q.size(); ++i) neg[i] = -q[i];
+          const std::vector<float> vv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("value side"));
+
+          // Same cofire fixture shape: both rows fire on the query, so the
+          // stats transaction performs the co-fire synapse write.
+          const std::string a = ingest_with_vectors(db, "alpha row", kBody, q, vv);
+          const std::string b =
+              ingest_with_vectors(db, "beta row", kBody, neg, vv);
+          seed_edge(db, a, b);
+          db.note_synapses_written();
+
+          (void)db.recall(recall_options(true));  // cold: decodes, miss
+          const ValCounters after_first = snapshot_val_stats();
+          (void)db.recall(recall_options(true));
+          const ValCounters after_second = snapshot_val_stats();
+          CT_EQ(after_second.hits, after_first.hits + 1);
+          CT_EQ(after_second.misses, after_first.misses);
+          (void)db.recall(recall_options(true));
+          const ValCounters after_third = snapshot_val_stats();
+          CT_EQ(after_third.hits, after_second.hits + 1);
+          CT_EQ(after_third.misses, after_first.misses);
+        })
+
+CT_TEST("read_cache.value_decode_same_connection_merge_invalidates",
+        "read_cache", "1",
+        "a merge on this connection rewrites the row's val_vec and bumps "
+        "rows_generation, so the next recall re-decodes instead of serving the "
+        "stale vector",
+        {
+          Database db = open_home("v3_value_merge");
+          const std::vector<float> kv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("anchor one"));
+          const std::vector<float> vv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("value one"));
+          (void)ingest_with_vectors(db, "alpha row", kBody, kv, vv);
+
+          (void)db.recall(recall_options(false));  // warm
+          const ValCounters warm = snapshot_val_stats();
+
+          // Merge on the same (register, key_text) with a NEW value vector:
+          // the stored blob changes, so the cached decode is unusable.
+          const std::vector<float> kv2 = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("anchor two"));
+          const std::vector<float> vv2 = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("value two"));
+          IngestOptions merge;
+          merge.key = "alpha row";
+          merge.value = std::string(kBody) + " merged";
+          merge.reg = "context";
+          merge.polarity = 1.0;
+          merge.key_vec = crow::brain::serialize_vector(kv2);
+          merge.val_vec = crow::brain::serialize_vector(vv2);
+          const json merged = db.ingest(merge);
+          CT_EQ(merged.at("status"), "merged");
+
+          const json after = db.recall(recall_options(false));
+          const ValCounters cold = snapshot_val_stats();
+          CT_GT(cold.misses, warm.misses);
+          CT_GE(after.size(), std::size_t(1));
+
+          // The re-decoded vector is cached under the new generation: the next
+          // identical recall hits again.
+          (void)db.recall(recall_options(false));
+          const ValCounters rewarm = snapshot_val_stats();
+          CT_EQ(rewarm.hits, cold.hits + 1);
+          CT_EQ(rewarm.misses, cold.misses);
+        })
+
+CT_TEST("read_cache.value_decode_cross_connection_ingest_invalidates",
+        "read_cache", "1",
+        "a commit by a second connection on the same file bumps data_version, "
+        "so the next recall of the first connection re-decodes the bank",
+        {
+          Database reader = open_home("v4_value_cross");
+          const std::vector<float> kv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("anchor one"));
+          const std::vector<float> vv = crow::brain::deserialize_vector(
+              crow::brain::encode_text_blob("value one"));
+          (void)ingest_with_vectors(reader, "alpha row", kBody, kv, vv);
+
+          (void)reader.recall(recall_options(false));  // warm
+          const ValCounters warm = snapshot_val_stats();
+
+          // Second connection = what a CLI ingest / hook process is.
+          {
+            crow::db::OpenOptions second;
+            second.home = crow::platform::crow_home() / "v4_value_cross";
+            Database writer(second);
+            (void)ingest_with_vectors(writer, "beta row", kBody, kv, vv);
+          }
+
+          (void)reader.recall(recall_options(false));
+          const ValCounters cold = snapshot_val_stats();
+          CT_GT(cold.misses, warm.misses);
+
+          // Re-warmed under the new read state: the next identical recall hits.
+          (void)reader.recall(recall_options(false));
+          const ValCounters rewarm = snapshot_val_stats();
+          CT_EQ(rewarm.hits, cold.hits + 1);
+          CT_EQ(rewarm.misses, cold.misses);
         })
 
 int main() {

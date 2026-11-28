@@ -233,11 +233,12 @@ class SignedCorrectionTests(DBTestBase):
         self.assertIn("considerably longer", row["value_text"])
 
     def test_superseded_transition(self):
-        self.db.ingest("retry loop", "original claim", "bug", polarity=1.5)
-        self.db.ingest("retry loop", "correction one", "bug", polarity=-1.5)
-        r = self.db.ingest("retry loop", "correction two", "bug",
-                           polarity=-1.5)
-        self.assertEqual(r["polarity_net"], -1.5)
+        self.db.ingest("retry loop", "original claim", "context", polarity=1.5)
+        self.db.ingest("retry loop", "correction one", "context", polarity=-2.0)
+        self.db.ingest("retry loop", "correction two", "context", polarity=-2.0)
+        r = self.db.ingest("retry loop", "correction three", "context",
+                           polarity=-2.0)
+        self.assertAlmostEqual(r["polarity_net"], -2.1)
         status = self.raw("SELECT status FROM memories").fetchone()["status"]
         self.assertEqual(status, "superseded")
 
@@ -248,6 +249,41 @@ class SignedCorrectionTests(DBTestBase):
                               top_k=2)
         self.assertTrue(hits)
         self.assertEqual(hits[0]["stance"], "avoid")
+
+    def test_negative_lesson_registers_stay_active(self):
+        # plan L24 mirror (native twin insert_status / merged_status in
+        # src/db/crow_ingest.cpp): a bug or life_avoid lesson is the
+        # register's payload, so neither insert nor merge may retire it,
+        # at full strength or after damping.
+        for reg in ("bug", "life_avoid"):
+            self.db.ingest("neg " + reg, "lesson that must survive", reg,
+                           polarity=-2.0)
+            row = self.raw(
+                "SELECT status, polarity_net FROM memories WHERE register = ?",
+                (reg,)).fetchone()
+            self.assertEqual(row["status"], "active", msg=reg)
+            self.db.ingest("neg " + reg, "second correction", reg,
+                           polarity=-2.0)
+            row = self.raw(
+                "SELECT status, polarity_net FROM memories WHERE register = ?",
+                (reg,)).fetchone()
+            self.assertEqual(row["status"], "active", msg=reg)
+            self.assertAlmostEqual(row["polarity_net"], -4.0, msg=reg)
+
+    def test_archived_stays_archived_through_negative_merge(self):
+        # merged_status rule 1: the exemption never un-deletes; a net that
+        # would retire a live row leaves an archived row archived.
+        self.db.ingest("arch key", "archived lesson", "bug", polarity=1.0)
+        self.raw("UPDATE memories SET status = 'archived'"
+                 " WHERE key_text = 'arch key'")
+        self.db.conn.commit()
+        self.db.ingest("arch key", "merge into archived", "bug",
+                       polarity=-2.0)
+        row = self.raw(
+            "SELECT status, polarity_net FROM memories"
+            " WHERE key_text = 'arch key'").fetchone()
+        self.assertEqual(row["status"], "archived")
+        self.assertAlmostEqual(row["polarity_net"], -1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1114,9 +1150,10 @@ class Sec3RenderingAndDeletePurgeTests(AdminTokenTestBase):
             self.db.admin("delete", {"entry_uid": "missing"})
 
     def test_purge_default_only_superseded(self):
-        self.db.ingest("sup", "correction one", "bug", polarity=1.5)
-        self.db.ingest("sup", "correction two", "bug", polarity=-1.5)
-        self.db.ingest("sup", "correction three", "bug", polarity=-1.5)
+        self.db.ingest("sup", "correction one", "context", polarity=1.5)
+        self.db.ingest("sup", "correction two", "context", polarity=-2.0)
+        self.db.ingest("sup", "correction three", "context", polarity=-2.0)
+        self.db.ingest("sup", "correction four", "context", polarity=-2.0)
         status = self.raw("SELECT status FROM memories").fetchone()["status"]
         self.assertEqual(status, "superseded")
         self.seed("active row", "still useful", "bug")
@@ -1331,9 +1368,10 @@ class AdminTokenGateTests(DBTestBase):
         self.assertEqual(self.db.admin("diagnostics")["total_rows"], 0)
 
     def test_purge_superseded_needs_no_token(self):
-        self.db.ingest("sup", "correction one", "bug", polarity=1.5)
-        self.db.ingest("sup", "correction two", "bug", polarity=-1.5)
-        self.db.ingest("sup", "correction three", "bug", polarity=-1.5)
+        self.db.ingest("sup", "correction one", "context", polarity=1.5)
+        self.db.ingest("sup", "correction two", "context", polarity=-2.0)
+        self.db.ingest("sup", "correction three", "context", polarity=-2.0)
+        self.db.ingest("sup", "correction four", "context", polarity=-2.0)
         out = self.db.admin("purge", {})
         self.assertEqual(out["removed"], 1)
 
@@ -1487,6 +1525,183 @@ class EvolveRuleLineTests(AdminTokenTestBase):
         self.assertNotIn("\n", line)
         self.assertNotIn("\r", line)
         self.assertIn("first half second half of value", line)
+
+
+class NativeBrainRefusalTests(unittest.TestCase):
+    """R4-C5 / plan L25: the retired Python oracle refuses native homes.
+
+    Construction must refuse a native brain-space DB before the first
+    PRAGMA, DDL or row write; fresh and legacy v2 homes must keep opening
+    and working exactly as before.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="crow_db_native_refusal_")
+        self.home = os.path.join(self.tmp, "home")
+        os.makedirs(self.home)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write_raw_db(self, statements, inserts=()):
+        """Create crow.db from raw DDL/DML (a native or legacy shaped file)."""
+        path = os.path.join(self.home, "crow.db")
+        conn = sqlite3.connect(path)
+        try:
+            for sql in statements:
+                conn.execute(sql)
+            for sql, params in inserts:
+                conn.execute(sql, params)
+            conn.commit()
+        finally:
+            conn.close()
+        return path
+
+    def _tables(self, path):
+        conn = sqlite3.connect(path)
+        try:
+            return {row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        finally:
+            conn.close()
+
+    def test_identity_marker_refused_before_any_write(self):
+        path = self._write_raw_db(
+            ["CREATE TABLE brain_meta (key TEXT PRIMARY KEY,"
+             " value TEXT NOT NULL)"],
+            [("INSERT INTO brain_meta (key, value)"
+              " VALUES ('encoder_identity', 'blink-multilingual-64M')",
+              ())])
+        with open(path, "rb") as fh:
+            before = fh.read()
+        with self.assertRaises(RuntimeError) as ctx:
+            CrowDB(self.home)
+        msg = str(ctx.exception)
+        self.assertIn("refusing to open", msg)
+        self.assertIn("brain_meta.encoder_identity", msg)
+        self.assertIn("native crow binary", msg)
+        # refusal ran before the first PRAGMA and before _SCHEMA: the file
+        # is byte-identical and no legacy table was created
+        with open(path, "rb") as fh:
+            self.assertEqual(before, fh.read())
+        tables = self._tables(path)
+        self.assertNotIn("memories", tables)
+        self.assertNotIn("memories_fts", tables)
+        self.assertNotIn("entry_evolve_hits", tables)
+
+    def test_vector_only_native_bank_refused(self):
+        # A native bank whose identity row was removed still carries stored
+        # vectors; detection must not depend on brain_meta existing.
+        path = self._write_raw_db(
+            ["CREATE TABLE memories (id INTEGER PRIMARY KEY,"
+             " key_vec BLOB, val_vec BLOB)"],
+            [("INSERT INTO memories (key_vec, val_vec) VALUES (?, NULL)",
+              (b"\x01\x02\x03\x04",)),
+             ("INSERT INTO memories (key_vec, val_vec) VALUES (NULL, ?)",
+              (b"\x05\x06\x07\x08",))])
+        with self.assertRaises(RuntimeError) as ctx:
+            CrowDB(self.home)
+        msg = str(ctx.exception)
+        self.assertIn("refusing to open", msg)
+        self.assertIn("memories.key_vec", msg)
+        tables = self._tables(path)
+        self.assertNotIn("memories_fts", tables)
+
+    def test_fresh_legacy_home_unaffected(self):
+        db = CrowDB(self.home)
+        try:
+            out = db.ingest("r4c5 fresh", "fresh legacy home still works",
+                            "context")
+            self.assertEqual(out["status"], "ingested")
+            hints = db.recall("fresh legacy home still works", top_k=1)
+            self.assertTrue(hints)
+            self.assertEqual(hints[0]["key"], "r4c5 fresh")
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 1)
+        finally:
+            db.close()
+
+    def test_legacy_bank_with_rows_unaffected(self):
+        # Pre-native v2 bank: no brain_meta, no vector columns, one row.
+        # The oracle opens it, reads the old row and keeps extending it.
+        # Fixture fidelity: the legacy oracle's _insert wrote the FTS index
+        # entry in the same transaction as the row, so a real legacy home has
+        # them in sync (migrate_from_v1 ingests through CrowDB.ingest and
+        # inherits that). A memories-only file is not a legacy home - its rows
+        # were never recallable, before or after the refusal guard.
+        self._write_raw_db(
+            ["CREATE TABLE memories ("
+             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+             " entry_uid TEXT NOT NULL UNIQUE, register TEXT NOT NULL,"
+             " key_text TEXT NOT NULL, value_text TEXT NOT NULL,"
+             " project TEXT, polarity_net REAL NOT NULL,"
+             " importance REAL NOT NULL DEFAULT 1.0,"
+             " ingest_count INTEGER NOT NULL DEFAULT 1,"
+             " recall_hits INTEGER NOT NULL DEFAULT 0,"
+             " status TEXT NOT NULL DEFAULT 'active', supersedes_uid TEXT,"
+             " created_at REAL NOT NULL, updated_at REAL NOT NULL,"
+             " last_recalled_at REAL NOT NULL DEFAULT 0.0,"
+             " UNIQUE(register, key_text))",
+             "CREATE VIRTUAL TABLE memories_fts USING fts5("
+             " key_text, value_text, content='memories',"
+             " content_rowid='id', tokenize='unicode61')"],
+            [("INSERT INTO memories (entry_uid, register, key_text,"
+              " value_text, polarity_net, created_at, updated_at)"
+              " VALUES ('leg0000000001', 'context', 'legacy row',"
+              " 'written before the native schema existed', 1.0, 1.0, 1.0)",
+              ()),
+             ("INSERT INTO memories_fts (rowid, key_text, value_text)"
+              " VALUES (1, 'legacy row',"
+              " 'written before the native schema existed')", ())])
+        db = CrowDB(self.home)
+        try:
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 1)
+            db.ingest("new after legacy", "oracle still extends the bank",
+                      "context")
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 2)
+            keys = {h["key"] for h in db.recall("legacy row", top_k=5)}
+            self.assertIn("legacy row", keys)
+        finally:
+            db.close()
+
+    def test_recover_native_source_refused(self):
+        # Construction guards every entry point, but backup recover imports
+        # a foreign file into the live connection; the same markers must
+        # gate that write path before source.backup() replaces the bank.
+        db = CrowDB(self.home)
+        try:
+            src = os.path.join(self.home, "backups", "native-backup.db")
+            conn = sqlite3.connect(src)
+            try:
+                conn.execute("CREATE TABLE brain_meta (key TEXT PRIMARY KEY,"
+                             " value TEXT NOT NULL)")
+                conn.execute("CREATE TABLE memories (id INTEGER PRIMARY KEY,"
+                             " entry_uid TEXT NOT NULL,"
+                             " register TEXT NOT NULL,"
+                             " key_text TEXT NOT NULL,"
+                             " value_text TEXT NOT NULL,"
+                             " polarity_net REAL NOT NULL,"
+                             " key_vec BLOB, val_vec BLOB)")
+                conn.execute("INSERT INTO brain_meta (key, value)"
+                             " VALUES ('encoder_identity',"
+                             " 'potion-base-8M')")
+                conn.execute("INSERT INTO memories (entry_uid, register,"
+                             " key_text, value_text, polarity_net, key_vec)"
+                             " VALUES ('nat0000000001', 'context',"
+                             " 'native row', 'native space row', 1.0,"
+                             " x'01020304')")
+                conn.commit()
+            finally:
+                conn.close()
+            with self.assertRaises(ValueError) as ctx:
+                db.admin("backup", {"action": "recover", "src": src})
+            self.assertIn("native brain-space", str(ctx.exception))
+            # the live legacy bank was never replaced
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 0)
+            db.ingest("after refused recover", "legacy bank still writable",
+                      "context")
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 1)
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":

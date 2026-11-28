@@ -1,0 +1,58 @@
+{
+ "schema": "crow-multilingual-golden-meta/1",
+ "frozen_at": "2026-11-27",
+ "frozen_by": "T0 spec-blind authoring (before production implementation)",
+ "generated_from": "corpus.json (hash pinned in ../MANIFEST.sha256)",
+ "provenance_rule": "goldens are pinned-reference output, never native output; reviewers regenerate and spot-check",
+ "reference": {
+  "model_repo": "minishlab/blink-multilingual-64M",
+  "model_revision": "a7198ef875b9a756b8b641ab064542f7408e50f3",
+  "model_file": "model.safetensors",
+  "model_sha256": "e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0",
+  "model_shape": "float32 250000x256",
+  "tokenizer_file": "tokenizer.json",
+  "tokenizer_sha256": "169193dd66d750ee493719971bb325ecd35347fe2145d1e7eb4b863f7b5a19c0",
+  "tokenizer_pipeline": "BertNormalizer(clean_text=true, handle_chinese_chars=true, strip_accents=false, lowercase=true) -> Sequence[BertPreTokenizer, FixedLength(100)] -> WordPiece (vocab 220000 + 30002 added tokens, unk_token=[UNK] id 1)",
+  "tokenizer_runtime": "tokenizers==0.23.3 (resolved by model2vec==0.10.0); corpus ID output cross-checked identical under tokenizers==0.23.1",
+  "embedding_pipeline": "drop unknown ids, mean of ID rows over the F32 matrix, L2 normalize (model2vec StaticModel.encode)",
+  "normalization_note": "reference lowercase with strip_accents=false and no Crow NFC/NFD; precomposed and decomposed inputs may produce different reference IDs and the goldens preserve that behavior"
+ },
+ "cap": {
+  "crow_piece_cap": 1024,
+  "rule": "drop the tail beyond 1024 WordPiece pieces",
+  "parity_scope": "100% ID equality on every golden text with <=1024 pieces after the declared cap; one deterministic >1024-piece truncation case pins the expected first 1024 IDs"
+ },
+ "unk_policy": {
+  "gate": "zero [UNK] on every declared golden text where the reference emits zero [UNK]",
+  "reference_unk_texts": "if the pinned reference itself emits [UNK] for a text, the golden pins those IDs exactly and the text is listed in goldens_token_ids.json under texts_with_reference_unk"
+ },
+ "vector_goldens": {
+  "file": "goldens_vectors.json",
+  "gate": "cosine >= 0.9999 between the native 256-f32 readout and the reference vector for every golden memory key/value",
+  "generator": "python generate_goldens.py --tokenizer <tokenizer.json> --model <model.safetensors>",
+  "note": "requires the hash-pinned F32 matrix (250000x256); produced by T4/T5 development generation if not shipped with T0"
+ },
+ "commands": {
+  "fetch_tokenizer": "curl -L -o tokenizer.json https://huggingface.co/minishlab/blink-multilingual-64M/resolve/a7198ef875b9a756b8b641ab064542f7408e50f3/tokenizer.json  # sha256 must print 169193dd66d750ee493719971bb325ecd35347fe2145d1e7eb4b863f7b5a19c0",
+  "fetch_model": "curl -L -o model.safetensors https://huggingface.co/minishlab/blink-multilingual-64M/resolve/a7198ef875b9a756b8b641ab064542f7408e50f3/model.safetensors  # sha256 must print e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0",
+  "generate_ids": "python generate_goldens.py --tokenizer <tokenizer.json> --out goldens_token_ids.json",
+  "generate_all": "python generate_goldens.py --tokenizer <tokenizer.json> --model <model.safetensors> --out goldens_token_ids.json",
+  "verify": "python validate_corpus.py && python generate_goldens.py --tokenizer <tokenizer.json> --verify goldens_token_ids.json",
+  "pinned_env": "python -m pip install model2vec==0.10.0  # resolves tokenizers==0.23.3, numpy>=2, safetensors>=0.8"
+ },
+ "consumer_contract": {
+  "runtime_artifacts": "Crow runtime never parses tokenizer.json; T4 development generation derives deterministic compact artifacts from this reference and the artifacts are hash-pinned by T5 install governance",
+  "test_lookup": "native tests locate the blink artifacts via CROW_TEST_BLINK_MODEL_DIR or <repo>/models/blink-multilingual-64M (see TEST_READY.md section 6)"
+ },
+ "semantic_calibration": {
+  "file": "semantic_calibration.json",
+  "sha256": "cebd4877718c6ca22680615b8d3a6865cf13682b9d80f85b3bcdc2fdbe4787f3",
+  "schema": "crow-semantic-calibration/1",
+  "authored_at": "2026-11-28",
+  "authored_by": "T8b fix seat (deepseekv41flash)",
+  "purpose": "Disjoint calibration set for the T8b semantic admission floor, so kSemanticFloor is not derived from the T0 evaluation negatives.",
+  "method": "75 probes (5 per language, off-domain) x 75 frozen memories, two-sided key/value cosine under the pinned blink encoder; the calibration value is the maximum (0.3069). kSemanticFloor is that maximum rounded up (0.31).",
+  "disjoint_from": "corpus.json unrelated array and every memory/query text",
+  "limitation": "PROVISIONAL and artifact-specific. Bounds the false-positive band of the pinned blink-multilingual-64M space only; any encoder-identity change invalidates it and requires regeneration of this fixture and the pinned constant."
+ }
+}

@@ -26,6 +26,13 @@ set(CT_SOURCES
     src/tier3_cross.cpp
     src/tier4_stress.cpp
     src/r4_coverage.cpp
+    src/multilingual_corpus.cpp
+    src/multilingual_lexical.cpp
+    src/multilingual_migration.cpp
+    src/multilingual_semantic.cpp
+    src/multilingual_perf.cpp
+    src/multilingual_encoder.cpp
+    src/t5_governance.cpp
 )
 
 # -- locate the subject under test -----------------------------------------
@@ -148,6 +155,13 @@ if(TARGET crow_sqlite)
   ct_add_tier(native_posttool_brain posttool_brain 300)
   ct_add_tier(native_sleep_wiring sleep_wiring 180)
 
+  # TU-E (owner T3): negative-lesson lifecycle in the multilingual bank. Reads
+  # the stored status / vector columns of the test's own crow.db, so it lives in
+  # the sqlite-linked runner. docs/261127_0001_session_multilingual-recall/
+  # IMPLEMENTATION_PLAN.md (T3), coder-report-t0 (TU-E).
+  target_sources(crow_native_tests PRIVATE src/multilingual_lifecycle.cpp)
+  ct_add_tier(native_lifecycle lifecycle 900)
+
   # R4-C9: cross-surface ingest parity pin (fix-list-4.md). CLI/MCP
   # explicit ingest must stay byte-equivalent in scrubbed vectors,
   # register_state and persisted neural columns, while the post-tool
@@ -243,6 +257,35 @@ if(TARGET crow_sqlite)
   target_link_libraries(crow_read_cache_tests PRIVATE crow_sqlite)
   add_test(NAME native_read_cache COMMAND crow_read_cache_tests)
   set_tests_properties(native_read_cache PROPERTIES TIMEOUT 120)
+
+  # T4 blink encoder parity: the native WordPiece stream and the 256-float
+  # readout are compared against the pinned reference goldens, which is only
+  # observable in-process (the CLI stores vectors and nothing else).
+  # docs/261127_0001_session_multilingual-recall/IMPLEMENTATION_PLAN.md (T4)
+  add_executable(crow_blink_tests
+      src/blink_parity.cpp
+      src/json_lite.cpp
+      src/support.cpp
+      src/test_framework.cpp
+      ${CROW_SOURCE_ROOT}/src/brain/crow_encoder.cpp
+      ${CROW_SOURCE_ROOT}/src/brain/crow_simd.cpp
+      ${CROW_SOURCE_ROOT}/src/platform/crow_platform.cpp
+      ${CROW_SOURCE_ROOT}/src/text/crow_text.cpp)
+  crow_apply_compile_options(crow_blink_tests)
+  crow_apply_platform_definitions(crow_blink_tests)
+  target_include_directories(crow_blink_tests PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CROW_SOURCE_ROOT}/src"
+      "${CROW_SOURCE_ROOT}/third_party")
+  target_compile_features(crow_blink_tests PRIVATE cxx_std_20)
+  target_compile_definitions(crow_blink_tests PRIVATE
+      CT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+      CROW_ENABLE_AVX2=$<BOOL:${CROW_ENABLE_AVX2}>
+      CROW_FORCE_SCALAR=$<BOOL:${CROW_FORCE_SCALAR}>)
+  if(UNIX)
+    target_link_libraries(crow_blink_tests PRIVATE Threads::Threads)
+  endif()
+  add_test(NAME native_blink_parity COMMAND crow_blink_tests)
+  set_tests_properties(native_blink_parity PROPERTIES TIMEOUT 300)
 
   # Schema-open white-box tests for the one-shot snapshot inventory: exact
   # upgrade report on fresh/v2.0/reopen shapes. See

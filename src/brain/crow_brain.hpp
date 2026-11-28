@@ -52,8 +52,10 @@
 #include "brain/crow_synapse.hpp"
 #include "db/crow_db.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -218,6 +220,14 @@ struct HopfieldResult {
 [[nodiscard]] bool neural_row_admitted(double activation,
                                        double spread) noexcept;
 
+// T8b semantic admission: additionally admits a row whose ABSOLUTE key/value
+// cosine clears the calibrated floor (kSemanticFloor). Kept as a separate
+// overload so the two-argument contract the cofire tests pin - a `key_vec` equal
+// to the query vector (cosine 1.0) with no spread must NOT be admitted - stays
+// byte-identical for every caller that does not pass semantic evidence.
+[[nodiscard]] bool neural_row_admitted(double activation, double spread,
+                                       double semantic) noexcept;
+
 // ---------------------------------------------------------------------------
 // Recall entry point
 // ---------------------------------------------------------------------------
@@ -225,6 +235,41 @@ struct HopfieldResult {
 // CROW_BRAIN: "0" (also "false"/"no"/"off", any case) selects the exact
 // text-only oracle path; anything else, including unset, enables the brain.
 [[nodiscard]] bool brain_enabled() noexcept;
+
+// ---------------------------------------------------------------------------
+// Vector-space identity (T6)
+// ---------------------------------------------------------------------------
+//
+// Every stored key_vec/val_vec column of one home belongs to exactly one
+// encoder space, recorded in brain_meta 'encoder_identity' ("potion-base-8M",
+// "blink-multilingual-64M", "hash", or the migration unit's "unknown-model"
+// for a pre-T6 model space whose artifact is missing). The identity is
+// stamped by the first vector write of a fresh home and is only ever changed
+// by the migration unit (crow_migrate.cpp), never overwritten here.
+//
+// home_vector_identity reads the recorded identity, or nullopt when the home
+// predates the ledger (a fresh home, or a pre-T6 model space the migration
+// unit has not reconciled yet).
+[[nodiscard]] std::optional<std::string> home_vector_identity(
+    const db::Database& db) noexcept;
+
+// Writer guard (T7 seam, defined here so every writer shares one decision):
+// true only when the process encoder provably produces vectors in the home's
+// space - the recorded identity matches the encoder identity, or no identity
+// is recorded and the home carries no vector rows yet (fresh home about to be
+// stamped). A model-space home seen under a missing/corrupt model (hash
+// projection), a hash home under a model encoder, and any cross-model pair
+// all return false, so two vector spaces can never mix in one bank. Fails
+// closed (false) on any database error.
+[[nodiscard]] bool vector_space_writable(const db::Database& db) noexcept;
+
+// Reader guard: neural recall contributions are zeroed when the recorded
+// identity and the process encoder disagree (pending migration, missing
+// model, artifact swap), so a mismatched space can never distort ranking.
+// Lexical recall is unaffected. Identity-less banks are readable only with
+// the legacy potion encoder; other encoders stay dark until migration stamps
+// a matching identity.
+[[nodiscard]] bool neural_reads_active(const db::Database& db) noexcept;
 
 // The process-wide encoder, opened once from the environment (model2vec ->
 // hash ladder). Shared by recall and by ingest callers so a resident MCP
@@ -239,6 +284,12 @@ struct NeuralActivation {
     // Raw SYNAPSE spread, aligned with the candidate vector, in [0, 1]. The
     // ranking key never uses it directly; the neural-only admission gate does.
     std::vector<double> spread;
+    // Absolute semantic evidence (T8b), aligned with the candidate vector, in
+    // [0, 1]: max(cos(query, val_vec), cos(query, key_vec)) for a row that
+    // carries a value vector, 0 otherwise. Not a rank: it is a calibrated
+    // similarity, so it can gate admission on its own (kSemanticFloor) where the
+    // per-register normalised Hopfield anchor cannot.
+    std::vector<double> semantic;
 };
 
 // One candidate row as the brain sees it. `key_vec` is empty when the row
@@ -247,6 +298,11 @@ struct NeuralCandidate {
     std::string entry_uid;
     std::string reg;
     std::vector<float> key_vec;
+    // Decoded `val_vec` blob (empty when the row has none). Semantic admission
+    // is two-sided: only a row whose VALUE vector exists is eligible, so a
+    // synthetic or legacy fixture that sets only `key_vec` (the cofire
+    // contracts) can never be admitted by embedding similarity.
+    std::vector<float> val_vec;
     // Text similarity of this row for the query (0 when the text channel did
     // not admit it). This is the membrane potential the SYNAPSE diffusion
     // starts from, so the diffusion seeds are exactly the text matches.
@@ -263,6 +319,19 @@ struct NeuralCandidate {
 [[nodiscard]] NeuralActivation neural_activation(
     const db::Database& db, std::string_view query,
     const std::vector<NeuralCandidate>& candidates);
+
+// Diagnostics of the decoded value-vector read cache. The cache itself lives in
+// crow_recall.cpp next to the FTS5 bm25 snapshot cache (same R4-C3 authority:
+// DB path + ReadState); it is declared here, not in crow_db.hpp, so the recall
+// unit and its white-box tests share one accessor without widening the db
+// header's write surface. Tests use these counters to prove hit/miss and
+// invalidation behaviour; they carry no product semantics.
+struct ValueDecodeStats {
+    std::atomic<std::uint64_t> hits{0};
+    std::atomic<std::uint64_t> misses{0};
+};
+
+[[nodiscard]] ValueDecodeStats& value_decode_stats();
 
 }  // namespace brain
 }  // namespace crow

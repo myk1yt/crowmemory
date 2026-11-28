@@ -1,0 +1,8953 @@
+{
+ "schema": "crow-multilingual-goldens-token-ids/1",
+ "generator": "generate_goldens.py (pinned reference, never native output)",
+ "reference": {
+  "model_repo": "minishlab/blink-multilingual-64M",
+  "model_revision": "a7198ef875b9a756b8b641ab064542f7408e50f3",
+  "model_file": "model.safetensors",
+  "model_sha256": "e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0",
+  "model_shape": "float32 250000x256",
+  "tokenizer_file": "tokenizer.json",
+  "tokenizer_sha256": "169193dd66d750ee493719971bb325ecd35347fe2145d1e7eb4b863f7b5a19c0",
+  "tokenizer_pipeline": "BertNormalizer(clean_text=true, handle_chinese_chars=true, strip_accents=false, lowercase=true) -> Sequence[BertPreTokenizer, FixedLength(100)] -> WordPiece (vocab 220000 + 30002 added tokens, unk_token=[UNK] id 1)",
+  "tokenizer_runtime": "tokenizers==0.23.3 (resolved by model2vec==0.10.0); corpus ID output cross-checked identical under tokenizers==0.23.1",
+  "embedding_pipeline": "drop unknown ids, mean of ID rows over the F32 matrix, L2 normalize (model2vec StaticModel.encode)",
+  "normalization_note": "reference lowercase with strip_accents=false and no Crow NFC/NFD; precomposed and decomposed inputs may produce different reference IDs and the goldens preserve that behavior"
+ },
+ "piece_cap": 1024,
+ "corpus_sha256": "4bac831f942ac576dbe87c0b233de80af3ccf3a81c0eb0b33a9cbf67a61a1051",
+ "tokenizer_sha256": "169193dd66d750ee493719971bb325ecd35347fe2145d1e7eb4b863f7b5a19c0",
+ "texts_with_reference_unk": [
+  "edge:nfc_hangul_composition:match:1"
+ ],
+ "texts": {
+  "mem:ml.en.1:key": {
+   "text": "journal flush cadence",
+   "ids": [
+    33676,
+    152378,
+    52360,
+    111483,
+    18738
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.1:value": {
+   "text": "the write ahead log checkpoint runs every thirty seconds under heavy stress",
+   "ids": [
+    25719,
+    41752,
+    54337,
+    28357,
+    32361,
+    41897,
+    45535,
+    28669,
+    73539,
+    51196,
+    27126,
+    42664,
+    40105
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.1:exact": {
+   "text": "write ahead log checkpoint",
+   "ids": [
+    41752,
+    54337,
+    28357,
+    32361,
+    41897
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.1:paraphrase": {
+   "text": "how frequently does storage journaling synchronize during peak load",
+   "ids": [
+    27096,
+    56919,
+    30282,
+    46403,
+    33676,
+    25733,
+    95920,
+    27738,
+    28158,
+    45437,
+    56378
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.1:cross": {
+   "text": "체크포인트는 부담이 큰 상황에서 삼십 초마다 실행된다",
+   "ids": [
+    139949,
+    19806,
+    98990,
+    18763,
+    163552,
+    18750,
+    17036,
+    73262,
+    27739,
+    16309,
+    20970,
+    16900,
+    97964,
+    133655,
+    46806
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.2:key": {
+   "text": "flaky socket test",
+   "ids": [
+    195536,
+    18893,
+    113389,
+    28119
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.2:value": {
+   "text": "the network timeout test fails only on slow continuous runners",
+   "ids": [
+    25719,
+    32670,
+    191602,
+    28119,
+    120519,
+    27657,
+    25785,
+    43569,
+    74778,
+    105420
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.2:exact": {
+   "text": "network timeout test fails",
+   "ids": [
+    32670,
+    191602,
+    28119,
+    120519
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.2:paraphrase": {
+   "text": "our connection latency suite breaks merely with sluggish hosted agents",
+   "ids": [
+    27458,
+    47906,
+    65263,
+    28445,
+    37634,
+    93818,
+    96079,
+    25925,
+    145804,
+    59711,
+    18825,
+    59211,
+    56552
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.2:cross": {
+   "text": "遅い環境でのみ通信時間の検査が落ちる",
+   "ids": [
+    242720,
+    220522,
+    51771,
+    19193,
+    221496,
+    220064,
+    4352,
+    240255,
+    4318,
+    244118
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.3:key": {
+   "text": "naming rule",
+   "ids": [
+    109439,
+    46796
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.3:value": {
+   "text": "use snake case spelling for python function names",
+   "ids": [
+    28210,
+    90876,
+    31415,
+    122518,
+    25796,
+    78070,
+    31651,
+    42041
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.3:exact": {
+   "text": "snake case spelling",
+   "ids": [
+    90876,
+    31415,
+    122518
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.3:paraphrase": {
+   "text": "identifiers should follow underscores rather than camel humps",
+   "ids": [
+    88255,
+    18743,
+    30078,
+    28690,
+    59101,
+    58822,
+    18743,
+    39154,
+    27503,
+    102306,
+    27946,
+    26336
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.3:cross": {
+   "text": "函数标识符应当采用下划线风格",
+   "ids": [
+    221705,
+    227967,
+    10691,
+    224424,
+    220539,
+    4827,
+    5404,
+    11106,
+    221274
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.4:key": {
+   "text": "release procedure",
+   "ids": [
+    36182,
+    59928
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.4:value": {
+   "text": "execute unit tests before tagging any release build",
+   "ids": [
+    131886,
+    35561,
+    49043,
+    28883,
+    27641,
+    38136,
+    27593,
+    36182,
+    29576
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.4:exact": {
+   "text": "execute unit tests before tagging",
+   "ids": [
+    131886,
+    35561,
+    49043,
+    28883,
+    27641,
+    38136
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.4:paraphrase": {
+   "text": "verification suites must run prior to cutting a version artifact",
+   "ids": [
+    135739,
+    51546,
+    30985,
+    28936,
+    34502,
+    25746,
+    70649,
+    40,
+    31550,
+    47482,
+    26628
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.4:cross": {
+   "text": "hay que ejecutar las pruebas antes de publicar una versión",
+   "ids": [
+    28613,
+    25890,
+    80680,
+    25702,
+    26682,
+    100256,
+    37453,
+    25718,
+    117397,
+    26323,
+    70298
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.5:key": {
+   "text": "forced push danger",
+   "ids": [
+    50583,
+    38939,
+    68637
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.en.5:value": {
+   "text": "never force push onto the shared mainline branch",
+   "ids": [
+    31752,
+    34095,
+    38939,
+    57814,
+    25719,
+    47378,
+    28494,
+    26846,
+    44323
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.5:exact": {
+   "text": "force push onto the shared mainline",
+   "ids": [
+    34095,
+    38939,
+    57814,
+    25719,
+    47378,
+    28494,
+    26846
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.5:paraphrase": {
+   "text": "rebasing with overwrite of published history is forbidden here",
+   "ids": [
+    36621,
+    36152,
+    25925,
+    26808,
+    39221,
+    26026,
+    25748,
+    30083,
+    30836,
+    25790,
+    117045,
+    29445
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.en.5:cross": {
+   "text": "veröffentlichte Historie niemals mit Gewalt überschreiben",
+   "ids": [
+    166409,
+    69295,
+    143482,
+    18743,
+    26830,
+    178479,
+    181720,
+    146209
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.1:key": {
+   "text": "스레드 풀 크기 결정",
+   "ids": [
+    16427,
+    20866,
+    19487,
+    17203,
+    181341,
+    76188
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.1:value": {
+   "text": "요청이 몰릴 때 워커 수는 코어 수의 두 배로 둔다",
+   "ids": [
+    117885,
+    18750,
+    16084,
+    20946,
+    15859,
+    16636,
+    19807,
+    149216,
+    16991,
+    20020,
+    16396,
+    19131,
+    15810,
+    16153,
+    19486,
+    15812,
+    19484
+   ],
+   "n_pieces_full": 17,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.1:exact": {
+   "text": "워커 수는 코어 수의 두 배로",
+   "ids": [
+    16636,
+    19807,
+    149216,
+    16991,
+    20020,
+    16396,
+    19131,
+    15810,
+    16153,
+    19486
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.1:paraphrase": {
+   "text": "혼잡한 순간에는 처리 담당자를 넉넉히 배치한다",
+   "ids": [
+    17279,
+    20794,
+    19911,
+    142953,
+    35558,
+    108287,
+    119549,
+    70209,
+    15647,
+    22872,
+    20236,
+    174184,
+    34267
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.1:cross": {
+   "text": "under contention the worker count should be twice the core count",
+   "ids": [
+    27126,
+    32299,
+    25735,
+    25719,
+    84017,
+    28181,
+    30078,
+    25809,
+    53802,
+    25719,
+    36155,
+    28181
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.2:key": {
+   "text": "로그 순환 크기 초과",
+   "ids": [
+    207856,
+    16398,
+    20330,
+    181341,
+    16900,
+    19824
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.2:value": {
+   "text": "파일이 기준치를 넘으면 새 파일로 갈아끼운다",
+   "ids": [
+    98893,
+    18750,
+    69590,
+    91880,
+    15653,
+    79087,
+    16315,
+    98893,
+    19486,
+    15391,
+    19385,
+    20683,
+    19485,
+    19484
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.2:exact": {
+   "text": "파일이 기준치를 넘으면",
+   "ids": [
+    98893,
+    18750,
+    69590,
+    91880,
+    15653,
+    79087
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.2:paraphrase": {
+   "text": "용량 한도를 넘긴 기록은 다른 문서로 교체한다",
+   "ids": [
+    16627,
+    20902,
+    17229,
+    76855,
+    15653,
+    22632,
+    59494,
+    19373,
+    43407,
+    139264,
+    19486,
+    187420,
+    34267
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.2:cross": {
+   "text": "上限を超えた記録は別のファイルに差し替える",
+   "ids": [
+    224422,
+    4388,
+    240581,
+    4337,
+    240065,
+    4353,
+    5415,
+    4352,
+    112674,
+    19194,
+    248063,
+    4381
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.3:key": {
+   "text": "십진 반올림 규칙",
+   "ids": [
+    16445,
+    19113,
+    16143,
+    21080,
+    20540,
+    138627
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.3:value": {
+   "text": "금액 표시는 반올림해서 자릿수를 맞춘다",
+   "ids": [
+    196009,
+    113645,
+    18763,
+    16143,
+    21080,
+    20540,
+    71800,
+    16693,
+    21064,
+    93036,
+    16040,
+    20170,
+    19484
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.3:exact": {
+   "text": "금액 표시는 반올림해서",
+   "ids": [
+    196009,
+    113645,
+    18763,
+    16143,
+    21080,
+    20540,
+    71800
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.3:paraphrase": {
+   "text": "화폐 값을 출력할 때 자리 수를 통일한다",
+   "ids": [
+    17286,
+    20517,
+    15395,
+    19115,
+    16917,
+    19973,
+    20811,
+    15859,
+    107018,
+    16396,
+    19581,
+    172213,
+    34267
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.3:cross": {
+   "text": "денежные значения округляют до единого числа знаков",
+   "ids": [
+    43778,
+    74056,
+    141875,
+    91526,
+    26347,
+    28882,
+    26197,
+    189089,
+    25976,
+    130897,
+    140630,
+    18858
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.4:key": {
+   "text": "기능 플래그 정리",
+   "ids": [
+    71436,
+    17216,
+    20857,
+    20783,
+    145910
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.4:value": {
+   "text": "배포가 끝난 뒤에는 죽은 스위치를 제거한다",
+   "ids": [
+    16153,
+    19806,
+    19390,
+    15606,
+    20692,
+    15820,
+    35558,
+    16764,
+    19373,
+    98694,
+    91880,
+    141673,
+    34267
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.4:exact": {
+   "text": "죽은 스위치를 제거한다",
+   "ids": [
+    16764,
+    19373,
+    98694,
+    91880,
+    141673,
+    34267
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.4:paraphrase": {
+   "text": "출시 이후에는 더는 쓰지 않는 토글을 치운다",
+   "ids": [
+    81947,
+    47679,
+    35558,
+    15764,
+    18763,
+    16492,
+    18878,
+    78315,
+    17091,
+    20421,
+    19115,
+    16940,
+    19485,
+    19484
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.4:cross": {
+   "text": "после релиза мёртвые переключатели удаляют",
+   "ids": [
+    30843,
+    192123,
+    26620,
+    534,
+    40122,
+    159454,
+    18798,
+    18805,
+    29819,
+    134787,
+    32770,
+    45805,
+    26347,
+    28882
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.5:key": {
+   "text": "프로덕션 디버그 모드 금지",
+   "ids": [
+    40073,
+    20923,
+    21038,
+    15839,
+    199272,
+    16079,
+    19487,
+    170860
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ko.5:value": {
+   "text": "실서비스 환경에서 상세 로그 모드를 켜두면 안 된다",
+   "ids": [
+    16442,
+    69827,
+    73951,
+    27739,
+    193122,
+    207856,
+    16079,
+    97364,
+    16986,
+    19737,
+    19130,
+    16509,
+    66520
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.5:exact": {
+   "text": "실서비스 환경에서 상세 로그",
+   "ids": [
+    16442,
+    69827,
+    73951,
+    27739,
+    193122,
+    207856
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.5:paraphrase": {
+   "text": "사용자 서버에서 기록을 과도하게 늘리는 설정은 위험하다",
+   "ids": [
+    119855,
+    16335,
+    19392,
+    27739,
+    59494,
+    19115,
+    15458,
+    18964,
+    38917,
+    15719,
+    51829,
+    132040,
+    19373,
+    108090,
+    45230
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ko.5:cross": {
+   "text": "không bật chế độ ghi log chi tiết trên môi trường thật",
+   "ids": [
+    29675,
+    104844,
+    55116,
+    30670,
+    68188,
+    28357,
+    28618,
+    52387,
+    33663,
+    71357,
+    36729,
+    63481
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.1:key": {
+   "text": "接続プール待機上限",
+   "ids": [
+    240246,
+    240702,
+    246038,
+    224422
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.1:value": {
+   "text": "空き接続が無いときは五秒で諦めて切り上げる",
+   "ids": [
+    248784,
+    240246,
+    4318,
+    240251,
+    240017,
+    4353,
+    4913,
+    10540,
+    4345,
+    242513,
+    4344,
+    242082,
+    242189
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.1:exact": {
+   "text": "空き接続が無いときは五秒",
+   "ids": [
+    248784,
+    240246,
+    4318,
+    240251,
+    240017,
+    4353,
+    4913,
+    10540
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.1:paraphrase": {
+   "text": "余裕のない際は待たずに作業を打ち切る",
+   "ids": [
+    242042,
+    149362,
+    14163,
+    4353,
+    245067,
+    4332,
+    19194,
+    223107,
+    4388,
+    243052,
+    243138
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.1:cross": {
+   "text": "여유 연결이 없으면 기다리지 않고 처리를 끊는다",
+   "ids": [
+    16572,
+    20183,
+    81505,
+    18750,
+    16557,
+    79087,
+    146039,
+    93439,
+    84769,
+    108287,
+    19581,
+    15599,
+    60572
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.2:key": {
+   "text": "エラー文の乱れ",
+   "ids": [
+    242104,
+    8052,
+    4352,
+    244907
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.2:value": {
+   "text": "警告文が窓ごとに違うと利用者が迷う",
+   "ids": [
+    221446,
+    8052,
+    4318,
+    10621,
+    240187,
+    4349,
+    240299,
+    4346,
+    241620,
+    4318,
+    249824
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.2:exact": {
+   "text": "警告文が窓ごとに違うと",
+   "ids": [
+    221446,
+    8052,
+    4318,
+    10621,
+    240187,
+    4349,
+    240299,
+    4346
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.2:paraphrase": {
+   "text": "通知表現が画面毎にバラバラだと人が混乱する",
+   "ids": [
+    221508,
+    221436,
+    4318,
+    225428,
+    8827,
+    4349,
+    249407,
+    81911,
+    4940,
+    4318,
+    224473,
+    28133
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.2:cross": {
+   "text": "提示文案在各个界面不一致会让用户困惑",
+   "ids": [
+    222733,
+    8052,
+    8443,
+    6187,
+    222805,
+    226573,
+    4828,
+    221722,
+    5002,
+    12650,
+    220406,
+    234403
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.3:key": {
+   "text": "移行手順の順序",
+   "ids": [
+    225423,
+    231601,
+    4352,
+    227440
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.3:value": {
+   "text": "列を足してから古い列を消す順で更新する",
+   "ids": [
+    5405,
+    4388,
+    12973,
+    30932,
+    32001,
+    240330,
+    5405,
+    4388,
+    247921,
+    14331,
+    4345,
+    220553,
+    28133
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.3:exact": {
+   "text": "列を足してから古い列を消す",
+   "ids": [
+    5405,
+    4388,
+    12973,
+    30932,
+    32001,
+    240330,
+    5405,
+    4388,
+    247921
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.3:paraphrase": {
+   "text": "新しい項目を追加した後に旧いものを除く流れ",
+   "ids": [
+    240049,
+    221469,
+    4388,
+    223092,
+    29130,
+    7256,
+    4349,
+    8103,
+    4310,
+    97903,
+    240988,
+    240281
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.3:cross": {
+   "text": "primero se añade la columna nueva y después se retira la vieja",
+   "ids": [
+    68739,
+    25768,
+    179022,
+    18738,
+    25762,
+    156535,
+    41713,
+    64,
+    39851,
+    25768,
+    53653,
+    18744,
+    25762,
+    196973
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.4:key": {
+   "text": "同時読み込みの殺到",
+   "ids": [
+    220261,
+    249907,
+    4352,
+    8808,
+    5422
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.4:value": {
+   "text": "期限切れ後の多数要求が一斉に裏側へ届く",
+   "ids": [
+    222502,
+    241593,
+    7256,
+    4352,
+    221652,
+    220126,
+    4318,
+    247820,
+    4349,
+    246172,
+    4362,
+    242710
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.4:exact": {
+   "text": "期限切れ後の多数要求が一斉に",
+   "ids": [
+    222502,
+    241593,
+    7256,
+    4352,
+    221652,
+    220126,
+    4318,
+    247820,
+    4349
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.4:paraphrase": {
+   "text": "満了時刻を過ぎた直後に大量の問い合わせが押し寄せる",
+   "ids": [
+    245971,
+    226617,
+    4388,
+    240416,
+    4337,
+    240686,
+    4349,
+    220257,
+    4352,
+    240731,
+    4318,
+    241365,
+    249777
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.4:cross": {
+   "text": "сразу после истечения срока приходит шторм запросов",
+   "ids": [
+    79242,
+    30843,
+    109941,
+    39591,
+    194624,
+    95096,
+    18806,
+    30634,
+    18797,
+    18821,
+    75051,
+    36094
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.5:key": {
+   "text": "依存固定の省略禁止",
+   "ids": [
+    227874,
+    220849,
+    4352,
+    231036,
+    220816
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ja.5:value": {
+   "text": "外部部品の版を固定せずに入れない",
+   "ids": [
+    221915,
+    233656,
+    4352,
+    9646,
+    4388,
+    220849,
+    184827,
+    19194,
+    240117,
+    66272
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.5:exact": {
+   "text": "外部部品の版を固定せず",
+   "ids": [
+    221915,
+    233656,
+    4352,
+    9646,
+    4388,
+    220849,
+    184827
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.5:paraphrase": {
+   "text": "第三者ライブラリを緩い条件で取り込むのは危険だ",
+   "ids": [
+    235009,
+    244566,
+    4388,
+    11001,
+    4310,
+    220580,
+    4345,
+    240825,
+    13212,
+    4370,
+    41609,
+    240457,
+    4338
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ja.5:cross": {
+   "text": "importing third party libraries without a fixed version is risky",
+   "ids": [
+    27923,
+    25733,
+    32256,
+    30882,
+    90258,
+    31765,
+    40,
+    58282,
+    31550,
+    25790,
+    198510
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.1:key": {
+   "text": "限流令牌补充",
+   "ids": [
+    14121,
+    9031,
+    4971,
+    9648,
+    221737
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.1:value": {
+   "text": "令牌按固定速率补充防止瞬间过载",
+   "ids": [
+    4971,
+    9648,
+    7732,
+    220849,
+    225269,
+    221737,
+    220713,
+    232488,
+    13221,
+    13171
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.1:exact": {
+   "text": "令牌按固定速率补充",
+   "ids": [
+    4971,
+    9648,
+    7732,
+    220849,
+    225269,
+    221737
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.1:paraphrase": {
+   "text": "请求配额匀速回填以避免突然压力",
+   "ids": [
+    221886,
+    13455,
+    14422,
+    5538,
+    13279,
+    6141,
+    6350,
+    4972,
+    220762,
+    221146,
+    220899
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.1:cross": {
+   "text": "квота запросов пополняется равномерно чтобы избежать перегрузки",
+   "ids": [
+    64674,
+    27842,
+    18796,
+    75051,
+    36094,
+    207900,
+    158754,
+    26450,
+    100790,
+    30563,
+    25820,
+    38463,
+    78848,
+    86000,
+    29819,
+    53618,
+    69505
+   ],
+   "n_pieces_full": 17,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.2:key": {
+   "text": "重复回调处理",
+   "ids": [
+    223588,
+    6141,
+    12727,
+    220545
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.2:value": {
+   "text": "同一事件重复到达时只生效一次",
+   "ids": [
+    220989,
+    220095,
+    223588,
+    221357,
+    8115,
+    5701,
+    223435,
+    220157
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.2:exact": {
+   "text": "同一事件重复到达时",
+   "ids": [
+    220989,
+    220095,
+    223588,
+    221357,
+    8115
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.2:paraphrase": {
+   "text": "相同通知多次送来也只执行一回",
+   "ids": [
+    220433,
+    221508,
+    221087,
+    13255,
+    8317,
+    4889,
+    5701,
+    220706,
+    242294
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.2:cross": {
+   "text": "同じ通知が何度届いても一回しか実行しない",
+   "ids": [
+    240025,
+    221508,
+    4318,
+    240524,
+    242475,
+    4344,
+    19426,
+    242294,
+    46075,
+    240264,
+    85801
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.3:key": {
+   "text": "配置即时生效",
+   "ids": [
+    221281,
+    232094,
+    223435
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.3:value": {
+   "text": "参数改动后无需重启即可加载",
+   "ids": [
+    223314,
+    237315,
+    5730,
+    223731,
+    228718,
+    222038,
+    226583
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.3:exact": {
+   "text": "参数改动后无需重启",
+   "ids": [
+    223314,
+    237315,
+    5730,
+    223731,
+    228718
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.3:paraphrase": {
+   "text": "设定值更新以后马上就能使用",
+   "ids": [
+    223649,
+    5171,
+    220553,
+    221678,
+    229414,
+    6819,
+    11456,
+    220002
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.3:cross": {
+   "text": "설정값을 바꾼 뒤에는 재시작 없이 바로 적용된다",
+   "ids": [
+    132040,
+    20881,
+    19115,
+    16140,
+    21734,
+    15820,
+    35558,
+    16705,
+    19819,
+    19910,
+    93754,
+    73245,
+    85990,
+    46806
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.4:key": {
+   "text": "死信队列监控",
+   "ids": [
+    8772,
+    5115,
+    14094,
+    5405,
+    226739
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.4:value": {
+   "text": "处理失败的消息进入死信箱等待排查",
+   "ids": [
+    220545,
+    222063,
+    10165,
+    220863,
+    220256,
+    8772,
+    5115,
+    10757,
+    221552,
+    7807,
+    8390
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.4:exact": {
+   "text": "处理失败的消息进入死信箱",
+   "ids": [
+    220545,
+    222063,
+    10165,
+    220863,
+    220256,
+    8772,
+    5115,
+    10757
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.4:paraphrase": {
+   "text": "没能消化的报文会暂存起来待查",
+   "ids": [
+    8935,
+    11456,
+    222760,
+    10165,
+    7664,
+    8052,
+    5002,
+    8198,
+    6672,
+    220977,
+    7250,
+    8390
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.4:cross": {
+   "text": "ข้อความที่ประมวลผลไม่ผ่านจะถูกพักไว้เพื่อตรวจสอบ",
+   "ids": [
+    135717,
+    32511,
+    27518,
+    31665,
+    18870,
+    114635,
+    40942,
+    34006,
+    59562,
+    32107,
+    46577,
+    65819,
+    67016,
+    45941,
+    151364
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.5:key": {
+   "text": "脑裂风险防范",
+   "ids": [
+    11469,
+    12332,
+    220753,
+    14101,
+    11731
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.zh.5:value": {
+   "text": "两台主节点同时写入会造成数据撕裂",
+   "ids": [
+    231594,
+    4862,
+    226026,
+    220194,
+    233601,
+    5002,
+    220223,
+    220211,
+    226662
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.5:exact": {
+   "text": "两台主节点同时写入",
+   "ids": [
+    231594,
+    4862,
+    226026,
+    220194,
+    233601
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.5:paraphrase": {
+   "text": "多个领导者一起改写就会互相覆盖",
+   "ids": [
+    220738,
+    226742,
+    220139,
+    8015,
+    5330,
+    6819,
+    5002,
+    222693,
+    221509
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.zh.5:cross": {
+   "text": "si varios líderes escriben a la vez se pisan entre sí",
+   "ids": [
+    25964,
+    56049,
+    101158,
+    189500,
+    18776,
+    40,
+    25762,
+    30873,
+    25768,
+    129164,
+    27552,
+    31667
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.1:key": {
+   "text": "sıkıştırma düzeyi seçimi",
+   "ids": [
+    184222,
+    42387,
+    25978,
+    109980,
+    18742,
+    174569
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.1:value": {
+   "text": "ağ trafiği için orta sıkıştırma düzeyi dengelidir",
+   "ids": [
+    35872,
+    89450,
+    28891,
+    28722,
+    58012,
+    184222,
+    42387,
+    25978,
+    109980,
+    18742,
+    27217,
+    166267
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.1:exact": {
+   "text": "orta sıkıştırma düzeyi dengelidir",
+   "ids": [
+    58012,
+    184222,
+    42387,
+    25978,
+    109980,
+    18742,
+    27217,
+    166267
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.1:paraphrase": {
+   "text": "iletişim yoğunluğuna makul bir boyut ayarı uygundur",
+   "ids": [
+    101107,
+    74358,
+    84212,
+    25903,
+    195540,
+    26366,
+    102996,
+    88081,
+    18835,
+    51372,
+    40836
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.1:cross": {
+   "text": "для сетевого трафика подходит умеренный уровень сжатия",
+   "ids": [
+    27760,
+    200132,
+    39100,
+    33119,
+    43898,
+    151447,
+    163923,
+    27685,
+    96791,
+    539,
+    44736,
+    18848,
+    18873
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.2:key": {
+   "text": "deneme bütçesi sınırı",
+   "ids": [
+    200953,
+    195874,
+    26430,
+    66135,
+    18835
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.2:value": {
+   "text": "aşırı tekrar istekleri kuyruğu boğuyor",
+   "ids": [
+    124526,
+    72757,
+    169010,
+    28261,
+    113188,
+    26051,
+    32579,
+    105407,
+    40026
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.2:exact": {
+   "text": "aşırı tekrar istekleri kuyruğu",
+   "ids": [
+    124526,
+    72757,
+    169010,
+    28261,
+    113188,
+    26051,
+    32579
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.2:paraphrase": {
+   "text": "kontrolsüz yeniden göndermeler hattı tıkıyor",
+   "ids": [
+    38017,
+    162011,
+    68286,
+    49589,
+    69161,
+    169968,
+    142200,
+    158050,
+    29482
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.2:cross": {
+   "text": "無制限な再送が経路を詰まらせる",
+   "ids": [
+    244378,
+    4348,
+    5324,
+    13255,
+    4318,
+    241842,
+    4388,
+    12506,
+    4368,
+    18812,
+    139276
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.3:key": {
+   "text": "boş değerli sütun kuralı",
+   "ids": [
+    69488,
+    104830,
+    72846,
+    25727,
+    57114,
+    26801
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.3:value": {
+   "text": "veri tablosunda gereksiz boş alan bırakma",
+   "ids": [
+    71678,
+    108249,
+    42140,
+    26056,
+    168182,
+    25819,
+    69488,
+    34221,
+    60555,
+    25978
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.3:exact": {
+   "text": "gereksiz boş alan bırakma",
+   "ids": [
+    168182,
+    25819,
+    69488,
+    34221,
+    60555,
+    25978
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.3:paraphrase": {
+   "text": "tabloda anlamı olmayan eksik kolon tutma",
+   "ids": [
+    108249,
+    26056,
+    159795,
+    74704,
+    135522,
+    61944,
+    28386,
+    25978
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.3:cross": {
+   "text": "数据表里不要保留没有意义的空字段",
+   "ids": [
+    220211,
+    12293,
+    13523,
+    220440,
+    220678,
+    220030,
+    221336,
+    10165,
+    10610,
+    6671,
+    8803
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.4:key": {
+   "text": "hazırlık ortamı yenileme",
+   "ids": [
+    118360,
+    77519,
+    18835,
+    130645,
+    27482
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.4:value": {
+   "text": "deneme verisi her hafta baştan üretilir",
+   "ids": [
+    200953,
+    71678,
+    26430,
+    26242,
+    61057,
+    107981,
+    18776,
+    42799,
+    37177
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.4:exact": {
+   "text": "deneme verisi her hafta baştan",
+   "ids": [
+    200953,
+    71678,
+    26430,
+    26242,
+    61057,
+    107981,
+    18776
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.4:paraphrase": {
+   "text": "yalancı ortamdaki örnek kayıtlar dönemlik sıfırlanır",
+   "ids": [
+    127874,
+    33332,
+    174856,
+    26166,
+    80127,
+    67527,
+    25996,
+    50883,
+    27387,
+    138687,
+    109374
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.4:cross": {
+   "text": "시험 환경의 예시 데이터는 매주 초기화된다",
+   "ids": [
+    130697,
+    73951,
+    19131,
+    16587,
+    19819,
+    72242,
+    18763,
+    16044,
+    19642,
+    110019,
+    134617,
+    19484
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.5:key": {
+   "text": "parola yenileme ihmali",
+   "ids": [
+    101831,
+    130645,
+    27482,
+    51530,
+    26212
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.tr.5:value": {
+   "text": "eski parolaları aylarca değiştirmemek tehlikelidir",
+   "ids": [
+    49948,
+    101831,
+    27706,
+    26665,
+    154111,
+    75979,
+    69971,
+    25787,
+    200839,
+    74826
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.5:exact": {
+   "text": "eski parolaları aylarca değiştirmemek",
+   "ids": [
+    49948,
+    101831,
+    27706,
+    26665,
+    154111,
+    75979,
+    69971,
+    25787
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.5:paraphrase": {
+   "text": "şifreleri uzun süre aynı bırakmak sakıncalıdır",
+   "ids": [
+    103895,
+    196283,
+    25803,
+    46336,
+    50870,
+    45456,
+    60555,
+    29609,
+    29800,
+    83780,
+    179415
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.tr.5:cross": {
+   "text": "giữ nguyên mật khẩu suốt nhiều tháng là điều nguy hiểm",
+   "ids": [
+    64773,
+    51226,
+    92481,
+    77554,
+    115971,
+    33724,
+    38852,
+    27554,
+    36556,
+    36342,
+    85367
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.1:key": {
+   "text": "पृष्ठन संकेतक",
+   "ids": [
+    1088,
+    20384,
+    79930,
+    18949,
+    192960,
+    18986
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.1:value": {
+   "text": "सूची के अगले पृष्ठ का संकेतक उत्तर में लौटाओ",
+   "ids": [
+    144240,
+    27236,
+    97406,
+    30317,
+    1088,
+    20384,
+    79930,
+    29068,
+    192960,
+    18986,
+    68425,
+    27997,
+    1096,
+    20724,
+    64692,
+    20417
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.1:exact": {
+   "text": "अगले पृष्ठ का संकेतक",
+   "ids": [
+    97406,
+    30317,
+    1088,
+    20384,
+    79930,
+    29068,
+    192960,
+    18986
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.1:paraphrase": {
+   "text": "आगे वाले खंड की जानकारी वाला संकेत भेजो",
+   "ids": [
+    140848,
+    68273,
+    1068,
+    38514,
+    29288,
+    121607,
+    102726,
+    192960,
+    113165,
+    20646,
+    19336
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.1:cross": {
+   "text": "the response should carry a pointer to the next page of the list",
+   "ids": [
+    25719,
+    41925,
+    30078,
+    44479,
+    40,
+    145479,
+    25746,
+    25719,
+    29028,
+    30228,
+    25748,
+    25719,
+    28110
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.2:key": {
+   "text": "घड़ी दिशा नियम",
+   "ids": [
+    180293,
+    20150,
+    19698,
+    59313,
+    63294,
+    168891
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.2:value": {
+   "text": "अंतराल मापने के लिए एकरस घड़ी चुनो",
+   "ids": [
+    102491,
+    29591,
+    46762,
+    136183,
+    18985,
+    27236,
+    34381,
+    164052,
+    18948,
+    180293,
+    20150,
+    19698,
+    187577,
+    19336
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.2:exact": {
+   "text": "अंतराल मापने के लिए",
+   "ids": [
+    102491,
+    29591,
+    46762,
+    136183,
+    18985,
+    27236,
+    34381
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.2:paraphrase": {
+   "text": "समय दूरी नापने हेतु स्थिर गति वाला यंत्र रखो",
+   "ids": [
+    54771,
+    122126,
+    19698,
+    45882,
+    136183,
+    18985,
+    50078,
+    120222,
+    40341,
+    41677,
+    146907,
+    102726,
+    1093,
+    46844,
+    76310,
+    19336
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.2:cross": {
+   "text": "для замера интервалов берут равномерные часы",
+   "ids": [
+    27760,
+    55021,
+    25801,
+    80721,
+    33059,
+    182039,
+    84001,
+    18806,
+    100790,
+    30563,
+    27831,
+    132184
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.3:key": {
+   "text": "फ़ाइल संदर्भ रिसाव",
+   "ids": [
+    78911,
+    85054,
+    31488,
+    68535,
+    20551,
+    106898,
+    33507,
+    20275
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.3:value": {
+   "text": "खुली फ़ाइलों को काम के बाद बंद करना ज़रूरी है",
+   "ids": [
+    75841,
+    33228,
+    78911,
+    85054,
+    28888,
+    29463,
+    55404,
+    27236,
+    49671,
+    108402,
+    72382,
+    105388,
+    191541,
+    32484,
+    27572
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.3:exact": {
+   "text": "खुली फ़ाइलों को काम के बाद",
+   "ids": [
+    75841,
+    33228,
+    78911,
+    85054,
+    28888,
+    29463,
+    55404,
+    27236,
+    49671
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.3:paraphrase": {
+   "text": "प्रयोग पश्चात उपयोग में आई वस्तुएँ सदैव मूँद दें",
+   "ids": [
+    102769,
+    1088,
+    65190,
+    30111,
+    74124,
+    27997,
+    84934,
+    192054,
+    147842,
+    80685,
+    18945,
+    20275,
+    103066,
+    20218,
+    19282,
+    161379
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.3:cross": {
+   "text": "los recursos abiertos deben cerrarse tras terminar el trabajo",
+   "ids": [
+    26359,
+    50977,
+    119474,
+    18743,
+    78892,
+    166780,
+    25907,
+    32608,
+    125687,
+    25822,
+    43670
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.4:key": {
+   "text": "संकलन संचय सफ़ाई",
+   "ids": [
+    31488,
+    120769,
+    18949,
+    31488,
+    20002,
+    19624,
+    165781,
+    20150,
+    79968
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.4:value": {
+   "text": "पुरानी संकलन कैश को नियमित रूप से मिटाओ",
+   "ids": [
+    69114,
+    46474,
+    31488,
+    120769,
+    18949,
+    53929,
+    19876,
+    29463,
+    168891,
+    29475,
+    44362,
+    29538,
+    52393,
+    64692,
+    20417
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.4:exact": {
+   "text": "पुरानी संकलन कैश को",
+   "ids": [
+    69114,
+    46474,
+    31488,
+    120769,
+    18949,
+    53929,
+    19876,
+    29463
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.4:paraphrase": {
+   "text": "पिछली बार की बनी हुई संग्रहित प्रतियाँ हटाओ",
+   "ids": [
+    61017,
+    20442,
+    33228,
+    69953,
+    29288,
+    60509,
+    19698,
+    77278,
+    202173,
+    29475,
+    53326,
+    28044,
+    20218,
+    1103,
+    64692,
+    20417
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.4:cross": {
+   "text": "ไฟล์แคชจากการคอมไพล์ครั้งก่อนควรลบทิ้ง",
+   "ids": [
+    1911,
+    18885,
+    80438,
+    168352,
+    18889,
+    95557,
+    149228,
+    18870,
+    18888,
+    62803,
+    18891,
+    55508,
+    73264,
+    93647,
+    19098,
+    65096,
+    113937
+   ],
+   "n_pieces_full": 17,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.5:key": {
+   "text": "वाइल्कार्ड आयात निषेध",
+   "ids": [
+    43745,
+    95360,
+    18983,
+    35101,
+    48234,
+    160435,
+    19697,
+    34766,
+    19974,
+    18985,
+    19696
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.hi.5:value": {
+   "text": "सब कुछ आयात करने वाला तारांकन मत लगाओ",
+   "ids": [
+    52266,
+    56806,
+    160435,
+    19697,
+    43074,
+    102726,
+    206135,
+    141873,
+    18949,
+    86156,
+    92773,
+    20417
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.5:exact": {
+   "text": "तारांकन मत लगाओ",
+   "ids": [
+    206135,
+    141873,
+    18949,
+    86156,
+    92773,
+    20417
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.5:paraphrase": {
+   "text": "सारे नाम एक साथ शामिल हों ऐसा चिह्न न लगाएँ",
+   "ids": [
+    127879,
+    18985,
+    52655,
+    31040,
+    42221,
+    86462,
+    131201,
+    109802,
+    93752,
+    19795,
+    93291,
+    1086,
+    92773,
+    147842
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.hi.5:cross": {
+   "text": "すべての名前を一括で取り込む記号は使わない",
+   "ids": [
+    113373,
+    221695,
+    4388,
+    241062,
+    4345,
+    240825,
+    13212,
+    4370,
+    229854,
+    4353,
+    240133,
+    66272
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.1:key": {
+   "text": "renovación de líder",
+   "ids": [
+    184664,
+    27933,
+    25718,
+    55110
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.1:value": {
+   "text": "el nodo elegido renueva su permiso cada pocos segundos",
+   "ids": [
+    25822,
+    207553,
+    135663,
+    29151,
+    26092,
+    26247,
+    25823,
+    74007,
+    18741,
+    32637,
+    112823,
+    110967
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.1:exact": {
+   "text": "renueva su permiso cada pocos",
+   "ids": [
+    29151,
+    26092,
+    26247,
+    25823,
+    74007,
+    18741,
+    32637,
+    112823
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.1:paraphrase": {
+   "text": "un anfitrión escogido prolonga turno periódicamente",
+   "ids": [
+    25755,
+    77430,
+    52873,
+    32882,
+    181602,
+    113313,
+    18741,
+    75193,
+    18744,
+    96567,
+    29651,
+    30155,
+    46015
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.1:cross": {
+   "text": "선출된 노드는 주기적으로 자기 권한을 연장한다",
+   "ids": [
+    190724,
+    20081,
+    15678,
+    74474,
+    16763,
+    19058,
+    37004,
+    99125,
+    15488,
+    19911,
+    19115,
+    194961,
+    34267
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.2:key": {
+   "text": "guardado automático de borradores",
+   "ids": [
+    82867,
+    27241,
+    167612,
+    25718,
+    29084,
+    47864,
+    26459
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.2:value": {
+   "text": "los textos incompletos se guardan solos cada minuto",
+   "ids": [
+    26359,
+    98434,
+    70509,
+    27703,
+    40805,
+    25768,
+    82867,
+    18776,
+    174744,
+    32637,
+    80443
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.2:exact": {
+   "text": "los textos incompletos se guardan solos",
+   "ids": [
+    26359,
+    98434,
+    70509,
+    27703,
+    40805,
+    25768,
+    82867,
+    18776,
+    174744
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.2:paraphrase": {
+   "text": "escritos a medias quedan archivados sin más trámite",
+   "ids": [
+    170134,
+    40,
+    109970,
+    176190,
+    69558,
+    27121,
+    26757,
+    28194,
+    209290,
+    26026
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.2:cross": {
+   "text": "書きかけの文書は毎分自動的に控えられる",
+   "ids": [
+    240895,
+    149361,
+    18954,
+    225731,
+    4353,
+    8827,
+    5397,
+    242143,
+    4349,
+    243004,
+    71380
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.3:key": {
+   "text": "normalización de zonas horarias",
+   "ids": [
+    200433,
+    160459,
+    32882,
+    25718,
+    78634,
+    41660,
+    93003
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.3:value": {
+   "text": "toda hora se expresa en formato universal coordinado",
+   "ids": [
+    42018,
+    41660,
+    25768,
+    67438,
+    18744,
+    25757,
+    61863,
+    42409,
+    42319,
+    26126
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.3:exact": {
+   "text": "formato universal coordinado",
+   "ids": [
+    61863,
+    42409,
+    42319,
+    26126
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.3:paraphrase": {
+   "text": "cada instante aparece escrito con la escala mundial",
+   "ids": [
+    32637,
+    49668,
+    18738,
+    82475,
+    74033,
+    25780,
+    25762,
+    82277,
+    41204
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.3:cross": {
+   "text": "所有时刻都按世界协调时间格式记录",
+   "ids": [
+    220035,
+    224266,
+    13413,
+    7732,
+    220010,
+    223871,
+    220059,
+    221625,
+    220653
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.4:key": {
+   "text": "apagado ordenado",
+   "ids": [
+    202613,
+    26126,
+    44822,
+    26126
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.4:value": {
+   "text": "el servicio termina las tareas pendientes antes de cerrar",
+   "ids": [
+    25822,
+    50439,
+    103811,
+    26682,
+    164881,
+    31449,
+    78464,
+    37453,
+    25718,
+    166780
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.4:exact": {
+   "text": "termina las tareas pendientes antes",
+   "ids": [
+    103811,
+    26682,
+    164881,
+    31449,
+    78464,
+    37453
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.4:paraphrase": {
+   "text": "un proceso remata lo pendiente y luego se detiene",
+   "ids": [
+    25755,
+    49760,
+    31737,
+    25767,
+    26291,
+    31449,
+    53411,
+    64,
+    51871,
+    25768,
+    83609,
+    26666
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.4:cross": {
+   "text": "процесс завершает оставшиеся задачи перед остановкой",
+   "ids": [
+    91825,
+    68192,
+    91203,
+    84933,
+    52607,
+    26450,
+    128794,
+    48006,
+    210218,
+    32646
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.5:key": {
+   "text": "limpieza de ramas fusionadas",
+   "ids": [
+    126592,
+    25718,
+    159744,
+    57254,
+    28542
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.es.5:value": {
+   "text": "nunca conserves ramas ya integradas en el repositorio",
+   "ids": [
+    48840,
+    145940,
+    18743,
+    159744,
+    26264,
+    167809,
+    18743,
+    25757,
+    25822,
+    65159,
+    46880,
+    18741
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.5:exact": {
+   "text": "ramas ya integradas en el",
+   "ids": [
+    159744,
+    26264,
+    167809,
+    18743,
+    25757,
+    25822
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.5:paraphrase": {
+   "text": "no mantengas líneas trabajo previamente unidas al tronco",
+   "ids": [
+    25949,
+    53935,
+    37668,
+    117956,
+    43670,
+    168572,
+    119820,
+    25763,
+    204254,
+    18741
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.es.5:cross": {
+   "text": "branches already merged into the trunk must not be kept around",
+   "ids": [
+    72406,
+    35762,
+    83221,
+    27712,
+    25719,
+    113248,
+    30985,
+    26096,
+    25809,
+    51777,
+    30338
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.1:key": {
+   "text": "Prüfsummenkontrolle",
+   "ids": [
+    100672,
+    30990,
+    186705,
+    117313,
+    101328,
+    25741
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.1:value": {
+   "text": "jedes heruntergeladene Artefakt wird gegen seinen Hash geprüft",
+   "ids": [
+    101751,
+    162800,
+    30690,
+    34372,
+    18738,
+    34373,
+    163144,
+    31834,
+    39996,
+    56638,
+    93257,
+    186966,
+    84452,
+    26236
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.1:exact": {
+   "text": "gegen seinen Hash geprüft",
+   "ids": [
+    39996,
+    56638,
+    93257,
+    186966,
+    84452,
+    26236
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.1:paraphrase": {
+   "text": "herangeholte Dateien kontrolliert man mittels Fingerabdruck",
+   "ids": [
+    178692,
+    84181,
+    34944,
+    18738,
+    164259,
+    25700,
+    210527,
+    26523,
+    26011,
+    185259,
+    62456,
+    115204,
+    50566
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.1:cross": {
+   "text": "取得した成果物は必ず指紋値と照合する",
+   "ids": [
+    220275,
+    29130,
+    223145,
+    9663,
+    4353,
+    240315,
+    7730,
+    10897,
+    5156,
+    4346,
+    9552,
+    5724,
+    28133
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.2:key": {
+   "text": "verzögertes Laden vermeiden",
+   "ids": [
+    51969,
+    30181,
+    37610,
+    18743,
+    95072,
+    204133
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.2:value": {
+   "text": "das Nachladen großer Datenmengen blockiert die Oberfläche",
+   "ids": [
+    27018,
+    28930,
+    119156,
+    130023,
+    64138,
+    204228,
+    25700,
+    34371,
+    31226,
+    26083,
+    40030,
+    91095
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.2:exact": {
+   "text": "Nachladen großer Datenmengen",
+   "ids": [
+    28930,
+    119156,
+    130023,
+    64138,
+    204228,
+    25700
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.2:paraphrase": {
+   "text": "holweises Nachziehen umfangreicher Inhalte friert eine Maske ein",
+   "ids": [
+    28344,
+    43827,
+    18743,
+    28930,
+    175252,
+    118645,
+    94995,
+    18836,
+    192252,
+    187242,
+    28931,
+    28611,
+    138016,
+    26440
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.2:cross": {
+   "text": "큰 내용을 필요할 때 불러오면 화면이 멈춘다",
+   "ids": [
+    17036,
+    161156,
+    53275,
+    20811,
+    15859,
+    188416,
+    18747,
+    19130,
+    150636,
+    18750,
+    16059,
+    20170,
+    19484
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.3:key": {
+   "text": "Benennung von Messwerten",
+   "ids": [
+    198499,
+    47507,
+    26957,
+    30542,
+    146386,
+    18776
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.3:value": {
+   "text": "alle Kennzahlen tragen einen klaren einheitlichen Namen",
+   "ids": [
+    28597,
+    36359,
+    81410,
+    25700,
+    137338,
+    32771,
+    162988,
+    18776,
+    148188,
+    34523,
+    51705
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.3:exact": {
+   "text": "klaren einheitlichen Namen",
+   "ids": [
+    162988,
+    18776,
+    148188,
+    34523,
+    51705
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.3:paraphrase": {
+   "text": "sämtliche Metriken erhalten eine deutliche gemeinsame Bezeichnung",
+   "ids": [
+    209081,
+    34513,
+    63800,
+    27122,
+    64204,
+    28611,
+    108193,
+    18738,
+    207745,
+    164483
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.3:cross": {
+   "text": "все метрики получают ясное единообразное имя",
+   "ids": [
+    28989,
+    144804,
+    25957,
+    64224,
+    28882,
+    111995,
+    18805,
+    189089,
+    94133,
+    30746,
+    93318
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.4:key": {
+   "text": "blaugrüne Bereitstellung",
+   "ids": [
+    70105,
+    26072,
+    44654,
+    52233,
+    43582,
+    44235
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.4:value": {
+   "text": "die neue Fassung läuft neben der alten bevor umgeschaltet wird",
+   "ids": [
+    26083,
+    48002,
+    112775,
+    25910,
+    173153,
+    56579,
+    26065,
+    75759,
+    87708,
+    140603,
+    47075,
+    94229,
+    31834
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.4:exact": {
+   "text": "neben der alten bevor umgeschaltet",
+   "ids": [
+    56579,
+    26065,
+    75759,
+    87708,
+    140603,
+    47075,
+    94229
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.4:paraphrase": {
+   "text": "frische Ausgabe arbeitet parallel zur Vorversion vor dem Wechsel",
+   "ids": [
+    153936,
+    18738,
+    151183,
+    167439,
+    62432,
+    31796,
+    28938,
+    120796,
+    28938,
+    26693,
+    82410
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.4:cross": {
+   "text": "la versión fresca corre junto a la anterior antes del cambio",
+   "ids": [
+    25762,
+    70298,
+    162125,
+    35415,
+    47118,
+    40,
+    25762,
+    43262,
+    37453,
+    25929,
+    52778
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.5:key": {
+   "text": "Wiederherstellungsübung",
+   "ids": [
+    41692,
+    193183,
+    184613,
+    25859,
+    18743,
+    50614,
+    25910
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.de.5:value": {
+   "text": "wertlos bleibt jedes Backup ohne geübtes Wiedereinspielen",
+   "ids": [
+    70809,
+    30132,
+    112821,
+    101751,
+    71854,
+    46952,
+    26239,
+    50614,
+    31813,
+    41692,
+    84056,
+    197278
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.5:exact": {
+   "text": "ohne geübtes Wiedereinspielen",
+   "ids": [
+    46952,
+    26239,
+    50614,
+    31813,
+    41692,
+    84056,
+    197278
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.5:paraphrase": {
+   "text": "eine geborgte Datenmenge braucht zuvor getestetes Zurückladen",
+   "ids": [
+    28611,
+    111092,
+    48504,
+    25772,
+    64138,
+    204228,
+    18738,
+    121127,
+    118466,
+    198505,
+    38770,
+    51994,
+    119156
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.de.5:cross": {
+   "text": "bản lưu chỉ có giá trị khi quy trình khôi phục đã được tập dượt",
+   "ids": [
+    40262,
+    62153,
+    34979,
+    27536,
+    32569,
+    45567,
+    30802,
+    35599,
+    40260,
+    122613,
+    18742,
+    56787,
+    30569,
+    29239,
+    44076,
+    45917,
+    21844,
+    18779
+   ],
+   "n_pieces_full": 18,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.1:key": {
+   "text": "seuil du disjoncteur",
+   "ids": [
+    30107,
+    25715,
+    25993,
+    26111,
+    30570,
+    80869,
+    25717
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.1:value": {
+   "text": "cinq échecs consécutifs ouvrent le circuit pendant un instant",
+   "ids": [
+    65492,
+    206921,
+    18743,
+    26428,
+    30270,
+    29987,
+    30990,
+    126768,
+    31877,
+    25793,
+    51715,
+    42895,
+    25755,
+    49668
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.1:exact": {
+   "text": "cinq échecs consécutifs ouvrent",
+   "ids": [
+    65492,
+    206921,
+    18743,
+    26428,
+    30270,
+    29987,
+    30990,
+    126768,
+    31877
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.1:paraphrase": {
+   "text": "des ratés successifs déclenchent la coupure brièvement",
+   "ids": [
+    25897,
+    32613,
+    26086,
+    30260,
+    47868,
+    164016,
+    32531,
+    25731,
+    25762,
+    47476,
+    26099,
+    50260,
+    160656
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.1:cross": {
+   "text": "пять неудач подряд размыкают контур на время",
+   "ids": [
+    106577,
+    190119,
+    18791,
+    163614,
+    27373,
+    28248,
+    25884,
+    28882,
+    28024,
+    38957,
+    25825,
+    36268
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.2:key": {
+   "text": "tenue du journal des versions",
+   "ids": [
+    113539,
+    25993,
+    33676,
+    25897,
+    51490
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.2:value": {
+   "text": "chaque livraison ajoute une ligne dans l'historique public",
+   "ids": [
+    44442,
+    77339,
+    167669,
+    26699,
+    40796,
+    26945,
+    51,
+    8,
+    73591,
+    27622
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.2:exact": {
+   "text": "ajoute une ligne dans l'historique",
+   "ids": [
+    167669,
+    26699,
+    40796,
+    26945,
+    51,
+    8,
+    73591
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.2:paraphrase": {
+   "text": "toute mise à disposition note un item au registre ouvert",
+   "ids": [
+    42407,
+    47407,
+    102,
+    87458,
+    32950,
+    25755,
+    37674,
+    26151,
+    75246,
+    54844
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.2:cross": {
+   "text": "公開履歴には納品ごとに一つの項目が追記される",
+   "ids": [
+    221232,
+    243111,
+    32809,
+    247640,
+    240187,
+    4349,
+    4819,
+    111553,
+    221469,
+    4318,
+    247479,
+    38783
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.3:key": {
+   "text": "encodage universel fixé",
+   "ids": [
+    28050,
+    29627,
+    26048,
+    55873,
+    18739,
+    34794,
+    18777
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.3:value": {
+   "text": "tous les textes utilisent le codage universel sans exception",
+   "ids": [
+    34801,
+    26075,
+    126753,
+    163432,
+    25793,
+    157835,
+    26048,
+    55873,
+    18739,
+    33644,
+    56267
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.3:exact": {
+   "text": "codage universel sans exception",
+   "ids": [
+    157835,
+    26048,
+    55873,
+    18739,
+    33644,
+    56267
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.3:paraphrase": {
+   "text": "chaque chaîne emploie un format d'écriture international partout",
+   "ids": [
+    44442,
+    100623,
+    63053,
+    18738,
+    25755,
+    35372,
+    43,
+    8,
+    134805,
+    28713,
+    120510
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.3:cross": {
+   "text": "모든 문자열은 예외 없이 국제 표준 부호 체계를 쓴다",
+   "ids": [
+    46483,
+    154750,
+    19617,
+    19373,
+    16587,
+    20731,
+    93754,
+    60178,
+    119550,
+    16212,
+    19781,
+    171082,
+    19581,
+    16494,
+    19484
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.4:key": {
+   "text": "quota mémoire par client",
+   "ids": [
+    112137,
+    97705,
+    25799,
+    40620
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.4:value": {
+   "text": "chaque locataire reçoit une part fixe de mémoire vive",
+   "ids": [
+    44442,
+    171814,
+    96480,
+    127228,
+    26699,
+    26191,
+    137791,
+    25718,
+    97705,
+    60347
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.4:exact": {
+   "text": "une part fixe de mémoire vive",
+   "ids": [
+    26699,
+    26191,
+    137791,
+    25718,
+    97705,
+    60347
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.4:paraphrase": {
+   "text": "tous les résidents obtiennent leur portion figée en ram",
+   "ids": [
+    34801,
+    26075,
+    187781,
+    18743,
+    192368,
+    77022,
+    34913,
+    56160,
+    30486,
+    27246,
+    25757,
+    29856
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.4:cross": {
+   "text": "每个租户都分得固定大小的运行内存",
+   "ids": [
+    220339,
+    232145,
+    13413,
+    5397,
+    7262,
+    220849,
+    220803,
+    10165,
+    220709,
+    226012
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.5:key": {
+   "text": "plan de retour arrière",
+   "ids": [
+    27908,
+    25718,
+    51500,
+    94619
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.fr.5:value": {
+   "text": "une mise à jour sans procédure de retour est interdite",
+   "ids": [
+    26699,
+    47407,
+    102,
+    29093,
+    33644,
+    141793,
+    25718,
+    51500,
+    25886,
+    194073,
+    18738
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.5:exact": {
+   "text": "sans procédure de retour",
+   "ids": [
+    33644,
+    141793,
+    25718,
+    51500
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.5:paraphrase": {
+   "text": "livrer évolution faute voie repli devient banni",
+   "ids": [
+    43978,
+    18836,
+    100530,
+    107338,
+    91163,
+    32568,
+    18742,
+    69738,
+    59479,
+    18742
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.fr.5:cross": {
+   "text": "shipping an upgrade without a prepared fallback route is banned",
+   "ids": [
+    56944,
+    25725,
+    75060,
+    31765,
+    40,
+    56212,
+    31117,
+    32951,
+    35930,
+    25790,
+    90716
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.1:key": {
+   "text": "إعادة ملء الدلو",
+   "ids": [
+    74090,
+    30447,
+    19964,
+    27790,
+    32146
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.1:value": {
+   "text": "تُملأ الحصص بمعدل ثابت لمنع الاندفاع المفاجئ",
+   "ids": [
+    54215,
+    27357,
+    20295,
+    153061,
+    19651,
+    135296,
+    94633,
+    66070,
+    71618,
+    19307,
+    180838,
+    36737,
+    62406,
+    29180,
+    19852
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.1:exact": {
+   "text": "تُملأ الحصص بمعدل ثابت",
+   "ids": [
+    54215,
+    27357,
+    20295,
+    153061,
+    19651,
+    135296,
+    94633,
+    66070
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.1:paraphrase": {
+   "text": "تُجدد القيمة بوتيرة منتظمة كي لا تندفع دفعة واحدة",
+   "ids": [
+    54215,
+    38776,
+    19142,
+    133811,
+    203911,
+    28195,
+    34198,
+    49033,
+    82728,
+    29368,
+    142768,
+    37079,
+    80132,
+    19001,
+    52237
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.1:cross": {
+   "text": "공급 한도는 일정한 속도로 다시 채워져 일시에 몰리지 않는다",
+   "ids": [
+    71120,
+    17229,
+    89977,
+    163976,
+    19911,
+    16371,
+    79328,
+    60871,
+    16870,
+    19874,
+    20148,
+    16681,
+    78186,
+    16084,
+    93439,
+    101348
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.2:key": {
+   "text": "تنقية المدخلات",
+   "ids": [
+    107474,
+    25971,
+    35566,
+    183345,
+    19054
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.2:value": {
+   "text": "كل نص وارد يُنقّى قبل استخدامه",
+   "ids": [
+    31940,
+    54670,
+    58388,
+    44814,
+    181347,
+    162780,
+    32769,
+    178050
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.2:exact": {
+   "text": "كل نص وارد يُنقّى",
+   "ids": [
+    31940,
+    54670,
+    58388,
+    44814,
+    181347,
+    162780
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.2:paraphrase": {
+   "text": "أي محتوى قادم يُنظَّف أولاً ثم يُعالج",
+   "ids": [
+    31190,
+    64528,
+    34765,
+    126314,
+    18965,
+    44814,
+    19055,
+    19915,
+    43820,
+    19222,
+    145372,
+    41772,
+    44814,
+    81982,
+    19346
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.2:cross": {
+   "text": "入ってきた文字列は処理の前に必ず浄化する",
+   "ids": [
+    240096,
+    4344,
+    60749,
+    245908,
+    4353,
+    240204,
+    4352,
+    5442,
+    4349,
+    240315,
+    246853,
+    28133
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.3:key": {
+   "text": "صيغة التاريخ الموحد",
+   "ids": [
+    797,
+    163338,
+    55440,
+    149079,
+    27478
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.3:value": {
+   "text": "التواريخ تُكتب بصيغة عالمية واحدة",
+   "ids": [
+    207642,
+    34945,
+    54215,
+    50805,
+    57270,
+    163338,
+    131283,
+    52237
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.3:exact": {
+   "text": "التواريخ تُكتب بصيغة عالمية",
+   "ids": [
+    207642,
+    34945,
+    54215,
+    50805,
+    57270,
+    163338,
+    131283
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.3:paraphrase": {
+   "text": "المدد الزمنية تُسجَّل بشكل موحَّد دولياً",
+   "ids": [
+    35566,
+    19142,
+    124405,
+    25971,
+    54215,
+    19117,
+    19346,
+    43820,
+    18924,
+    39708,
+    30425,
+    18966,
+    43820,
+    19142,
+    32422,
+    45378
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.3:cross": {
+   "text": "las marcas de tiempo se registran con un formato mundial único",
+   "ids": [
+    26682,
+    79502,
+    25718,
+    39158,
+    25768,
+    135999,
+    18776,
+    25780,
+    25755,
+    61863,
+    41204,
+    58442
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.4:key": {
+   "text": "تأخر النسخة المقروءة",
+   "ids": [
+    35887,
+    29570,
+    143356,
+    38196,
+    26660,
+    19964,
+    19001
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.4:value": {
+   "text": "القراءة من النسخة الاحتياطية تتأخر ثوانٍ عن الأصل",
+   "ids": [
+    138281,
+    26044,
+    143356,
+    55733,
+    126538,
+    25971,
+    156366,
+    29570,
+    787,
+    27835,
+    19432,
+    28086,
+    93049
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.4:exact": {
+   "text": "تتأخر ثوانٍ عن الأصل",
+   "ids": [
+    156366,
+    29570,
+    787,
+    27835,
+    19432,
+    28086,
+    93049
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.4:paraphrase": {
+   "text": "الاطلاع على الظل يتأخر قليلاً مقارنة بالرئيسي",
+   "ids": [
+    116439,
+    79283,
+    26850,
+    64133,
+    18924,
+    185775,
+    29570,
+    188344,
+    110527,
+    132844,
+    31386,
+    18832
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.4:cross": {
+   "text": "чтение с резервного узла отстаёт на несколько секунд",
+   "ids": [
+    209801,
+    111694,
+    18805,
+    539,
+    190132,
+    27407,
+    53938,
+    25845,
+    26375,
+    26478,
+    41145,
+    25825,
+    52978,
+    152649
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.5:key": {
+   "text": "منع الإسكات الصامتة",
+   "ids": [
+    69000,
+    40409,
+    45025,
+    28632,
+    63919,
+    19001
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ar.5:value": {
+   "text": "لا تبتلع الأخطاء بصمت أبداً",
+   "ids": [
+    29368,
+    36391,
+    39514,
+    19307,
+    46307,
+    69828,
+    57270,
+    34691,
+    127670,
+    29857
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.5:exact": {
+   "text": "لا تبتلع الأخطاء بصمت",
+   "ids": [
+    29368,
+    36391,
+    39514,
+    19307,
+    46307,
+    69828,
+    57270,
+    34691
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.5:paraphrase": {
+   "text": "إخفاء الحالات الاستثنائية دون أثر ممنوع",
+   "ids": [
+    145754,
+    66845,
+    106674,
+    36308,
+    19448,
+    107213,
+    19001,
+    39966,
+    158218,
+    145729
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ar.5:cross": {
+   "text": "绝不能毫无痕迹地吞掉异常情况",
+   "ids": [
+    11133,
+    220185,
+    231895,
+    235872,
+    6192,
+    5742,
+    7801,
+    222139,
+    220125
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.1:key": {
+   "text": "tiêu đề giới hạn tần suất",
+   "ids": [
+    48585,
+    44102,
+    42182,
+    66644,
+    59,
+    29845,
+    84649
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.1:value": {
+   "text": "mỗi phản hồi kèm theo hạn mức còn lại cho khách",
+   "ids": [
+    57406,
+    85088,
+    71002,
+    119194,
+    35332,
+    66644,
+    61261,
+    39290,
+    35569,
+    27566,
+    38995
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.1:exact": {
+   "text": "hạn mức còn lại cho khách",
+   "ids": [
+    66644,
+    61261,
+    39290,
+    35569,
+    27566,
+    38995
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.1:paraphrase": {
+   "text": "phần trả về luôn thông báo số lượt vẫn dùng được",
+   "ids": [
+    42978,
+    64472,
+    32733,
+    56720,
+    36387,
+    43390,
+    31949,
+    77375,
+    49657,
+    46737,
+    29239
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.1:cross": {
+   "text": "応答には呼び出し側に使える残り回数が含まれる",
+   "ids": [
+    242962,
+    32809,
+    247557,
+    5189,
+    4349,
+    240533,
+    240565,
+    231059,
+    4318,
+    240045,
+    59432
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.2:key": {
+   "text": "chế độ chạy thử",
+   "ids": [
+    55116,
+    30670,
+    80848,
+    89327
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.2:value": {
+   "text": "chạy thử sẽ không ghi thay đổi thật vào kho dữ liệu",
+   "ids": [
+    80848,
+    89327,
+    33352,
+    29675,
+    68188,
+    50291,
+    52443,
+    63481,
+    33316,
+    34752,
+    108529,
+    50478
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.2:exact": {
+   "text": "sẽ không ghi thay đổi thật",
+   "ids": [
+    33352,
+    29675,
+    68188,
+    50291,
+    52443,
+    63481
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.2:paraphrase": {
+   "text": "bản diễn tập chẳng hề chạm tới nơi cất giữ thực tế",
+   "ids": [
+    40262,
+    50579,
+    44076,
+    97089,
+    170600,
+    167570,
+    45695,
+    53355,
+    42,
+    28053,
+    64773,
+    38736,
+    42642
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.2:cross": {
+   "text": "der Probelauf schreibt nie in den echten Datenspeicher",
+   "ids": [
+    26065,
+    73030,
+    65161,
+    157341,
+    26893,
+    25716,
+    26226,
+    102626,
+    18776,
+    64138,
+    27653,
+    32540,
+    28481
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.3:key": {
+   "text": "phình to chỉ mục",
+   "ids": [
+    26035,
+    46064,
+    18825,
+    25746,
+    34979,
+    58341
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.3:value": {
+   "text": "chỉ mục phình ra thì cần dựng lại cho gọn",
+   "ids": [
+    34979,
+    58341,
+    26035,
+    46064,
+    18825,
+    26560,
+    39012,
+    40555,
+    56281,
+    35569,
+    27566,
+    146609
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.3:exact": {
+   "text": "chỉ mục phình ra thì cần",
+   "ids": [
+    34979,
+    58341,
+    26035,
+    46064,
+    18825,
+    26560,
+    39012,
+    40555
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.3:paraphrase": {
+   "text": "cấu trúc tra cứu ngày càng lớn, nên tái tổ chức ngắn",
+   "ids": [
+    104626,
+    101303,
+    26192,
+    58517,
+    33469,
+    75218,
+    45290,
+    13,
+    39351,
+    114301,
+    38118,
+    44136,
+    115031
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.3:cross": {
+   "text": "раздувшийся индекс следует перестроить заново",
+   "ids": [
+    27373,
+    26684,
+    160583,
+    130157,
+    88463,
+    29819,
+    31588,
+    163339,
+    155633,
+    182039,
+    18822
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.4:key": {
+   "text": "phiên hết hạn",
+   "ids": [
+    77883,
+    60248,
+    66644
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.4:value": {
+   "text": "phiên làm việc tự đóng sau nửa giờ không thao tác",
+   "ids": [
+    77883,
+    33037,
+    34750,
+    42274,
+    77029,
+    30539,
+    158033,
+    51087,
+    29675,
+    90196,
+    43478
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.4:exact": {
+   "text": "tự đóng sau nửa giờ",
+   "ids": [
+    42274,
+    77029,
+    30539,
+    158033,
+    51087
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.4:paraphrase": {
+   "text": "một lượt truy cập máy sẽ ngừng khi nghỉ ngơi lâu",
+   "ids": [
+    29202,
+    77375,
+    44714,
+    63900,
+    37359,
+    33352,
+    163366,
+    30802,
+    88188,
+    26025,
+    36879,
+    72734
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.4:cross": {
+   "text": "조작이 없으면 작업 세션은 삼십 분 뒤에 저절로 닫힌다",
+   "ids": [
+    128221,
+    18750,
+    16557,
+    79087,
+    89473,
+    16347,
+    21038,
+    19373,
+    16309,
+    20970,
+    16214,
+    15820,
+    18962,
+    16718,
+    21127,
+    19486,
+    15741,
+    20570,
+    19484
+   ],
+   "n_pieces_full": 19,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.5:key": {
+   "text": "cách ly kiểm thử đầu cuối",
+   "ids": [
+    36550,
+    32151,
+    62826,
+    89327,
+    33717,
+    62054
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.vi.5:value": {
+   "text": "kiểm thử đầu cuối chập chờn thì phải cách ly khỏi nhánh chính",
+   "ids": [
+    62826,
+    89327,
+    33717,
+    62054,
+    25771,
+    33010,
+    116989,
+    18776,
+    39012,
+    36946,
+    36550,
+    32151,
+    83754,
+    26378,
+    26280,
+    18825,
+    35218
+   ],
+   "n_pieces_full": 17,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.5:exact": {
+   "text": "chập chờn thì phải cách ly",
+   "ids": [
+    25771,
+    33010,
+    116989,
+    18776,
+    39012,
+    36946,
+    36550,
+    32151
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.5:paraphrase": {
+   "text": "bài xác nhận tổng thể bất ổn nên bị cô lập tách rời tuyến chủ lực",
+   "ids": [
+    44687,
+    61750,
+    40382,
+    47872,
+    31684,
+    49881,
+    117229,
+    39351,
+    34321,
+    38111,
+    55165,
+    194399,
+    141383,
+    78680,
+    38512,
+    50596
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.vi.5:cross": {
+   "text": "flaky end to end checks must be isolated from the mainline",
+   "ids": [
+    195536,
+    18893,
+    27374,
+    25746,
+    27374,
+    110957,
+    30985,
+    25809,
+    91574,
+    26093,
+    25719,
+    28494,
+    26846
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.1:key": {
+   "text": "дарааллын даралт",
+   "ids": [
+    77063,
+    156447,
+    18794,
+    131341,
+    38594
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.1:value": {
+   "text": "хэт ачаалалд ирсэн ажлыг түр саатуулна",
+   "ids": [
+    172395,
+    135213,
+    121787,
+    69419,
+    18795,
+    146851,
+    174821,
+    52641,
+    146662,
+    54128,
+    43611
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.1:exact": {
+   "text": "хэт ачаалалд ирсэн ажлыг",
+   "ids": [
+    172395,
+    135213,
+    121787,
+    69419,
+    18795,
+    146851,
+    174821
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.1:paraphrase": {
+   "text": "гэнэтийн ачааллын үед бүх ачааг богино зогсоолтод байрлуулна",
+   "ids": [
+    185369,
+    46951,
+    18794,
+    135213,
+    121787,
+    156447,
+    18794,
+    96403,
+    81937,
+    135213,
+    121787,
+    18816,
+    184893,
+    25820,
+    170740,
+    50921,
+    133790,
+    88878,
+    38094,
+    43611
+   ],
+   "n_pieces_full": 20,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.1:cross": {
+   "text": "при перегрузке входящую работу временно ставят на паузу",
+   "ids": [
+    26542,
+    29819,
+    53618,
+    19216,
+    27169,
+    118043,
+    18873,
+    82513,
+    71683,
+    74078,
+    25820,
+    72066,
+    29403,
+    25825,
+    93817,
+    29150
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.2:key": {
+   "text": "транслитерацийн дүрэм",
+   "ids": [
+    59728,
+    46873,
+    25801,
+    149704,
+    121770,
+    34182
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.2:value": {
+   "text": "кирилл үсгийг латин рүү хөрвүүлэхдээ нэг л хэлбэр сонгоно",
+   "ids": [
+    116460,
+    18817,
+    159432,
+    60526,
+    107696,
+    538,
+    28527,
+    80381,
+    18858,
+    60536,
+    78559,
+    45207,
+    533,
+    50261,
+    152855,
+    136128,
+    25820
+   ],
+   "n_pieces_full": 17,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.2:exact": {
+   "text": "латин рүү хөрвүүлэхдээ",
+   "ids": [
+    107696,
+    538,
+    28527,
+    80381,
+    18858,
+    60536,
+    78559
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.2:paraphrase": {
+   "text": "үндэсний бичгийг ромчлохдоо ганц загвар баримтална",
+   "ids": [
+    108791,
+    92671,
+    60526,
+    200409,
+    74896,
+    63278,
+    64304,
+    210275,
+    67820,
+    32084,
+    169562,
+    100089
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.2:cross": {
+   "text": "キリル文字を転写する際は表記を一つに揃える",
+   "ids": [
+    4409,
+    19165,
+    18956,
+    220846,
+    4388,
+    243769,
+    28133,
+    14163,
+    4353,
+    223368,
+    4388,
+    4819,
+    4342,
+    19194,
+    244157,
+    4381
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.3:key": {
+   "text": "түвшний бодлого",
+   "ids": [
+    37319,
+    18858,
+    49150,
+    18819,
+    201415
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.3:value": {
+   "text": "мэдээллийн түвшинг бүх орчинд ижил байлгана",
+   "ids": [
+    156392,
+    37319,
+    36896,
+    27927,
+    81937,
+    178005,
+    18795,
+    107083,
+    44437,
+    29181,
+    37450,
+    18796
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.3:exact": {
+   "text": "түвшинг бүх орчинд ижил",
+   "ids": [
+    37319,
+    36896,
+    27927,
+    81937,
+    178005,
+    18795,
+    107083,
+    44437
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.3:paraphrase": {
+   "text": "тэмдэглэлийн зэргийг газар бүрт адил тогтооно",
+   "ids": [
+    139220,
+    73773,
+    77285,
+    60526,
+    71942,
+    66106,
+    18806,
+    173069,
+    18817,
+    159400,
+    25820
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.3:cross": {
+   "text": "기록 수준은 모든 환경에서 동일하게 유지한다",
+   "ids": [
+    59494,
+    92580,
+    19373,
+    46483,
+    73951,
+    27739,
+    178365,
+    38917,
+    83120,
+    34267
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.4:key": {
+   "text": "яаралтай засварын зам",
+   "ids": [
+    120293,
+    198806,
+    110297,
+    59204,
+    201538,
+    60343
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.4:value": {
+   "text": "ноцтой алдааг богино замаар яаралтай засна",
+   "ids": [
+    26729,
+    89207,
+    203930,
+    163409,
+    77662,
+    184893,
+    25820,
+    164210,
+    26386,
+    120293,
+    198806,
+    110297,
+    59204,
+    25829
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.4:exact": {
+   "text": "богино замаар яаралтай",
+   "ids": [
+    184893,
+    25820,
+    164210,
+    26386,
+    120293,
+    198806,
+    110297
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.4:paraphrase": {
+   "text": "эндүү гэмтлийг түргэн шуурхай аргаар нөхнө",
+   "ids": [
+    143533,
+    28527,
+    154066,
+    71365,
+    52641,
+    137451,
+    206277,
+    46077,
+    70580,
+    26386,
+    98977,
+    18794,
+    19444
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.4:cross": {
+   "text": "ข้อผิดพลาดร้ายแรงได้รับการแก้ด่วนผ่านทางลัด",
+   "ids": [
+    135717,
+    88974,
+    175306,
+    180581,
+    69256,
+    117033,
+    109394,
+    18867,
+    18861,
+    42062,
+    59562,
+    38150,
+    19098,
+    32365
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.5:key": {
+   "text": "нууц үг давтахыг хориглоно",
+   "ids": [
+    165476,
+    18820,
+    133300,
+    50936,
+    57755,
+    134974,
+    105862,
+    50759,
+    25820
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.mn.5:value": {
+   "text": "өмнөх нууц үгийг дахин ашиглаж болохгүй",
+   "ids": [
+    82690,
+    19014,
+    165476,
+    18820,
+    133300,
+    18848,
+    32839,
+    136939,
+    90562,
+    18960,
+    80706,
+    37342
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.5:exact": {
+   "text": "өмнөх нууц үгийг дахин",
+   "ids": [
+    82690,
+    19014,
+    165476,
+    18820,
+    133300,
+    18848,
+    32839,
+    136939
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.5:paraphrase": {
+   "text": "нэвтрэх түлхүүрээ өмнөхөөсөө авч хэрэглэх хориотой",
+   "ids": [
+    175587,
+    32838,
+    188033,
+    86065,
+    108610,
+    19770,
+    82690,
+    19014,
+    91210,
+    33961,
+    102355,
+    46655,
+    67332,
+    105862,
+    27842,
+    203930
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.mn.5:cross": {
+   "text": "không được dùng lại mật khẩu cũ đã từng đặt",
+   "ids": [
+    29675,
+    29239,
+    46737,
+    35569,
+    92481,
+    77554,
+    34273,
+    30569,
+    60217,
+    51527
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.1:key": {
+   "text": "кольцо хеширования",
+   "ids": [
+    75659,
+    37104,
+    46556,
+    103147,
+    207600,
+    26626
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.1:value": {
+   "text": "узлы распределяют ключи по кругу стабильным способом",
+   "ids": [
+    53938,
+    26885,
+    202425,
+    26347,
+    28882,
+    144237,
+    18848,
+    25865,
+    92432,
+    18793,
+    85138,
+    70130,
+    51885,
+    54420
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.1:exact": {
+   "text": "распределяют ключи по кругу",
+   "ids": [
+    202425,
+    26347,
+    28882,
+    144237,
+    18848,
+    25865,
+    92432,
+    18793
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.1:paraphrase": {
+   "text": "серверы размещают идентификаторы равномерно на окружности",
+   "ids": [
+    169697,
+    18798,
+    51970,
+    134311,
+    171245,
+    44746,
+    100790,
+    30563,
+    25820,
+    25825,
+    43837,
+    97019
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.1:cross": {
+   "text": "各ノードは識別子を円環上に均等に配置する",
+   "ids": [
+    5722,
+    247716,
+    4353,
+    231612,
+    6665,
+    4388,
+    5317,
+    9935,
+    4826,
+    4349,
+    238638,
+    4349,
+    221281,
+    28133
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.2:key": {
+   "text": "пропуск линтера",
+   "ids": [
+    159904,
+    29523,
+    108366,
+    40771
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.2:value": {
+   "text": "запуск проверки стиля перед сборкой выявляет ошибки",
+   "ids": [
+    130511,
+    29523,
+    168682,
+    112456,
+    18873,
+    48006,
+    53462,
+    32646,
+    91128,
+    145965,
+    172130,
+    25957
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.2:exact": {
+   "text": "проверки стиля перед сборкой",
+   "ids": [
+    168682,
+    112456,
+    18873,
+    48006,
+    53462,
+    32646
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.2:paraphrase": {
+   "text": "анализ оформления до компиляции ловит огрехи",
+   "ids": [
+    97577,
+    204675,
+    26197,
+    34411,
+    44437,
+    18873,
+    28317,
+    189538,
+    57484,
+    46164,
+    25871,
+    28677
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.2:cross": {
+   "text": "빌드 전 서식 검사를 돌리면 오류가 드러난다",
+   "ids": [
+    16239,
+    19487,
+    16720,
+    189683,
+    171515,
+    19581,
+    15790,
+    18761,
+    19130,
+    16594,
+    20651,
+    19390,
+    128122,
+    179377
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.3:key": {
+   "text": "допуск расхождения часов",
+   "ids": [
+    172459,
+    29523,
+    30232,
+    126072,
+    74194
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.3:value": {
+   "text": "расхождение времени между узлами должно быть малым",
+   "ids": [
+    30232,
+    153798,
+    58315,
+    37231,
+    53938,
+    132827,
+    63259,
+    45028,
+    133069,
+    18821
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.3:exact": {
+   "text": "расхождение времени между узлами",
+   "ids": [
+    30232,
+    153798,
+    58315,
+    37231,
+    53938,
+    132827
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.3:paraphrase": {
+   "text": "разница показаний машин обязана оставаться небольшой",
+   "ids": [
+    185732,
+    27608,
+    48173,
+    28120,
+    76006,
+    119430,
+    18796,
+    116940,
+    29943,
+    162156
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.3:cross": {
+   "text": "各机器之间的时间偏差必须保持很小",
+   "ids": [
+    5722,
+    222162,
+    220088,
+    10165,
+    220059,
+    232425,
+    220173,
+    220330,
+    224815
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.4:key": {
+   "text": "срок хранения архива",
+   "ids": [
+    80598,
+    185005,
+    71734,
+    18796
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.4:value": {
+   "text": "старые архивные копии удаляют по истечении года",
+   "ids": [
+    49973,
+    18798,
+    18805,
+    71734,
+    27831,
+    90059,
+    18848,
+    45805,
+    26347,
+    28882,
+    25865,
+    109941,
+    84099,
+    30069
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.4:exact": {
+   "text": "архивные копии удаляют по истечении",
+   "ids": [
+    71734,
+    27831,
+    90059,
+    18848,
+    45805,
+    26347,
+    28882,
+    25865,
+    109941,
+    84099
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.4:paraphrase": {
+   "text": "давние резервные снимки стирают спустя двенадцать месяцев",
+   "ids": [
+    50936,
+    26690,
+    190132,
+    27831,
+    100532,
+    37046,
+    25801,
+    28882,
+    145112,
+    40518,
+    209487,
+    93746
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.4:cross": {
+   "text": "las copias antiguas se borran al pasar un año",
+   "ids": [
+    26682,
+    131704,
+    18743,
+    87658,
+    18743,
+    25768,
+    29084,
+    28802,
+    25763,
+    46008,
+    25755,
+    36884
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.5:key": {
+   "text": "закрытие отладочного порта",
+   "ids": [
+    80417,
+    43220,
+    26375,
+    133443,
+    18822,
+    46080,
+    79280
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.ru.5:value": {
+   "text": "открытый порт отладки в продакшене опасен",
+   "ids": [
+    44945,
+    65526,
+    63785,
+    26375,
+    133443,
+    25957,
+    524,
+    36793,
+    18792,
+    34284,
+    18805,
+    66125,
+    35229
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.5:exact": {
+   "text": "порт отладки в продакшене",
+   "ids": [
+    63785,
+    26375,
+    133443,
+    25957,
+    524,
+    36793,
+    18792,
+    34284,
+    18805
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.5:paraphrase": {
+   "text": "незакрытая служебная дыра боевого контура губительна",
+   "ids": [
+    43083,
+    36315,
+    70230,
+    176370,
+    121794,
+    18873,
+    63236,
+    25801,
+    77580,
+    39100,
+    28024,
+    35253,
+    171857,
+    27867,
+    25829
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.ru.5:cross": {
+   "text": "ein offenes Debug-Ende im Echtbetrieb ist gefährlich",
+   "ids": [
+    26440,
+    95590,
+    25704,
+    147893,
+    14,
+    44682,
+    25936,
+    58731,
+    163404,
+    26463,
+    145220,
+    27314
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.1:key": {
+   "text": "การเชื่อมต่อใหม่ของเว็บซ็อกเก็ต",
+   "ids": [
+    41518,
+    163068,
+    41455,
+    50736,
+    30089,
+    66897,
+    19620,
+    134626,
+    32210,
+    79140
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.1:value": {
+   "text": "เมื่อสายหลุด ระบบจะต่อใหม่แบบค่อยเป็นค่อยไป",
+   "ids": [
+    58683,
+    74752,
+    32491,
+    33497,
+    151665,
+    32107,
+    41455,
+    50736,
+    41965,
+    182573,
+    30895,
+    182573,
+    33708
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.1:exact": {
+   "text": "ระบบจะต่อใหม่แบบค่อยเป็นค่อยไป",
+   "ids": [
+    151665,
+    32107,
+    41455,
+    50736,
+    41965,
+    182573,
+    30895,
+    182573,
+    33708
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.1:paraphrase": {
+   "text": "หากสัญญาณขาด การเชื่อมต่อจะกลับมาทีละน้อย",
+   "ids": [
+    100878,
+    104397,
+    143934,
+    147527,
+    41518,
+    163068,
+    41455,
+    32107,
+    161949,
+    44981,
+    29212,
+    95182
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.1:cross": {
+   "text": "연결이 끊기면 점진적으로 다시 접속한다",
+   "ids": [
+    81505,
+    18750,
+    15599,
+    19058,
+    19130,
+    16724,
+    19113,
+    37004,
+    60871,
+    16725,
+    19901,
+    34267
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.2:key": {
+   "text": "ความหนาแน่นของคอมเมนต์",
+   "ids": [
+    64265,
+    30807,
+    18864,
+    109781,
+    30089,
+    149228,
+    18870,
+    182934,
+    43441
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.2:value": {
+   "text": "คอมเมนต์มากเกินไปทำให้อ่านโค้ดยาก",
+   "ids": [
+    1851,
+    52259,
+    182934,
+    43441,
+    39345,
+    110470,
+    33708,
+    183493,
+    112639,
+    117150,
+    19094,
+    18867,
+    124002
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.2:exact": {
+   "text": "คอมเมนต์มากเกินไปทำให้",
+   "ids": [
+    1851,
+    52259,
+    182934,
+    43441,
+    39345,
+    110470,
+    33708,
+    183493
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.2:paraphrase": {
+   "text": "คำอธิบายแน่นเกินไปทำให้ซอร์สอ่านไม่ออก",
+   "ids": [
+    1851,
+    19928,
+    206437,
+    108614,
+    109781,
+    110470,
+    33708,
+    183493,
+    19620,
+    34733,
+    18890,
+    112639,
+    34006,
+    45288
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.2:cross": {
+   "text": "注釈が過剰だと実装が読みにくくなる",
+   "ids": [
+    248169,
+    4318,
+    242037,
+    81911,
+    241628,
+    4318,
+    240589,
+    242257,
+    71476
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.3:key": {
+   "text": "ขีดจำกัดความยาวข้อมูลนำเข้า",
+   "ids": [
+    1849,
+    154090,
+    115014,
+    84178,
+    32511,
+    104455,
+    70893,
+    186930,
+    43383
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.3:value": {
+   "text": "ข้อความนำเข้าต้องไม่ยาวเกินกำหนด",
+   "ids": [
+    135717,
+    32511,
+    186930,
+    43383,
+    39807,
+    34006,
+    104455,
+    110470,
+    140585,
+    30807,
+    18867
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.3:exact": {
+   "text": "ข้อความนำเข้าต้องไม่ยาว",
+   "ids": [
+    135717,
+    32511,
+    186930,
+    43383,
+    39807,
+    34006,
+    104455
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.3:paraphrase": {
+   "text": "ข้อมูลที่ป้อนเข้ามาห้ามเกินขนาดที่ตั้งไว้",
+   "ids": [
+    176968,
+    27518,
+    19539,
+    59734,
+    112676,
+    19100,
+    100077,
+    110470,
+    81462,
+    27518,
+    46263,
+    67016
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.3:cross": {
+   "text": "dữ liệu đầu vào không được vượt quá kích thước cho phép",
+   "ids": [
+    108529,
+    50478,
+    33717,
+    33316,
+    29675,
+    29239,
+    96802,
+    49481,
+    72605,
+    106842,
+    27566,
+    77130
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.4:key": {
+   "text": "การเปิดตัวแบบนกขมิ้น",
+   "ids": [
+    41518,
+    67623,
+    38213,
+    41965,
+    18887,
+    18865,
+    19302,
+    61560,
+    29328
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.4:value": {
+   "text": "ปล่อยเวอร์ชันใหม่ให้ผู้ใช้ส่วนน้อยก่อน",
+   "ids": [
+    177420,
+    60662,
+    125183,
+    140205,
+    50736,
+    32143,
+    38062,
+    40867,
+    51518,
+    95182,
+    73264
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.4:exact": {
+   "text": "ปล่อยเวอร์ชันใหม่ให้ผู้ใช้ส่วนน้อย",
+   "ids": [
+    177420,
+    60662,
+    125183,
+    140205,
+    50736,
+    32143,
+    38062,
+    40867,
+    51518,
+    95182
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.4:paraphrase": {
+   "text": "เริ่มให้บริการฉบับใหม่แก่คนกลุ่มเล็กก่อน",
+   "ids": [
+    137568,
+    118014,
+    188435,
+    50736,
+    87097,
+    37754,
+    93306,
+    78249,
+    73264
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.4:cross": {
+   "text": "новый выпуск сначала отдают малой доле пользователей",
+   "ids": [
+    61311,
+    101220,
+    122307,
+    115137,
+    28882,
+    60107,
+    18819,
+    33437,
+    18805,
+    123774
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.5:key": {
+   "text": "ห้ามลบโดยไม่มีถังขยะ",
+   "ids": [
+    1890,
+    100077,
+    19098,
+    19093,
+    47595,
+    88818,
+    19611,
+    29724,
+    19302,
+    84908
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.th.5:value": {
+   "text": "การลบข้อมูลโดยไม่มีที่กู้คืนเป็นเรื่องอันตราย",
+   "ids": [
+    41518,
+    19098,
+    19093,
+    70893,
+    47595,
+    88818,
+    27518,
+    18865,
+    32176,
+    113318,
+    30895,
+    47033,
+    68329,
+    156969,
+    18866
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.5:exact": {
+   "text": "การลบข้อมูลโดยไม่มีที่กู้คืน",
+   "ids": [
+    41518,
+    19098,
+    19093,
+    70893,
+    47595,
+    88818,
+    27518,
+    18865,
+    32176,
+    113318
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.5:paraphrase": {
+   "text": "การลบทิ้งถาวรโดยไม่มีทางย้อนกลับถือว่าเสี่ยง",
+   "ids": [
+    41518,
+    19098,
+    65096,
+    113937,
+    198197,
+    19215,
+    18886,
+    47595,
+    88818,
+    38150,
+    18866,
+    59734,
+    76910,
+    71571,
+    31373,
+    153481
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.th.5:cross": {
+   "text": "不做任何恢复保留就直接删除是很危险的",
+   "ids": [
+    4828,
+    5183,
+    220058,
+    220808,
+    220678,
+    6819,
+    220204,
+    221952,
+    8150,
+    7252,
+    221408,
+    10165
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.1:key": {
+   "text": "intervalo aleatório de repetição",
+   "ids": [
+    71990,
+    18741,
+    27205,
+    39911,
+    29211,
+    25718,
+    65640,
+    41569
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.1:value": {
+   "text": "as novas tentativas usam pausas levemente variadas",
+   "ids": [
+    25813,
+    69376,
+    155503,
+    18743,
+    194749,
+    190773,
+    18743,
+    79486,
+    28161,
+    40940,
+    35036
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.1:exact": {
+   "text": "pausas levemente variadas",
+   "ids": [
+    190773,
+    18743,
+    79486,
+    28161,
+    40940,
+    35036
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.1:paraphrase": {
+   "text": "reiterações empregam intervalos um pouco distintos",
+   "ids": [
+    121195,
+    114190,
+    52604,
+    38380,
+    71990,
+    25723,
+    26254,
+    58183,
+    106217
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.1:cross": {
+   "text": "재시도 간격에는 약간의 무작위 변화를 준다",
+   "ids": [
+    16705,
+    19819,
+    18964,
+    15389,
+    20482,
+    35558,
+    206428,
+    19131,
+    16097,
+    19910,
+    19369,
+    87355,
+    19581,
+    16765,
+    19484
+   ],
+   "n_pieces_full": 15,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.2:key": {
+   "text": "catálogo de códigos de erro",
+   "ids": [
+    146378,
+    25718,
+    53238,
+    18743,
+    25718,
+    131233
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.2:value": {
+   "text": "cada falha publicada recebe um código estável no catálogo",
+   "ids": [
+    32637,
+    29864,
+    26103,
+    79286,
+    69679,
+    26254,
+    53238,
+    30279,
+    26355,
+    25949,
+    146378
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.2:exact": {
+   "text": "recebe um código estável",
+   "ids": [
+    69679,
+    26254,
+    53238,
+    30279,
+    26355
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.2:paraphrase": {
+   "text": "qualquer defeito anunciado ganha número fixo dentro do registro",
+   "ids": [
+    53547,
+    38987,
+    26709,
+    136611,
+    183403,
+    39576,
+    199937,
+    42004,
+    25901,
+    69532
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.2:cross": {
+   "text": "каждая заявленная ошибка получает постоянный номер в реестре",
+   "ids": [
+    175417,
+    50577,
+    73549,
+    28407,
+    172130,
+    25884,
+    189018,
+    62455,
+    27685,
+    59104,
+    524,
+    124938,
+    18805
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.3:key": {
+   "text": "proibição de consultas em lote",
+   "ids": [
+    148616,
+    41569,
+    25718,
+    190844,
+    25962,
+    127232
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.3:value": {
+   "text": "é proibido disparar uma consulta por linha recuperada",
+   "ids": [
+    111,
+    148616,
+    26959,
+    145530,
+    18836,
+    27684,
+    75472,
+    26140,
+    73321,
+    197572,
+    26056
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.3:exact": {
+   "text": "uma consulta por linha recuperada",
+   "ids": [
+    27684,
+    75472,
+    26140,
+    73321,
+    197572,
+    26056
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.3:paraphrase": {
+   "text": "não se pode lançar pergunta para cada registro lido",
+   "ids": [
+    28983,
+    25768,
+    35387,
+    207952,
+    165827,
+    26158,
+    32637,
+    69532,
+    149976
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.3:cross": {
+   "text": "読み込んだ行ごとに問い合わせを出すのは禁止である",
+   "ids": [
+    240589,
+    249238,
+    4338,
+    12276,
+    240187,
+    4349,
+    240731,
+    4388,
+    240525,
+    4352,
+    19288,
+    220816,
+    33960
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.4:key": {
+   "text": "nomeação de ramo de recurso",
+   "ids": [
+    36254,
+    37533,
+    25718,
+    125025,
+    25718,
+    107171
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.4:value": {
+   "text": "todo ramo novo leva um prefixo curto e descritivo",
+   "ids": [
+    32973,
+    125025,
+    40792,
+    80576,
+    26254,
+    77675,
+    18741,
+    167193,
+    44,
+    64562,
+    25849,
+    26610
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.4:exact": {
+   "text": "um prefixo curto e descritivo",
+   "ids": [
+    26254,
+    77675,
+    18741,
+    167193,
+    44,
+    64562,
+    25849,
+    26610
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.4:paraphrase": {
+   "text": "qualquer galho recém criado usa rótulo breve porém claro",
+   "ids": [
+    53547,
+    27480,
+    26141,
+    205117,
+    118254,
+    30562,
+    32477,
+    26703,
+    26228,
+    70849,
+    74412,
+    61566
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.4:cross": {
+   "text": "nhánh mới tạo nào cũng mang tiền tố ngắn gọn rõ nghĩa",
+   "ids": [
+    26378,
+    26280,
+    18825,
+    37706,
+    43343,
+    42698,
+    34984,
+    30682,
+    45458,
+    76139,
+    115031,
+    146609,
+    53804,
+    67414
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.5:key": {
+   "text": "registro de dados pessoais proibido",
+   "ids": [
+    69532,
+    25718,
+    58079,
+    170752,
+    148616,
+    26959
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mem:ml.pt.5:value": {
+   "text": "nunca registre documentos ou senhas nos diários",
+   "ids": [
+    48840,
+    75246,
+    88152,
+    27284,
+    27472,
+    34014,
+    28034,
+    123711,
+    18743
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.5:exact": {
+   "text": "documentos ou senhas nos diários",
+   "ids": [
+    88152,
+    27284,
+    27472,
+    34014,
+    28034,
+    123711,
+    18743
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.5:paraphrase": {
+   "text": "é vedado anotar identidade nem credenciais dentro relatórios",
+   "ids": [
+    111,
+    119198,
+    27241,
+    87845,
+    25702,
+    168612,
+    27733,
+    200956,
+    123091,
+    42004,
+    135968,
+    18743
+   ],
+   "n_pieces_full": 12,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "q:ml.pt.5:cross": {
+   "text": "нельзя записывать паспортные данные или пароли в журналы",
+   "ids": [
+    122303,
+    149928,
+    18798,
+    36337,
+    165017,
+    27831,
+    85854,
+    29284,
+    91031,
+    25873,
+    524,
+    104368,
+    18798
+   ],
+   "n_pieces_full": 13,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:0": {
+   "text": "how do I bake sourdough bread at home",
+   "ids": [
+    27096,
+    25901,
+    48,
+    113156,
+    31081,
+    107212,
+    26934,
+    70493,
+    25802,
+    26927
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:1": {
+   "text": "오늘 점심으로 뭘 먹을까",
+   "ids": [
+    68380,
+    16724,
+    20230,
+    27838,
+    16111,
+    16056,
+    19115,
+    20398
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:2": {
+   "text": "猫の世話の仕方を教えて",
+   "ids": [
+    9745,
+    4352,
+    242982,
+    4352,
+    242511,
+    4388,
+    240210,
+    4344
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:3": {
+   "text": "如何打理花园里的玫瑰花",
+   "ids": [
+    220028,
+    7617,
+    9848,
+    222432,
+    13523,
+    10165,
+    224370,
+    11679
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:4": {
+   "text": "kedi maması nasıl seçilir",
+   "ids": [
+    140698,
+    43055,
+    137185,
+    42855,
+    35745,
+    37177
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:5": {
+   "text": "बगीचे में गुलाब कैसे उगाएँ",
+   "ids": [
+    1090,
+    47465,
+    37430,
+    27997,
+    52406,
+    28582,
+    18982,
+    103115,
+    1055,
+    42348,
+    147842
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:6": {
+   "text": "cómo cuidar las plantas de interior",
+   "ids": [
+    43235,
+    147450,
+    26682,
+    74283,
+    25718,
+    38090
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:7": {
+   "text": "wie pflege ich Zimmerpflanzen zu Hause",
+   "ids": [
+    29402,
+    133503,
+    29563,
+    65229,
+    43082,
+    27971,
+    26730,
+    27383,
+    121284
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:8": {
+   "text": "comment entretenir un jardin de fleurs",
+   "ids": [
+    28088,
+    88494,
+    25736,
+    25755,
+    53709,
+    25718,
+    95460
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:9": {
+   "text": "كيف أزرع الورد في الحديقة المنزلية",
+   "ids": [
+    45513,
+    114624,
+    81011,
+    79939,
+    19142,
+    26060,
+    57319,
+    95535,
+    174122
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:10": {
+   "text": "chăm sóc cây cảnh trong nhà thế nào",
+   "ids": [
+    89329,
+    83374,
+    63161,
+    54728,
+    29124,
+    32412,
+    37227,
+    42698
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:11": {
+   "text": "цэцэрлэгт сарнай арчлах нь хэцүү юу",
+   "ids": [
+    129270,
+    29352,
+    53148,
+    18806,
+    39943,
+    43657,
+    29005,
+    74896,
+    84937,
+    32750,
+    92695,
+    18820,
+    28527,
+    112342
+   ],
+   "n_pieces_full": 14,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:12": {
+   "text": "как ухаживать за комнатными цветами",
+   "ids": [
+    28754,
+    86245,
+    133921,
+    25947,
+    135275,
+    35177,
+    81286,
+    26129
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:13": {
+   "text": "วิธีปลูกกุหลาบในสวนหลังบ้าน",
+   "ids": [
+    103713,
+    48952,
+    19096,
+    193128,
+    19092,
+    32491,
+    179845,
+    29357,
+    122067,
+    60397,
+    51591
+   ],
+   "n_pieces_full": 11,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:14": {
+   "text": "como cuidar de plantas de interior",
+   "ids": [
+    27106,
+    147450,
+    25718,
+    74283,
+    25718,
+    38090
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:15": {
+   "text": "レシピの動画を端末に保存する方法",
+   "ids": [
+    240823,
+    4352,
+    231621,
+    4388,
+    241560,
+    4349,
+    220784,
+    28133,
+    220092
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:16": {
+   "text": "найти дешёвые авиабилеты на май",
+   "ids": [
+    71467,
+    26546,
+    19324,
+    167158,
+    18798,
+    18805,
+    163738,
+    25825,
+    37868
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:17": {
+   "text": "what is the best camera for travel vlogs",
+   "ids": [
+    27323,
+    25790,
+    25719,
+    27391,
+    38573,
+    25796,
+    32325,
+    151619,
+    18743
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:18": {
+   "text": "bài hát thịnh hành tuần này là gì",
+   "ids": [
+    44687,
+    56546,
+    202719,
+    39792,
+    69748,
+    32277,
+    27554,
+    41813
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "unrelated:19": {
+   "text": "ที่พักติดทะเลราคาถูกมีที่ไหน",
+   "ids": [
+    38617,
+    65819,
+    56165,
+    147470,
+    130661,
+    31094,
+    151444
+   ],
+   "n_pieces_full": 7,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:match:0": {
+   "text": "Straße",
+   "ids": [
+    80700
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:match:1": {
+   "text": "straße",
+   "ids": [
+    80700
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:match:2": {
+   "text": "STRAßE",
+   "ids": [
+    80700
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:forbid:0": {
+   "text": "Strasse",
+   "ids": [
+    161431,
+    18738
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:forbid:1": {
+   "text": "STRASSE",
+   "ids": [
+    161431,
+    18738
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:key": {
+   "text": "Straße",
+   "ids": [
+    80700
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_sharp_s:value": {
+   "text": "die alte Straße führt zum Fluss",
+   "ids": [
+    26083,
+    50965,
+    80700,
+    94977,
+    31477,
+    125453
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:match:0": {
+   "text": "Fuß",
+   "ids": [
+    59937
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:match:1": {
+   "text": "FUẞ",
+   "ids": [
+    59937
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:match:2": {
+   "text": "fuß",
+   "ids": [
+    59937
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:forbid:0": {
+   "text": "Fuss",
+   "ids": [
+    153559
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:forbid:1": {
+   "text": "FUSS",
+   "ids": [
+    153559
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:key": {
+   "text": "Fuß",
+   "ids": [
+    59937
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:de_capital_sharp_s:value": {
+   "text": "der Fuß schmerzt nach dem langen Lauf",
+   "ids": [
+    26065,
+    59937,
+    200817,
+    18779,
+    28930,
+    26693,
+    112739,
+    74503
+   ],
+   "n_pieces_full": 8,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotted_i:match:0": {
+   "text": "İzmir",
+   "ids": [
+    60070
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotted_i:match:1": {
+   "text": "izmir",
+   "ids": [
+    116119
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotted_i:match:2": {
+   "text": "İZMİR",
+   "ids": [
+    45545,
+    97374,
+    18836
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotted_i:forbid:0": {
+   "text": "ızmır",
+   "ids": [
+    158,
+    53660,
+    26619
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotted_i:key": {
+   "text": "İzmir",
+   "ids": [
+    60070
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotted_i:value": {
+   "text": "İzmir sahilinde rüzgar eser",
+   "ids": [
+    60070,
+    159515,
+    27800,
+    174391,
+    89799
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotless_i:match:0": {
+   "text": "ışık",
+   "ids": [
+    145899
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotless_i:forbid:0": {
+   "text": "isik",
+   "ids": [
+    130984
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotless_i:forbid:1": {
+   "text": "ISIK",
+   "ids": [
+    130984
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotless_i:forbid:2": {
+   "text": "Işık",
+   "ids": [
+    167623
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotless_i:key": {
+   "text": "ışık",
+   "ids": [
+    145899
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:tr_dotless_i:value": {
+   "text": "ışık kaynağı parlak lamba",
+   "ids": [
+    145899,
+    139792,
+    172509,
+    186288
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_tatweel_and_vowel_marks:match:0": {
+   "text": "الكتاب",
+   "ids": [
+    65824
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_tatweel_and_vowel_marks:match:1": {
+   "text": "الكتـــاب",
+   "ids": [
+    150050,
+    65194,
+    26177
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_tatweel_and_vowel_marks:match:2": {
+   "text": "الكِتَاب",
+   "ids": [
+    28203,
+    191551,
+    200900
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_tatweel_and_vowel_marks:forbid:0": {
+   "text": "الكتب",
+   "ids": [
+    110462
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_tatweel_and_vowel_marks:key": {
+   "text": "الكتاب",
+   "ids": [
+    65824
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_tatweel_and_vowel_marks:value": {
+   "text": "الكتاب المدرسي جديد",
+   "ids": [
+    65824,
+    35566,
+    188671,
+    49495
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_shadda_preserved:match:0": {
+   "text": "مدة",
+   "ids": [
+    118992
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_shadda_preserved:forbid:0": {
+   "text": "مدّة",
+   "ids": [
+    28544,
+    48608
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_shadda_preserved:key": {
+   "text": "مدة",
+   "ids": [
+    118992
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_shadda_preserved:value": {
+   "text": "مدة الاجتماع ساعة كاملة",
+   "ids": [
+    118992,
+    130789,
+    69963,
+    96650
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_hamza_preserved:match:0": {
+   "text": "أحمد",
+   "ids": [
+    58163
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_hamza_preserved:match:1": {
+   "text": "أَحمَد",
+   "ids": [
+    164364,
+    66481,
+    84123
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_hamza_preserved:forbid:0": {
+   "text": "احمد",
+   "ids": [
+    48467
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_hamza_preserved:key": {
+   "text": "أحمد",
+   "ids": [
+    58163
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:ar_hamza_preserved:value": {
+   "text": "أحمد يكتب التقرير",
+   "ids": [
+    58163,
+    202847,
+    139568
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:hi_matra_preserved:match:0": {
+   "text": "किताब",
+   "ids": [
+    86328,
+    19283,
+    18982
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:hi_matra_preserved:forbid:0": {
+   "text": "कताब",
+   "ids": [
+    1067,
+    28438,
+    18982
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:hi_matra_preserved:forbid:1": {
+   "text": "कीताब",
+   "ids": [
+    29288,
+    28438,
+    18982
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:hi_matra_preserved:key": {
+   "text": "किताब",
+   "ids": [
+    86328,
+    19283,
+    18982
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:hi_matra_preserved:value": {
+   "text": "किताब मेज़ पर रखी है",
+   "ids": [
+    86328,
+    19283,
+    18982,
+    43718,
+    53226,
+    30555,
+    76310,
+    19698,
+    27572
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:vi_diacritics_stay:match:0": {
+   "text": "phở",
+   "ids": [
+    26035,
+    22068
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:vi_diacritics_stay:match:1": {
+   "text": "PHỞ",
+   "ids": [
+    26035,
+    22068
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:vi_diacritics_stay:match:2": {
+   "text": "Phở",
+   "ids": [
+    26035,
+    22068
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:vi_diacritics_stay:forbid:0": {
+   "text": "pho đậm",
+   "ids": [
+    76836,
+    185097
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:vi_diacritics_stay:key": {
+   "text": "phở",
+   "ids": [
+    26035,
+    22068
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:vi_diacritics_stay:value": {
+   "text": "phở nóng rất ngon",
+   "ids": [
+    26035,
+    22068,
+    84076,
+    38788,
+    87790
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:match:0": {
+   "text": "café",
+   "ids": [
+    47957
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:match:1": {
+   "text": "CAFÉ",
+   "ids": [
+    47957
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:match:2": {
+   "text": "café spécial",
+   "ids": [
+    47957,
+    49389
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:forbid:0": {
+   "text": "cafe spécial",
+   "ids": [
+    50006,
+    49389
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:forbid:1": {
+   "text": "cafe là",
+   "ids": [
+    50006,
+    27554
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:key": {
+   "text": "café",
+   "ids": [
+    47957
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:non_ascii_accent_distinct:value": {
+   "text": "boisson chaude préférée",
+   "ids": [
+    46999,
+    28014,
+    145180,
+    208031,
+    18738
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_latin_composition:match:0": {
+   "text": "café",
+   "ids": [
+    47957
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_latin_composition:match:1": {
+   "text": "café",
+   "ids": [
+    50006,
+    19104
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_latin_composition:key": {
+   "text": "café",
+   "ids": [
+    47957
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_latin_composition:value": {
+   "text": "boisson chaude préférée",
+   "ids": [
+    46999,
+    28014,
+    145180,
+    208031,
+    18738
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_hangul_composition:match:0": {
+   "text": "한국어",
+   "ids": [
+    112046
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_hangul_composition:match:1": {
+   "text": "한국어",
+   "ids": [
+    1
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 1
+  },
+  "edge:nfc_hangul_composition:forbid:0": {
+   "text": "일본어",
+   "ids": [
+    101804
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_hangul_composition:key": {
+   "text": "한국어",
+   "ids": [
+    112046
+   ],
+   "n_pieces_full": 1,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:nfc_hangul_composition:value": {
+   "text": "한국어 문자열 완전성 확인",
+   "ids": [
+    112046,
+    154750,
+    19617,
+    142371,
+    19114,
+    58708
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:lao_long_run:match:0": {
+   "text": "ການສຳຮອງຂໍ້ມູນ",
+   "ids": [
+    27630,
+    19085,
+    24806,
+    54361,
+    48532
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:lao_long_run:forbid:0": {
+   "text": "ການລຶບຂໍ້ມູນ",
+   "ids": [
+    27630,
+    19078,
+    187226,
+    48532
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:lao_long_run:key": {
+   "text": "ການສຳຮອງຂໍ້ມູນ",
+   "ids": [
+    27630,
+    19085,
+    24806,
+    54361,
+    48532
+   ],
+   "n_pieces_full": 5,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:lao_long_run:value": {
+   "text": "ການສຳຮອງຂໍ້ມູນເກີດຂຶ້ນຕອນຕີສອງ",
+   "ids": [
+    27630,
+    19085,
+    24806,
+    54361,
+    48532,
+    109460,
+    46821,
+    32227,
+    44733
+   ],
+   "n_pieces_full": 9,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:mn_traditional_lexical:match:0": {
+   "text": "ᠮᠤᠩᠭᠤᠯ",
+   "ids": [
+    2850,
+    22954,
+    23894,
+    20309,
+    22954,
+    22955
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:mn_traditional_lexical:forbid:0": {
+   "text": "ᠮᠤᠩᠭᠤ ᠪᠢᠴᠢᠭ",
+   "ids": [
+    2850,
+    22954,
+    23894,
+    20309,
+    22954,
+    2847,
+    20308,
+    22935,
+    20308,
+    20309
+   ],
+   "n_pieces_full": 10,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:mn_traditional_lexical:key": {
+   "text": "ᠮᠤᠩᠭᠤᠯ",
+   "ids": [
+    2850,
+    22954,
+    23894,
+    20309,
+    22954,
+    22955
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "edge:mn_traditional_lexical:value": {
+   "text": "ᠮᠤᠩᠭᠤᠯ ᠪᠢᠴᠢᠭ ᠳᠤᠮᠳᠠ",
+   "ids": [
+    2850,
+    22954,
+    23894,
+    20309,
+    22954,
+    22955,
+    2847,
+    20308,
+    22935,
+    20308,
+    20309,
+    2855,
+    22954,
+    22454,
+    23292,
+    20310
+   ],
+   "n_pieces_full": 16,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mixed:cjk_spaceless_vs_word_max_merge:query": {
+   "text": "async 記憶装置",
+   "ids": [
+    136676,
+    111483,
+    223275,
+    221415
+   ],
+   "n_pieces_full": 4,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mixed:cjk_spaceless_vs_word_max_merge:control": {
+   "text": "async events",
+   "ids": [
+    136676,
+    111483,
+    35648
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mixed:cjk_spaceless_vs_word_max_merge:mem0:key": {
+   "text": "記憶装置",
+   "ids": [
+    223275,
+    221415
+   ],
+   "n_pieces_full": 2,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mixed:cjk_spaceless_vs_word_max_merge:mem0:value": {
+   "text": "非同期処理の記憶装置",
+   "ids": [
+    14265,
+    224056,
+    240204,
+    4352,
+    223275,
+    221415
+   ],
+   "n_pieces_full": 6,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mixed:cjk_spaceless_vs_word_max_merge:mem1:key": {
+   "text": "async events",
+   "ids": [
+    136676,
+    111483,
+    35648
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "mixed:cjk_spaceless_vs_word_max_merge:mem1:value": {
+   "text": "async events",
+   "ids": [
+    136676,
+    111483,
+    35648
+   ],
+   "n_pieces_full": 3,
+   "truncated": false,
+   "unk_count": 0
+  },
+  "trunc:repeat_pangram": {
+   "text": "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog ",
+   "ids": [
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719,
+    135846,
+    32818,
+    25719,
+    35544,
+    35115,
+    41576,
+    132198,
+    26808,
+    25719
+   ],
+   "n_pieces_full": 1350,
+   "truncated": true,
+   "unk_count": 0
+  }
+ },
+ "model_sha256": "e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0"
+}

@@ -1,0 +1,1417 @@
+{
+ "schema": "crow-multilingual-corpus/1",
+ "title": "Fixed 5-memory x 15-language corpus for Crow Memory multilingual T0",
+ "frozen_at": "2026-11-27",
+ "frozen_by": "T0 spec-blind authoring (before production implementation)",
+ "languages": [
+  "en",
+  "ko",
+  "ja",
+  "zh",
+  "tr",
+  "hi",
+  "es",
+  "de",
+  "fr",
+  "ar",
+  "vi",
+  "mn",
+  "ru",
+  "th",
+  "pt"
+ ],
+ "registers_per_language": [
+  "arch",
+  "bug",
+  "style",
+  "context",
+  "life_avoid"
+ ],
+ "policy": {
+  "top_k_exact": 1,
+  "top_k_paraphrase": 3,
+  "top_k_cross": 3,
+  "paraphrase_floor_per_language": "4/5 in top-3, aggregate >=90%",
+  "cross_floor_per_language": "3/5 in top-3, aggregate >=80%",
+  "exact_floor": "5/5 top-1 in every language",
+  "unrelated_floor": ">=95% return zero rows; no fabricated nonempty fallback",
+  "topic_rule": "every memory has a globally unique software topic, so a semantic query has exactly one intended target",
+  "overlap_rule": "paraphrase and cross queries share zero tokens with their target memory (NFC + simple lowercase, split on non-alphanumeric); for zh/ja additionally zero shared character bigrams",
+  "exact_uniqueness_rule": "for spaced scripts the exact query's tokens are a subset of the target's tokens and overlap the target more than any other memory; for zh/ja the exact query is a substring of exactly one memory"
+ },
+ "memories": [
+  {
+   "id": "ml.en.1",
+   "lang": "en",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "journal flush cadence",
+   "value": "the write ahead log checkpoint runs every thirty seconds under heavy stress",
+   "exact": "write ahead log checkpoint",
+   "paraphrase": "how frequently does storage journaling synchronize during peak load",
+   "cross": {
+    "query_lang": "ko",
+    "query": "체크포인트는 부담이 큰 상황에서 삼십 초마다 실행된다"
+   }
+  },
+  {
+   "id": "ml.en.2",
+   "lang": "en",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "flaky socket test",
+   "value": "the network timeout test fails only on slow continuous runners",
+   "exact": "network timeout test fails",
+   "paraphrase": "our connection latency suite breaks merely with sluggish hosted agents",
+   "cross": {
+    "query_lang": "ja",
+    "query": "遅い環境でのみ通信時間の検査が落ちる"
+   }
+  },
+  {
+   "id": "ml.en.3",
+   "lang": "en",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "naming rule",
+   "value": "use snake case spelling for python function names",
+   "exact": "snake case spelling",
+   "paraphrase": "identifiers should follow underscores rather than camel humps",
+   "cross": {
+    "query_lang": "zh",
+    "query": "函数标识符应当采用下划线风格"
+   }
+  },
+  {
+   "id": "ml.en.4",
+   "lang": "en",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "release procedure",
+   "value": "execute unit tests before tagging any release build",
+   "exact": "execute unit tests before tagging",
+   "paraphrase": "verification suites must run prior to cutting a version artifact",
+   "cross": {
+    "query_lang": "es",
+    "query": "hay que ejecutar las pruebas antes de publicar una versión"
+   }
+  },
+  {
+   "id": "ml.en.5",
+   "lang": "en",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "forced push danger",
+   "value": "never force push onto the shared mainline branch",
+   "exact": "force push onto the shared mainline",
+   "paraphrase": "rebasing with overwrite of published history is forbidden here",
+   "cross": {
+    "query_lang": "de",
+    "query": "veröffentlichte Historie niemals mit Gewalt überschreiben"
+   }
+  },
+  {
+   "id": "ml.ko.1",
+   "lang": "ko",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "스레드 풀 크기 결정",
+   "value": "요청이 몰릴 때 워커 수는 코어 수의 두 배로 둔다",
+   "exact": "워커 수는 코어 수의 두 배로",
+   "paraphrase": "혼잡한 순간에는 처리 담당자를 넉넉히 배치한다",
+   "cross": {
+    "query_lang": "en",
+    "query": "under contention the worker count should be twice the core count"
+   }
+  },
+  {
+   "id": "ml.ko.2",
+   "lang": "ko",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "로그 순환 크기 초과",
+   "value": "파일이 기준치를 넘으면 새 파일로 갈아끼운다",
+   "exact": "파일이 기준치를 넘으면",
+   "paraphrase": "용량 한도를 넘긴 기록은 다른 문서로 교체한다",
+   "cross": {
+    "query_lang": "ja",
+    "query": "上限を超えた記録は別のファイルに差し替える"
+   }
+  },
+  {
+   "id": "ml.ko.3",
+   "lang": "ko",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "십진 반올림 규칙",
+   "value": "금액 표시는 반올림해서 자릿수를 맞춘다",
+   "exact": "금액 표시는 반올림해서",
+   "paraphrase": "화폐 값을 출력할 때 자리 수를 통일한다",
+   "cross": {
+    "query_lang": "ru",
+    "query": "денежные значения округляют до единого числа знаков"
+   }
+  },
+  {
+   "id": "ml.ko.4",
+   "lang": "ko",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "기능 플래그 정리",
+   "value": "배포가 끝난 뒤에는 죽은 스위치를 제거한다",
+   "exact": "죽은 스위치를 제거한다",
+   "paraphrase": "출시 이후에는 더는 쓰지 않는 토글을 치운다",
+   "cross": {
+    "query_lang": "ru",
+    "query": "после релиза мёртвые переключатели удаляют"
+   }
+  },
+  {
+   "id": "ml.ko.5",
+   "lang": "ko",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "프로덕션 디버그 모드 금지",
+   "value": "실서비스 환경에서 상세 로그 모드를 켜두면 안 된다",
+   "exact": "실서비스 환경에서 상세 로그",
+   "paraphrase": "사용자 서버에서 기록을 과도하게 늘리는 설정은 위험하다",
+   "cross": {
+    "query_lang": "vi",
+    "query": "không bật chế độ ghi log chi tiết trên môi trường thật"
+   }
+  },
+  {
+   "id": "ml.ja.1",
+   "lang": "ja",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "接続プール待機上限",
+   "value": "空き接続が無いときは五秒で諦めて切り上げる",
+   "exact": "空き接続が無いときは五秒",
+   "paraphrase": "余裕のない際は待たずに作業を打ち切る",
+   "cross": {
+    "query_lang": "ko",
+    "query": "여유 연결이 없으면 기다리지 않고 처리를 끊는다"
+   }
+  },
+  {
+   "id": "ml.ja.2",
+   "lang": "ja",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "エラー文の乱れ",
+   "value": "警告文が窓ごとに違うと利用者が迷う",
+   "exact": "警告文が窓ごとに違うと",
+   "paraphrase": "通知表現が画面毎にバラバラだと人が混乱する",
+   "cross": {
+    "query_lang": "zh",
+    "query": "提示文案在各个界面不一致会让用户困惑"
+   }
+  },
+  {
+   "id": "ml.ja.3",
+   "lang": "ja",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "移行手順の順序",
+   "value": "列を足してから古い列を消す順で更新する",
+   "exact": "列を足してから古い列を消す",
+   "paraphrase": "新しい項目を追加した後に旧いものを除く流れ",
+   "cross": {
+    "query_lang": "es",
+    "query": "primero se añade la columna nueva y después se retira la vieja"
+   }
+  },
+  {
+   "id": "ml.ja.4",
+   "lang": "ja",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "同時読み込みの殺到",
+   "value": "期限切れ後の多数要求が一斉に裏側へ届く",
+   "exact": "期限切れ後の多数要求が一斉に",
+   "paraphrase": "満了時刻を過ぎた直後に大量の問い合わせが押し寄せる",
+   "cross": {
+    "query_lang": "ru",
+    "query": "сразу после истечения срока приходит шторм запросов"
+   }
+  },
+  {
+   "id": "ml.ja.5",
+   "lang": "ja",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "依存固定の省略禁止",
+   "value": "外部部品の版を固定せずに入れない",
+   "exact": "外部部品の版を固定せず",
+   "paraphrase": "第三者ライブラリを緩い条件で取り込むのは危険だ",
+   "cross": {
+    "query_lang": "en",
+    "query": "importing third party libraries without a fixed version is risky"
+   }
+  },
+  {
+   "id": "ml.zh.1",
+   "lang": "zh",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "限流令牌补充",
+   "value": "令牌按固定速率补充防止瞬间过载",
+   "exact": "令牌按固定速率补充",
+   "paraphrase": "请求配额匀速回填以避免突然压力",
+   "cross": {
+    "query_lang": "ru",
+    "query": "квота запросов пополняется равномерно чтобы избежать перегрузки"
+   }
+  },
+  {
+   "id": "ml.zh.2",
+   "lang": "zh",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "重复回调处理",
+   "value": "同一事件重复到达时只生效一次",
+   "exact": "同一事件重复到达时",
+   "paraphrase": "相同通知多次送来也只执行一回",
+   "cross": {
+    "query_lang": "ja",
+    "query": "同じ通知が何度届いても一回しか実行しない"
+   }
+  },
+  {
+   "id": "ml.zh.3",
+   "lang": "zh",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "配置即时生效",
+   "value": "参数改动后无需重启即可加载",
+   "exact": "参数改动后无需重启",
+   "paraphrase": "设定值更新以后马上就能使用",
+   "cross": {
+    "query_lang": "ko",
+    "query": "설정값을 바꾼 뒤에는 재시작 없이 바로 적용된다"
+   }
+  },
+  {
+   "id": "ml.zh.4",
+   "lang": "zh",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "死信队列监控",
+   "value": "处理失败的消息进入死信箱等待排查",
+   "exact": "处理失败的消息进入死信箱",
+   "paraphrase": "没能消化的报文会暂存起来待查",
+   "cross": {
+    "query_lang": "th",
+    "query": "ข้อความที่ประมวลผลไม่ผ่านจะถูกพักไว้เพื่อตรวจสอบ"
+   }
+  },
+  {
+   "id": "ml.zh.5",
+   "lang": "zh",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "脑裂风险防范",
+   "value": "两台主节点同时写入会造成数据撕裂",
+   "exact": "两台主节点同时写入",
+   "paraphrase": "多个领导者一起改写就会互相覆盖",
+   "cross": {
+    "query_lang": "es",
+    "query": "si varios líderes escriben a la vez se pisan entre sí"
+   }
+  },
+  {
+   "id": "ml.tr.1",
+   "lang": "tr",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "sıkıştırma düzeyi seçimi",
+   "value": "ağ trafiği için orta sıkıştırma düzeyi dengelidir",
+   "exact": "orta sıkıştırma düzeyi dengelidir",
+   "paraphrase": "iletişim yoğunluğuna makul bir boyut ayarı uygundur",
+   "cross": {
+    "query_lang": "ru",
+    "query": "для сетевого трафика подходит умеренный уровень сжатия"
+   }
+  },
+  {
+   "id": "ml.tr.2",
+   "lang": "tr",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "deneme bütçesi sınırı",
+   "value": "aşırı tekrar istekleri kuyruğu boğuyor",
+   "exact": "aşırı tekrar istekleri kuyruğu",
+   "paraphrase": "kontrolsüz yeniden göndermeler hattı tıkıyor",
+   "cross": {
+    "query_lang": "ja",
+    "query": "無制限な再送が経路を詰まらせる"
+   }
+  },
+  {
+   "id": "ml.tr.3",
+   "lang": "tr",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "boş değerli sütun kuralı",
+   "value": "veri tablosunda gereksiz boş alan bırakma",
+   "exact": "gereksiz boş alan bırakma",
+   "paraphrase": "tabloda anlamı olmayan eksik kolon tutma",
+   "cross": {
+    "query_lang": "zh",
+    "query": "数据表里不要保留没有意义的空字段"
+   }
+  },
+  {
+   "id": "ml.tr.4",
+   "lang": "tr",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "hazırlık ortamı yenileme",
+   "value": "deneme verisi her hafta baştan üretilir",
+   "exact": "deneme verisi her hafta baştan",
+   "paraphrase": "yalancı ortamdaki örnek kayıtlar dönemlik sıfırlanır",
+   "cross": {
+    "query_lang": "ko",
+    "query": "시험 환경의 예시 데이터는 매주 초기화된다"
+   }
+  },
+  {
+   "id": "ml.tr.5",
+   "lang": "tr",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "parola yenileme ihmali",
+   "value": "eski parolaları aylarca değiştirmemek tehlikelidir",
+   "exact": "eski parolaları aylarca değiştirmemek",
+   "paraphrase": "şifreleri uzun süre aynı bırakmak sakıncalıdır",
+   "cross": {
+    "query_lang": "vi",
+    "query": "giữ nguyên mật khẩu suốt nhiều tháng là điều nguy hiểm"
+   }
+  },
+  {
+   "id": "ml.hi.1",
+   "lang": "hi",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "पृष्ठन संकेतक",
+   "value": "सूची के अगले पृष्ठ का संकेतक उत्तर में लौटाओ",
+   "exact": "अगले पृष्ठ का संकेतक",
+   "paraphrase": "आगे वाले खंड की जानकारी वाला संकेत भेजो",
+   "cross": {
+    "query_lang": "en",
+    "query": "the response should carry a pointer to the next page of the list"
+   }
+  },
+  {
+   "id": "ml.hi.2",
+   "lang": "hi",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "घड़ी दिशा नियम",
+   "value": "अंतराल मापने के लिए एकरस घड़ी चुनो",
+   "exact": "अंतराल मापने के लिए",
+   "paraphrase": "समय दूरी नापने हेतु स्थिर गति वाला यंत्र रखो",
+   "cross": {
+    "query_lang": "ru",
+    "query": "для замера интервалов берут равномерные часы"
+   }
+  },
+  {
+   "id": "ml.hi.3",
+   "lang": "hi",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "फ़ाइल संदर्भ रिसाव",
+   "value": "खुली फ़ाइलों को काम के बाद बंद करना ज़रूरी है",
+   "exact": "खुली फ़ाइलों को काम के बाद",
+   "paraphrase": "प्रयोग पश्चात उपयोग में आई वस्तुएँ सदैव मूँद दें",
+   "cross": {
+    "query_lang": "es",
+    "query": "los recursos abiertos deben cerrarse tras terminar el trabajo"
+   }
+  },
+  {
+   "id": "ml.hi.4",
+   "lang": "hi",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "संकलन संचय सफ़ाई",
+   "value": "पुरानी संकलन कैश को नियमित रूप से मिटाओ",
+   "exact": "पुरानी संकलन कैश को",
+   "paraphrase": "पिछली बार की बनी हुई संग्रहित प्रतियाँ हटाओ",
+   "cross": {
+    "query_lang": "th",
+    "query": "ไฟล์แคชจากการคอมไพล์ครั้งก่อนควรลบทิ้ง"
+   }
+  },
+  {
+   "id": "ml.hi.5",
+   "lang": "hi",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "वाइल्कार्ड आयात निषेध",
+   "value": "सब कुछ आयात करने वाला तारांकन मत लगाओ",
+   "exact": "तारांकन मत लगाओ",
+   "paraphrase": "सारे नाम एक साथ शामिल हों ऐसा चिह्न न लगाएँ",
+   "cross": {
+    "query_lang": "ja",
+    "query": "すべての名前を一括で取り込む記号は使わない"
+   }
+  },
+  {
+   "id": "ml.es.1",
+   "lang": "es",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "renovación de líder",
+   "value": "el nodo elegido renueva su permiso cada pocos segundos",
+   "exact": "renueva su permiso cada pocos",
+   "paraphrase": "un anfitrión escogido prolonga turno periódicamente",
+   "cross": {
+    "query_lang": "ko",
+    "query": "선출된 노드는 주기적으로 자기 권한을 연장한다"
+   }
+  },
+  {
+   "id": "ml.es.2",
+   "lang": "es",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "guardado automático de borradores",
+   "value": "los textos incompletos se guardan solos cada minuto",
+   "exact": "los textos incompletos se guardan solos",
+   "paraphrase": "escritos a medias quedan archivados sin más trámite",
+   "cross": {
+    "query_lang": "ja",
+    "query": "書きかけの文書は毎分自動的に控えられる"
+   }
+  },
+  {
+   "id": "ml.es.3",
+   "lang": "es",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "normalización de zonas horarias",
+   "value": "toda hora se expresa en formato universal coordinado",
+   "exact": "formato universal coordinado",
+   "paraphrase": "cada instante aparece escrito con la escala mundial",
+   "cross": {
+    "query_lang": "zh",
+    "query": "所有时刻都按世界协调时间格式记录"
+   }
+  },
+  {
+   "id": "ml.es.4",
+   "lang": "es",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "apagado ordenado",
+   "value": "el servicio termina las tareas pendientes antes de cerrar",
+   "exact": "termina las tareas pendientes antes",
+   "paraphrase": "un proceso remata lo pendiente y luego se detiene",
+   "cross": {
+    "query_lang": "ru",
+    "query": "процесс завершает оставшиеся задачи перед остановкой"
+   }
+  },
+  {
+   "id": "ml.es.5",
+   "lang": "es",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "limpieza de ramas fusionadas",
+   "value": "nunca conserves ramas ya integradas en el repositorio",
+   "exact": "ramas ya integradas en el",
+   "paraphrase": "no mantengas líneas trabajo previamente unidas al tronco",
+   "cross": {
+    "query_lang": "en",
+    "query": "branches already merged into the trunk must not be kept around"
+   }
+  },
+  {
+   "id": "ml.de.1",
+   "lang": "de",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "Prüfsummenkontrolle",
+   "value": "jedes heruntergeladene Artefakt wird gegen seinen Hash geprüft",
+   "exact": "gegen seinen Hash geprüft",
+   "paraphrase": "herangeholte Dateien kontrolliert man mittels Fingerabdruck",
+   "cross": {
+    "query_lang": "ja",
+    "query": "取得した成果物は必ず指紋値と照合する"
+   }
+  },
+  {
+   "id": "ml.de.2",
+   "lang": "de",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "verzögertes Laden vermeiden",
+   "value": "das Nachladen großer Datenmengen blockiert die Oberfläche",
+   "exact": "Nachladen großer Datenmengen",
+   "paraphrase": "holweises Nachziehen umfangreicher Inhalte friert eine Maske ein",
+   "cross": {
+    "query_lang": "ko",
+    "query": "큰 내용을 필요할 때 불러오면 화면이 멈춘다"
+   }
+  },
+  {
+   "id": "ml.de.3",
+   "lang": "de",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "Benennung von Messwerten",
+   "value": "alle Kennzahlen tragen einen klaren einheitlichen Namen",
+   "exact": "klaren einheitlichen Namen",
+   "paraphrase": "sämtliche Metriken erhalten eine deutliche gemeinsame Bezeichnung",
+   "cross": {
+    "query_lang": "ru",
+    "query": "все метрики получают ясное единообразное имя"
+   }
+  },
+  {
+   "id": "ml.de.4",
+   "lang": "de",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "blaugrüne Bereitstellung",
+   "value": "die neue Fassung läuft neben der alten bevor umgeschaltet wird",
+   "exact": "neben der alten bevor umgeschaltet",
+   "paraphrase": "frische Ausgabe arbeitet parallel zur Vorversion vor dem Wechsel",
+   "cross": {
+    "query_lang": "es",
+    "query": "la versión fresca corre junto a la anterior antes del cambio"
+   }
+  },
+  {
+   "id": "ml.de.5",
+   "lang": "de",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "Wiederherstellungsübung",
+   "value": "wertlos bleibt jedes Backup ohne geübtes Wiedereinspielen",
+   "exact": "ohne geübtes Wiedereinspielen",
+   "paraphrase": "eine geborgte Datenmenge braucht zuvor getestetes Zurückladen",
+   "cross": {
+    "query_lang": "vi",
+    "query": "bản lưu chỉ có giá trị khi quy trình khôi phục đã được tập dượt"
+   }
+  },
+  {
+   "id": "ml.fr.1",
+   "lang": "fr",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "seuil du disjoncteur",
+   "value": "cinq échecs consécutifs ouvrent le circuit pendant un instant",
+   "exact": "cinq échecs consécutifs ouvrent",
+   "paraphrase": "des ratés successifs déclenchent la coupure brièvement",
+   "cross": {
+    "query_lang": "ru",
+    "query": "пять неудач подряд размыкают контур на время"
+   }
+  },
+  {
+   "id": "ml.fr.2",
+   "lang": "fr",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "tenue du journal des versions",
+   "value": "chaque livraison ajoute une ligne dans l'historique public",
+   "exact": "ajoute une ligne dans l'historique",
+   "paraphrase": "toute mise à disposition note un item au registre ouvert",
+   "cross": {
+    "query_lang": "ja",
+    "query": "公開履歴には納品ごとに一つの項目が追記される"
+   }
+  },
+  {
+   "id": "ml.fr.3",
+   "lang": "fr",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "encodage universel fixé",
+   "value": "tous les textes utilisent le codage universel sans exception",
+   "exact": "codage universel sans exception",
+   "paraphrase": "chaque chaîne emploie un format d'écriture international partout",
+   "cross": {
+    "query_lang": "ko",
+    "query": "모든 문자열은 예외 없이 국제 표준 부호 체계를 쓴다"
+   }
+  },
+  {
+   "id": "ml.fr.4",
+   "lang": "fr",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "quota mémoire par client",
+   "value": "chaque locataire reçoit une part fixe de mémoire vive",
+   "exact": "une part fixe de mémoire vive",
+   "paraphrase": "tous les résidents obtiennent leur portion figée en ram",
+   "cross": {
+    "query_lang": "zh",
+    "query": "每个租户都分得固定大小的运行内存"
+   }
+  },
+  {
+   "id": "ml.fr.5",
+   "lang": "fr",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "plan de retour arrière",
+   "value": "une mise à jour sans procédure de retour est interdite",
+   "exact": "sans procédure de retour",
+   "paraphrase": "livrer évolution faute voie repli devient banni",
+   "cross": {
+    "query_lang": "en",
+    "query": "shipping an upgrade without a prepared fallback route is banned"
+   }
+  },
+  {
+   "id": "ml.ar.1",
+   "lang": "ar",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "إعادة ملء الدلو",
+   "value": "تُملأ الحصص بمعدل ثابت لمنع الاندفاع المفاجئ",
+   "exact": "تُملأ الحصص بمعدل ثابت",
+   "paraphrase": "تُجدد القيمة بوتيرة منتظمة كي لا تندفع دفعة واحدة",
+   "cross": {
+    "query_lang": "ko",
+    "query": "공급 한도는 일정한 속도로 다시 채워져 일시에 몰리지 않는다"
+   }
+  },
+  {
+   "id": "ml.ar.2",
+   "lang": "ar",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "تنقية المدخلات",
+   "value": "كل نص وارد يُنقّى قبل استخدامه",
+   "exact": "كل نص وارد يُنقّى",
+   "paraphrase": "أي محتوى قادم يُنظَّف أولاً ثم يُعالج",
+   "cross": {
+    "query_lang": "ja",
+    "query": "入ってきた文字列は処理の前に必ず浄化する"
+   }
+  },
+  {
+   "id": "ml.ar.3",
+   "lang": "ar",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "صيغة التاريخ الموحد",
+   "value": "التواريخ تُكتب بصيغة عالمية واحدة",
+   "exact": "التواريخ تُكتب بصيغة عالمية",
+   "paraphrase": "المدد الزمنية تُسجَّل بشكل موحَّد دولياً",
+   "cross": {
+    "query_lang": "es",
+    "query": "las marcas de tiempo se registran con un formato mundial único"
+   }
+  },
+  {
+   "id": "ml.ar.4",
+   "lang": "ar",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "تأخر النسخة المقروءة",
+   "value": "القراءة من النسخة الاحتياطية تتأخر ثوانٍ عن الأصل",
+   "exact": "تتأخر ثوانٍ عن الأصل",
+   "paraphrase": "الاطلاع على الظل يتأخر قليلاً مقارنة بالرئيسي",
+   "cross": {
+    "query_lang": "ru",
+    "query": "чтение с резервного узла отстаёт на несколько секунд"
+   }
+  },
+  {
+   "id": "ml.ar.5",
+   "lang": "ar",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "منع الإسكات الصامتة",
+   "value": "لا تبتلع الأخطاء بصمت أبداً",
+   "exact": "لا تبتلع الأخطاء بصمت",
+   "paraphrase": "إخفاء الحالات الاستثنائية دون أثر ممنوع",
+   "cross": {
+    "query_lang": "zh",
+    "query": "绝不能毫无痕迹地吞掉异常情况"
+   }
+  },
+  {
+   "id": "ml.vi.1",
+   "lang": "vi",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "tiêu đề giới hạn tần suất",
+   "value": "mỗi phản hồi kèm theo hạn mức còn lại cho khách",
+   "exact": "hạn mức còn lại cho khách",
+   "paraphrase": "phần trả về luôn thông báo số lượt vẫn dùng được",
+   "cross": {
+    "query_lang": "ja",
+    "query": "応答には呼び出し側に使える残り回数が含まれる"
+   }
+  },
+  {
+   "id": "ml.vi.2",
+   "lang": "vi",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "chế độ chạy thử",
+   "value": "chạy thử sẽ không ghi thay đổi thật vào kho dữ liệu",
+   "exact": "sẽ không ghi thay đổi thật",
+   "paraphrase": "bản diễn tập chẳng hề chạm tới nơi cất giữ thực tế",
+   "cross": {
+    "query_lang": "de",
+    "query": "der Probelauf schreibt nie in den echten Datenspeicher"
+   }
+  },
+  {
+   "id": "ml.vi.3",
+   "lang": "vi",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "phình to chỉ mục",
+   "value": "chỉ mục phình ra thì cần dựng lại cho gọn",
+   "exact": "chỉ mục phình ra thì cần",
+   "paraphrase": "cấu trúc tra cứu ngày càng lớn, nên tái tổ chức ngắn",
+   "cross": {
+    "query_lang": "ru",
+    "query": "раздувшийся индекс следует перестроить заново"
+   }
+  },
+  {
+   "id": "ml.vi.4",
+   "lang": "vi",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "phiên hết hạn",
+   "value": "phiên làm việc tự đóng sau nửa giờ không thao tác",
+   "exact": "tự đóng sau nửa giờ",
+   "paraphrase": "một lượt truy cập máy sẽ ngừng khi nghỉ ngơi lâu",
+   "cross": {
+    "query_lang": "ko",
+    "query": "조작이 없으면 작업 세션은 삼십 분 뒤에 저절로 닫힌다"
+   }
+  },
+  {
+   "id": "ml.vi.5",
+   "lang": "vi",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "cách ly kiểm thử đầu cuối",
+   "value": "kiểm thử đầu cuối chập chờn thì phải cách ly khỏi nhánh chính",
+   "exact": "chập chờn thì phải cách ly",
+   "paraphrase": "bài xác nhận tổng thể bất ổn nên bị cô lập tách rời tuyến chủ lực",
+   "cross": {
+    "query_lang": "en",
+    "query": "flaky end to end checks must be isolated from the mainline"
+   }
+  },
+  {
+   "id": "ml.mn.1",
+   "lang": "mn",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "дарааллын даралт",
+   "value": "хэт ачаалалд ирсэн ажлыг түр саатуулна",
+   "exact": "хэт ачаалалд ирсэн ажлыг",
+   "paraphrase": "гэнэтийн ачааллын үед бүх ачааг богино зогсоолтод байрлуулна",
+   "cross": {
+    "query_lang": "ru",
+    "query": "при перегрузке входящую работу временно ставят на паузу"
+   }
+  },
+  {
+   "id": "ml.mn.2",
+   "lang": "mn",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "транслитерацийн дүрэм",
+   "value": "кирилл үсгийг латин рүү хөрвүүлэхдээ нэг л хэлбэр сонгоно",
+   "exact": "латин рүү хөрвүүлэхдээ",
+   "paraphrase": "үндэсний бичгийг ромчлохдоо ганц загвар баримтална",
+   "cross": {
+    "query_lang": "ja",
+    "query": "キリル文字を転写する際は表記を一つに揃える"
+   }
+  },
+  {
+   "id": "ml.mn.3",
+   "lang": "mn",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "түвшний бодлого",
+   "value": "мэдээллийн түвшинг бүх орчинд ижил байлгана",
+   "exact": "түвшинг бүх орчинд ижил",
+   "paraphrase": "тэмдэглэлийн зэргийг газар бүрт адил тогтооно",
+   "cross": {
+    "query_lang": "ko",
+    "query": "기록 수준은 모든 환경에서 동일하게 유지한다"
+   }
+  },
+  {
+   "id": "ml.mn.4",
+   "lang": "mn",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "яаралтай засварын зам",
+   "value": "ноцтой алдааг богино замаар яаралтай засна",
+   "exact": "богино замаар яаралтай",
+   "paraphrase": "эндүү гэмтлийг түргэн шуурхай аргаар нөхнө",
+   "cross": {
+    "query_lang": "th",
+    "query": "ข้อผิดพลาดร้ายแรงได้รับการแก้ด่วนผ่านทางลัด"
+   }
+  },
+  {
+   "id": "ml.mn.5",
+   "lang": "mn",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "нууц үг давтахыг хориглоно",
+   "value": "өмнөх нууц үгийг дахин ашиглаж болохгүй",
+   "exact": "өмнөх нууц үгийг дахин",
+   "paraphrase": "нэвтрэх түлхүүрээ өмнөхөөсөө авч хэрэглэх хориотой",
+   "cross": {
+    "query_lang": "vi",
+    "query": "không được dùng lại mật khẩu cũ đã từng đặt"
+   }
+  },
+  {
+   "id": "ml.ru.1",
+   "lang": "ru",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "кольцо хеширования",
+   "value": "узлы распределяют ключи по кругу стабильным способом",
+   "exact": "распределяют ключи по кругу",
+   "paraphrase": "серверы размещают идентификаторы равномерно на окружности",
+   "cross": {
+    "query_lang": "ja",
+    "query": "各ノードは識別子を円環上に均等に配置する"
+   }
+  },
+  {
+   "id": "ml.ru.2",
+   "lang": "ru",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "пропуск линтера",
+   "value": "запуск проверки стиля перед сборкой выявляет ошибки",
+   "exact": "проверки стиля перед сборкой",
+   "paraphrase": "анализ оформления до компиляции ловит огрехи",
+   "cross": {
+    "query_lang": "ko",
+    "query": "빌드 전 서식 검사를 돌리면 오류가 드러난다"
+   }
+  },
+  {
+   "id": "ml.ru.3",
+   "lang": "ru",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "допуск расхождения часов",
+   "value": "расхождение времени между узлами должно быть малым",
+   "exact": "расхождение времени между узлами",
+   "paraphrase": "разница показаний машин обязана оставаться небольшой",
+   "cross": {
+    "query_lang": "zh",
+    "query": "各机器之间的时间偏差必须保持很小"
+   }
+  },
+  {
+   "id": "ml.ru.4",
+   "lang": "ru",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "срок хранения архива",
+   "value": "старые архивные копии удаляют по истечении года",
+   "exact": "архивные копии удаляют по истечении",
+   "paraphrase": "давние резервные снимки стирают спустя двенадцать месяцев",
+   "cross": {
+    "query_lang": "es",
+    "query": "las copias antiguas se borran al pasar un año"
+   }
+  },
+  {
+   "id": "ml.ru.5",
+   "lang": "ru",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "закрытие отладочного порта",
+   "value": "открытый порт отладки в продакшене опасен",
+   "exact": "порт отладки в продакшене",
+   "paraphrase": "незакрытая служебная дыра боевого контура губительна",
+   "cross": {
+    "query_lang": "de",
+    "query": "ein offenes Debug-Ende im Echtbetrieb ist gefährlich"
+   }
+  },
+  {
+   "id": "ml.th.1",
+   "lang": "th",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "การเชื่อมต่อใหม่ของเว็บซ็อกเก็ต",
+   "value": "เมื่อสายหลุด ระบบจะต่อใหม่แบบค่อยเป็นค่อยไป",
+   "exact": "ระบบจะต่อใหม่แบบค่อยเป็นค่อยไป",
+   "paraphrase": "หากสัญญาณขาด การเชื่อมต่อจะกลับมาทีละน้อย",
+   "cross": {
+    "query_lang": "ko",
+    "query": "연결이 끊기면 점진적으로 다시 접속한다"
+   }
+  },
+  {
+   "id": "ml.th.2",
+   "lang": "th",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "ความหนาแน่นของคอมเมนต์",
+   "value": "คอมเมนต์มากเกินไปทำให้อ่านโค้ดยาก",
+   "exact": "คอมเมนต์มากเกินไปทำให้",
+   "paraphrase": "คำอธิบายแน่นเกินไปทำให้ซอร์สอ่านไม่ออก",
+   "cross": {
+    "query_lang": "ja",
+    "query": "注釈が過剰だと実装が読みにくくなる"
+   }
+  },
+  {
+   "id": "ml.th.3",
+   "lang": "th",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "ขีดจำกัดความยาวข้อมูลนำเข้า",
+   "value": "ข้อความนำเข้าต้องไม่ยาวเกินกำหนด",
+   "exact": "ข้อความนำเข้าต้องไม่ยาว",
+   "paraphrase": "ข้อมูลที่ป้อนเข้ามาห้ามเกินขนาดที่ตั้งไว้",
+   "cross": {
+    "query_lang": "vi",
+    "query": "dữ liệu đầu vào không được vượt quá kích thước cho phép"
+   }
+  },
+  {
+   "id": "ml.th.4",
+   "lang": "th",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "การเปิดตัวแบบนกขมิ้น",
+   "value": "ปล่อยเวอร์ชันใหม่ให้ผู้ใช้ส่วนน้อยก่อน",
+   "exact": "ปล่อยเวอร์ชันใหม่ให้ผู้ใช้ส่วนน้อย",
+   "paraphrase": "เริ่มให้บริการฉบับใหม่แก่คนกลุ่มเล็กก่อน",
+   "cross": {
+    "query_lang": "ru",
+    "query": "новый выпуск сначала отдают малой доле пользователей"
+   }
+  },
+  {
+   "id": "ml.th.5",
+   "lang": "th",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "ห้ามลบโดยไม่มีถังขยะ",
+   "value": "การลบข้อมูลโดยไม่มีที่กู้คืนเป็นเรื่องอันตราย",
+   "exact": "การลบข้อมูลโดยไม่มีที่กู้คืน",
+   "paraphrase": "การลบทิ้งถาวรโดยไม่มีทางย้อนกลับถือว่าเสี่ยง",
+   "cross": {
+    "query_lang": "zh",
+    "query": "不做任何恢复保留就直接删除是很危险的"
+   }
+  },
+  {
+   "id": "ml.pt.1",
+   "lang": "pt",
+   "register": "arch",
+   "polarity": 1.0,
+   "key": "intervalo aleatório de repetição",
+   "value": "as novas tentativas usam pausas levemente variadas",
+   "exact": "pausas levemente variadas",
+   "paraphrase": "reiterações empregam intervalos um pouco distintos",
+   "cross": {
+    "query_lang": "ko",
+    "query": "재시도 간격에는 약간의 무작위 변화를 준다"
+   }
+  },
+  {
+   "id": "ml.pt.2",
+   "lang": "pt",
+   "register": "bug",
+   "polarity": -1.0,
+   "key": "catálogo de códigos de erro",
+   "value": "cada falha publicada recebe um código estável no catálogo",
+   "exact": "recebe um código estável",
+   "paraphrase": "qualquer defeito anunciado ganha número fixo dentro do registro",
+   "cross": {
+    "query_lang": "ru",
+    "query": "каждая заявленная ошибка получает постоянный номер в реестре"
+   }
+  },
+  {
+   "id": "ml.pt.3",
+   "lang": "pt",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "proibição de consultas em lote",
+   "value": "é proibido disparar uma consulta por linha recuperada",
+   "exact": "uma consulta por linha recuperada",
+   "paraphrase": "não se pode lançar pergunta para cada registro lido",
+   "cross": {
+    "query_lang": "ja",
+    "query": "読み込んだ行ごとに問い合わせを出すのは禁止である"
+   }
+  },
+  {
+   "id": "ml.pt.4",
+   "lang": "pt",
+   "register": "context",
+   "polarity": 0.5,
+   "key": "nomeação de ramo de recurso",
+   "value": "todo ramo novo leva um prefixo curto e descritivo",
+   "exact": "um prefixo curto e descritivo",
+   "paraphrase": "qualquer galho recém criado usa rótulo breve porém claro",
+   "cross": {
+    "query_lang": "vi",
+    "query": "nhánh mới tạo nào cũng mang tiền tố ngắn gọn rõ nghĩa"
+   }
+  },
+  {
+   "id": "ml.pt.5",
+   "lang": "pt",
+   "register": "life_avoid",
+   "polarity": -1.5,
+   "key": "registro de dados pessoais proibido",
+   "value": "nunca registre documentos ou senhas nos diários",
+   "exact": "documentos ou senhas nos diários",
+   "paraphrase": "é vedado anotar identidade nem credenciais dentro relatórios",
+   "cross": {
+    "query_lang": "ru",
+    "query": "нельзя записывать паспортные данные или пароли в журналы"
+   }
+  }
+ ],
+ "unrelated": [
+  {
+   "query": "how do I bake sourdough bread at home",
+   "lang": "en"
+  },
+  {
+   "query": "오늘 점심으로 뭘 먹을까",
+   "lang": "ko"
+  },
+  {
+   "query": "猫の世話の仕方を教えて",
+   "lang": "ja"
+  },
+  {
+   "query": "如何打理花园里的玫瑰花",
+   "lang": "zh"
+  },
+  {
+   "query": "kedi maması nasıl seçilir",
+   "lang": "tr"
+  },
+  {
+   "query": "बगीचे में गुलाब कैसे उगाएँ",
+   "lang": "hi"
+  },
+  {
+   "query": "cómo cuidar las plantas de interior",
+   "lang": "es"
+  },
+  {
+   "query": "wie pflege ich Zimmerpflanzen zu Hause",
+   "lang": "de"
+  },
+  {
+   "query": "comment entretenir un jardin de fleurs",
+   "lang": "fr"
+  },
+  {
+   "query": "كيف أزرع الورد في الحديقة المنزلية",
+   "lang": "ar"
+  },
+  {
+   "query": "chăm sóc cây cảnh trong nhà thế nào",
+   "lang": "vi"
+  },
+  {
+   "query": "цэцэрлэгт сарнай арчлах нь хэцүү юу",
+   "lang": "mn"
+  },
+  {
+   "query": "как ухаживать за комнатными цветами",
+   "lang": "ru"
+  },
+  {
+   "query": "วิธีปลูกกุหลาบในสวนหลังบ้าน",
+   "lang": "th"
+  },
+  {
+   "query": "como cuidar de plantas de interior",
+   "lang": "pt"
+  },
+  {
+   "query": "レシピの動画を端末に保存する方法",
+   "lang": "ja"
+  },
+  {
+   "query": "найти дешёвые авиабилеты на май",
+   "lang": "ru"
+  },
+  {
+   "query": "what is the best camera for travel vlogs",
+   "lang": "en"
+  },
+  {
+   "query": "bài hát thịnh hành tuần này là gì",
+   "lang": "vi"
+  },
+  {
+   "query": "ที่พักติดทะเลราคาถูกมีที่ไหน",
+   "lang": "th"
+  }
+ ],
+ "edge_cases": [
+  {
+   "name": "de_sharp_s",
+   "note": "simple lowercase keeps ß; ss stays distinct (named scope)",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "Straße",
+   "value": "die alte Straße führt zum Fluss",
+   "match": [
+    "Straße",
+    "straße",
+    "STRAßE"
+   ],
+   "forbid": [
+    "Strasse",
+    "STRASSE"
+   ]
+  },
+  {
+   "name": "de_capital_sharp_s",
+   "note": "ẞ lowercases to ß so FUẞ ≡ Fuß; Fuss stays distinct",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "Fuß",
+   "value": "der Fuß schmerzt nach dem langen Lauf",
+   "match": [
+    "Fuß",
+    "FUẞ",
+    "fuß"
+   ],
+   "forbid": [
+    "Fuss",
+    "FUSS"
+   ]
+  },
+  {
+   "name": "tr_dotted_i",
+   "note": "İ simple-lowercases to i so İZMİR ≡ izmir (i + U+0307 folds to i)",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "İzmir",
+   "value": "İzmir sahilinde rüzgar eser",
+   "match": [
+    "İzmir",
+    "izmir",
+    "İZMİR"
+   ],
+   "forbid": [
+    "ızmır"
+   ]
+  },
+  {
+   "name": "tr_dotless_i",
+   "note": "dotless ı stays distinct from i; ASCII I simple-lowercases to i so IŞIK never equals ışık (named scope)",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "ışık",
+   "value": "ışık kaynağı parlak lamba",
+   "match": [
+    "ışık"
+   ],
+   "forbid": [
+    "isik",
+    "ISIK",
+    "Işık"
+   ]
+  },
+  {
+   "name": "ar_tatweel_and_vowel_marks",
+   "note": "tatweel U+0640 and vowel marks U+064B-0650/0652 are removed",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "الكتاب",
+   "value": "الكتاب المدرسي جديد",
+   "match": [
+    "الكتاب",
+    "الكتـــاب",
+    "الكِتَاب"
+   ],
+   "forbid": [
+    "الكتب"
+   ]
+  },
+  {
+   "name": "ar_shadda_preserved",
+   "note": "shadda U+0651 is preserved so مدّة != مدة (named hard negative)",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "مدة",
+   "value": "مدة الاجتماع ساعة كاملة",
+   "match": [
+    "مدة"
+   ],
+   "forbid": [
+    "مدّة"
+   ]
+  },
+  {
+   "name": "ar_hamza_preserved",
+   "note": "hamza marks U+0654/0655 are preserved so bare ا never equals أ",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "أحمد",
+   "value": "أحمد يكتب التقرير",
+   "match": [
+    "أحمد",
+    "أَحمَد"
+   ],
+   "forbid": [
+    "احمد"
+   ]
+  },
+  {
+   "name": "hi_matra_preserved",
+   "note": "Indic matras stay (named hard negative)",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "किताब",
+   "value": "किताब मेज़ पर रखी है",
+   "match": [
+    "किताब"
+   ],
+   "forbid": [
+    "कताब",
+    "कीताब"
+   ]
+  },
+  {
+   "name": "vi_diacritics_stay",
+   "note": "other accents stay; only the all-ASCII legacy FTS path stays accent-insensitive",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "phở",
+   "value": "phở nóng rất ngon",
+   "match": [
+    "phở",
+    "PHỞ",
+    "Phở"
+   ],
+   "forbid": [
+    "pho đậm"
+   ]
+  },
+  {
+   "name": "non_ascii_accent_distinct",
+   "note": "Non-ASCII cafe != café; each query carries a non-ASCII char to force the in-process path",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "café",
+   "value": "boisson chaude préférée",
+   "match": [
+    "café",
+    "CAFÉ",
+    "café spécial"
+   ],
+   "forbid": [
+    "cafe spécial",
+    "cafe là"
+   ]
+  },
+  {
+   "name": "nfc_latin_composition",
+   "note": "NFD input composes to NFC before matching",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "café",
+   "value": "boisson chaude préférée",
+   "match": [
+    "café",
+    "café"
+   ],
+   "forbid": []
+  },
+  {
+   "name": "nfc_hangul_composition",
+   "note": "NFD jamo composes to NFC Hangul",
+   "register": "style",
+   "polarity": 1.0,
+   "key": "한국어",
+   "value": "한국어 문자열 완전성 확인",
+   "match": [
+    "한국어",
+    "한국어"
+   ],
+   "forbid": [
+    "일본어"
+   ]
+  },
+  {
+   "name": "lao_long_run",
+   "note": "Lao long unspaced run keeps unigram+bigram behavior",
+   "register": "context",
+   "polarity": 1.0,
+   "key": "ການສຳຮອງຂໍ້ມູນ",
+   "value": "ການສຳຮອງຂໍ້ມູນເກີດຂຶ້ນຕອນຕີສອງ",
+   "match": [
+    "ການສຳຮອງຂໍ້ມູນ"
+   ],
+   "forbid": [
+    "ການລຶບຂໍ້ມູນ"
+   ]
+  },
+  {
+   "name": "mn_traditional_lexical",
+   "note": "traditional Mongolian U+1800-18AF keeps unigram+bigram behavior",
+   "register": "context",
+   "polarity": 1.0,
+   "key": "ᠮᠤᠩᠭᠤᠯ",
+   "value": "ᠮᠤᠩᠭᠤᠯ ᠪᠢᠴᠢᠭ ᠳᠤᠮᠳᠠ",
+   "match": [
+    "ᠮᠤᠩᠭᠤᠯ"
+   ],
+   "forbid": [
+    "ᠮᠤᠩᠭᠤ ᠪᠢᠴᠢᠭ"
+   ]
+  }
+ ],
+ "mixed": [
+  {
+   "name": "cjk_spaceless_vs_word_max_merge",
+   "note": "mixed query merges channels by per-row maximum; fixed expected winner: the ja row is a perfect bigram match (spaceless channel 1.0) while the en row word channel is 0.5*0.707+0.5*1.0 = 0.854 under the pinned formulas",
+   "memories": [
+    {
+     "register": "context",
+     "polarity": 1.0,
+     "key": "記憶装置",
+     "value": "非同期処理の記憶装置"
+    },
+    {
+     "register": "context",
+     "polarity": 1.0,
+     "key": "async events",
+     "value": "async events"
+    }
+   ],
+   "query": "async 記憶装置",
+   "expect_key": "記憶装置",
+   "control_query": "async events",
+   "control_expect_key": "async events"
+  }
+ ]
+}

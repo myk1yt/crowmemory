@@ -867,6 +867,25 @@ ReadCacheStats& read_cache_stats() {
     return stats;
 }
 
+namespace {
+
+// Process-wide storage the setter/getter share. A function-local static keeps
+// initialization order irrelevant for the registration unit's constructor.
+OpenMaintenanceHook& maintenance_hook_slot() noexcept {
+    static OpenMaintenanceHook hook = nullptr;
+    return hook;
+}
+
+}  // namespace
+
+void set_open_maintenance_hook(OpenMaintenanceHook hook) noexcept {
+    maintenance_hook_slot() = hook;
+}
+
+OpenMaintenanceHook open_maintenance_hook() noexcept {
+    return maintenance_hook_slot();
+}
+
 void Database::close() noexcept {
     if (db_ != nullptr) {
         sqlite3_close_v2(db_);
@@ -962,6 +981,20 @@ void Database::apply_open(const OpenOptions& options) {
     (void)execute("PRAGMA busy_timeout = " + std::to_string(busy_timeout_ms_));
     apply_pragmas();
     apply_schema();
+    // T6 open maintenance (versioned token backfill / vector-space identity
+    // reconciliation) runs before the permission sweep so files the
+    // maintenance creates (-wal/-shm companions on POSIX) get swept too. It
+    // is fail-open by contract: a maintenance fault must never break an open.
+    if (const OpenMaintenanceHook hook = open_maintenance_hook();
+        hook != nullptr) {
+        try {
+            hook(*this);
+        } catch (...) {
+            // Swallowed deliberately: the next open retries. CROW_DEBUG
+            // callers see nothing here by design; the migration unit records
+            // the concrete failure reason in its own report path.
+        }
+    }
     // SQLite created/converted the db and its WAL companions by now; sweep the
     // modes before any caller data touches the files.
     restrict_home_tree_owner_only(home_, db_path_);

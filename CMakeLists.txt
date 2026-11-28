@@ -150,6 +150,53 @@ if(CROW_VERIFY_MODEL_HASHES)
     endforeach()
 endif()
 
+# --- blink multilingual encoder cache (T5 artifact governance) ----------------------
+# The 256 MB F32 matrix is deliberately NOT a Git blob: it lives in an ignored,
+# hash-pinned model cache (see models/README.md for the one-time fetch+verify
+# recipe, and scripts/gen_blink_artifacts.py for the derived files). The same
+# fail-closed policy as potion applies: present-yet-corrupt is a fatal configure
+# error, missing is a warning because the ladder then degrades to potion or the
+# hash projection.
+
+set(CROW_BLINK_MODEL_DIR "${CROW_SOURCE_ROOT}/models/blink-multilingual-64M"
+    CACHE PATH "blink-multilingual-64M artifact cache directory")
+
+if(CROW_VERIFY_MODEL_HASHES)
+    set(crow_blink_manifest
+        "model.safetensors|256000088|e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0"
+        "vocab.txt|1958753|327f3e0264c9922ce2bec56b250e5b5eaee5b66c4da878d984e203d39f570e40"
+        "vocab.index|3857196|fd0d77204a61e230f2fc76c6e91ccafebb4ca979735f1b8a3d6e78d89d830596"
+        "added_tokens.txt|258996|54edb1651568cbf8c0546545a9ad43012411cce5acbcb79d0788b2fb7aebaf5c"
+        "added_tokens.index|502204|bd61f4852358598b79689346dbc755f50857333839436a29790ae06eb14c4a01"
+        "config.json|87|c2b251ff9512d3ab9245089d3cef7e02b676b4116ff65cecf91a998a64a905ed"
+        "blink_manifest.json|2550|19d90a6a5bbaee94aa1770bcdaf176f0306bf41ff082cba9c2c2be57663be937")
+    foreach(entry IN LISTS crow_blink_manifest)
+        string(REPLACE "|" ";" fields "${entry}")
+        list(GET fields 0 blink_file)
+        list(GET fields 1 blink_size)
+        list(GET fields 2 blink_sha256)
+        if(EXISTS "${CROW_BLINK_MODEL_DIR}/${blink_file}")
+            file(SIZE "${CROW_BLINK_MODEL_DIR}/${blink_file}" actual_size)
+            if(NOT actual_size EQUAL blink_size)
+                message(FATAL_ERROR
+                    "Blink artifact ${CROW_BLINK_MODEL_DIR}/${blink_file} is ${actual_size} bytes; "
+                    "expected ${blink_size}. Re-fetch the pinned revision a7198ef8 (models/README.md).")
+            endif()
+            file(SHA256 "${CROW_BLINK_MODEL_DIR}/${blink_file}" actual_sha256)
+            if(NOT "${actual_sha256}" STREQUAL "${blink_sha256}")
+                message(FATAL_ERROR
+                    "Blink artifact ${CROW_BLINK_MODEL_DIR}/${blink_file} has SHA-256 ${actual_sha256}; "
+                    "expected ${blink_sha256}. Re-fetch the pinned revision a7198ef8 (models/README.md).")
+            endif()
+        else()
+            message(WARNING
+                "Blink artifact missing: ${CROW_BLINK_MODEL_DIR}/${blink_file}. "
+                "The build still succeeds; the encoder ladder degrades to potion-base-8M or the "
+                "deterministic hash projection.")
+        endif()
+    endforeach()
+endif()
+
 # --- compile options ----------------------------------------------------------------
 
 function(crow_apply_compile_options target)

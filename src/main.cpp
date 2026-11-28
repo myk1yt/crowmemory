@@ -32,7 +32,11 @@
 //     short write transaction. Fail-open: any failure leaves the hook
 //     envelope and its exit code untouched.
 // Both wirings are gated on CROW_BRAIN != 0, so CROW_BRAIN=0 keeps the exact
-// legacy text-only behaviour.
+// legacy text-only behaviour. T7 surface guard: every CLI database open runs
+// prepare_neural_space (the explicit hash->model promotion open-maintenance
+// leaves to a surface), and vectors/Titans attach only while
+// brain::vector_space_writable proves this process writes the home's active
+// encoder space; hooks never vector-migrate (bounded 250 ms opens).
 //
 // stdout carries machine-readable output only; diagnostics go to stderr
 // (CROW_DEBUG adds the failure line there). Every write is LF-only UTF-8: on
@@ -298,6 +302,45 @@ void debug_line(const std::string& message) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// T7 surface guard: active-space preparation (CLI only)
+// ---------------------------------------------------------------------------
+
+// The one vector migration a CLI surface may run. The admin-timeout open has
+// already executed the T6 open-maintenance reconciliation, which handles every
+// automatic identity state; the single state it deliberately leaves untouched
+// is an explicit `hash`-identity home, which keeps that identity until a
+// surface promotes it (T6 handoff). This call is that promotion, so a CLI
+// neural use (recall's neural channel, ingest's vectors/Titans, admin evolve's
+// consolidation) never runs against a space the process encoder cannot prove.
+// Hooks never call it: their 250 ms busy timeout marks a bounded open, which
+// must only ever run the model-independent token migration (plan L19/L20).
+// Fail-open: a promotion fault leaves the bank serving lexically with neural
+// state dark; the migration unit records migration_pending and a later open
+// retries.
+void prepare_neural_space(crow::db::Database& db) {
+    if (!crow::brain::brain_enabled()) {
+        return;
+    }
+    try {
+        if (crow::brain::vector_space_writable(db)) {
+            return;  // steady state: the process encoder owns this space
+        }
+        const std::optional<std::string> identity =
+            crow::brain::home_vector_identity(db);
+        if (!identity.has_value() || *identity != "hash") {
+            return;  // every other mismatch is open-maintenance's job (T6)
+        }
+        if (crow::brain::shared_encoder().backend() ==
+            crow::brain::EncoderBackend::Hash) {
+            return;  // no usable model: never re-embed, never contaminate
+        }
+        (void)crow::db::migrate_vector_space(db);
+    } catch (...) {
+        debug_line("hash vector-space promotion failed; neural state stays dark");
+    }
+}
+
 // Maps any escaped exception onto the runtime-failure row of the exit-code
 // table. Must only be called from inside a catch clause (it rethrows to
 // classify), and DbError keeps the oracle's "<kind>: <message>" wording.
@@ -523,6 +566,7 @@ void consolidate_session_start_if_due() {
 
     try {
         crow::db::Database db;
+        prepare_neural_space(db);
         emit_json(db.recall(options));
         return kExitOk;
     } catch (...) {
@@ -651,17 +695,28 @@ void consolidate_session_start_if_due() {
     }
 
     try {
+        // T7: open first. The open itself runs the bounded token migration and
+        // the T6 identity reconciliation, and the write guard below can only be
+        // answered against the open home.
+        crow::db::Database db;
+        prepare_neural_space(db);
+
         // Brain wiring: attach the encoder vectors the ingest unit stores and
         // folds into the register centroid (observe_ingest runs inside
         // Database::ingest after a successful insert). The vector encodes the
         // text as the engine stores it: scrubbed, and for values the same
         // 2000-code-point truncation the engine applies. The raw options are
         // handed over untouched so the oracle's single scrub pass stays byte
-        // identical. CROW_BRAIN=0 skips the encoder entirely and keeps the
-        // legacy NULL-vector rows.
+        // identical. T7 write guard: vectors are attached only when this
+        // process provably writes the home's active encoder space
+        // (brain::vector_space_writable, which includes CROW_BRAIN=0). During
+        // pending/mismatch the text half still stores and the command still
+        // exits 0; skipping the encode also keeps Titans and observe_ingest
+        // from observing a space they may not write, so a hash projection can
+        // never contaminate a model space.
         std::vector<float> key_vector;
         std::vector<float> value_vector;
-        if (crow::brain::brain_enabled()) {
+        if (crow::brain::vector_space_writable(db)) {
             std::string key_text = crow::text::scrub_text(options.key);
             std::string value_text = crow::text::scrub_text(options.value);
             if (crow::text::code_point_count(value_text) > crow::db::kValueMaxChars) {
@@ -681,7 +736,6 @@ void consolidate_session_start_if_due() {
             }
         }
 
-        crow::db::Database db;
         std::optional<crow::brain::TitansSession> titans;
         if (options.key_vec && options.val_vec) {
             titans.emplace(db);
@@ -771,6 +825,7 @@ void consolidate_session_start_if_due() {
 
     try {
         crow::db::Database db;
+        prepare_neural_space(db);
         emit_json(db.admin(action, extra));
         return kExitOk;
     } catch (...) {

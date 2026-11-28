@@ -42,6 +42,15 @@ DOMAINS = {"code": CODE_REGISTERS, "life": LIFE_REGISTERS, "all": REGISTERS}
 HALF_LIFE_DAYS = {"context": 7, "life_context": 7, "bug": 60, "arch": 60,
     "life_avoid": 60, "style": 180, "life_pref": 180, "life_phil": 180}
 NEG_DAMPEN_BY_REGISTER = {"bug": 1.0, "life_avoid": 1.0}
+# Registers whose negative lessons must stay usable (plan L24, native twin
+# kNegativeLessonRegisters in src/db/crow_ingest.cpp). 'superseded' is not
+# cosmetic: the semantic-upsert scan reads only 'active' rows and the default
+# purge removes 'superseded' ones, so superseding a bug lesson both blocks a
+# repeat failure from merging into it and makes it the first purge victim.
+# 'archived' outranks this list everywhere: an explicit archive never
+# reactivates.
+NEGATIVE_LESSON_REGISTERS = frozenset(("bug", "life_avoid"))
+SUPERSEDED_POLARITY = -1.0    # polarity at or below which a lesson is retired
 SIM_CUTOFF = 0.35
 MAX_BANK = 500
 MIN_PER_REGISTER = 15
@@ -180,10 +189,81 @@ def _eff_importance(importance: float, register: str, ref_ts: float,
     return min(importance, IMPORTANCE_CAP) * d
 
 
+def _insert_status(register: str, pol: float) -> str:
+    """Status of a freshly inserted row (native twin: insert_status).
+
+    The v1.5 auto-supersession for a lesson that already weighs negative,
+    except in the registers whose whole point is carrying a negative lesson.
+    """
+    if pol <= SUPERSEDED_POLARITY and register not in NEGATIVE_LESSON_REGISTERS:
+        return "superseded"
+    return "active"
+
+
+def _merged_status(register: str, current: str, polarity_net: float) -> str:
+    """Status of a row after a merge (native twin: merged_status).
+
+    1. an archived row stays archived for every register - the exemption
+       applies only to non-archived rows;
+    2. an exempt register never ends a merge superseded;
+    3. every other register keeps the v1.5 rule exactly.
+    """
+    if current == "archived":
+        return current
+    if register in NEGATIVE_LESSON_REGISTERS:
+        return "active"
+    return "superseded" if polarity_net <= SUPERSEDED_POLARITY else current
+
+
 def _new_entry_uid(register: str, key_text: str) -> str:
     return hashlib.sha256(
         f"{register}|{key_text}|{time.time_ns()}".encode("utf-8")
     ).hexdigest()[:12]
+
+
+def _native_brain_markers(conn: sqlite3.Connection) -> list[str]:
+    """Native brain-space markers present in an already-existing crow.db.
+
+    The retired Python oracle (plan L25, R4-C5) must refuse a home the
+    native binary owns instead of creating schema or inserting vectorless
+    rows into one encoder space:
+
+    * ``brain_meta.encoder_identity`` - the recorded encoder space of the
+      home, stamped by the first native vector write or by migration;
+    * a non-NULL ``key_vec``/``val_vec`` row in ``memories`` - stored
+      vectors, detected even when the identity row was removed.
+
+    Fresh homes (no file, or a file with no tables) and legacy v2 homes
+    (no brain_meta identity, no vector columns, or only NULL vectors)
+    return an empty list, so they keep opening exactly as before. The
+    probe is SELECT-only: it runs before any PRAGMA, DDL or row write.
+    """
+    tables = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    markers: list[str] = []
+    if "brain_meta" in tables:
+        # Only a native-shaped brain_meta (key/value) counts: a coincidental
+        # table with the same name must not be misread as a native home.
+        bm_cols = {row[1] for row in conn.execute(
+            "PRAGMA table_info(brain_meta)")}
+        if {"key", "value"} <= bm_cols:
+            hit = conn.execute(
+                "SELECT 1 FROM brain_meta WHERE key = ? LIMIT 1",
+                ("encoder_identity",)).fetchone()
+            if hit is not None:
+                markers.append("brain_meta.encoder_identity")
+    if "memories" in tables:
+        mem_cols = {row[1] for row in conn.execute(
+            "PRAGMA table_info(memories)")}
+        vec_cols = sorted(mem_cols & {"key_vec", "val_vec"})
+        if vec_cols:
+            clause = " OR ".join("%s IS NOT NULL" % c for c in vec_cols)
+            hit = conn.execute(
+                "SELECT 1 FROM memories WHERE %s LIMIT 1" % clause
+            ).fetchone()
+            if hit is not None:
+                markers.append("memories.%s rows" % "/".join(vec_cols))
+    return markers
 
 
 def tokens_blob(key_text: str, value_text: str) -> str:
@@ -237,6 +317,23 @@ class CrowDB:
         self.db_path = os.path.join(self.home, "crow.db")
         self.conn = sqlite3.connect(self.db_path, timeout=5.0)
         self.conn.row_factory = sqlite3.Row
+        # R4-C5 / plan L25: the retired Python oracle refuses a home the
+        # native binary owns. The check runs before the first PRAGMA (a
+        # journal_mode write), before _SCHEMA and before any row write, so
+        # a refused native home is left byte-identical. Fresh and legacy
+        # homes carry no marker and open exactly as before.
+        try:
+            native_markers = _native_brain_markers(self.conn)
+        except Exception:
+            self.conn.close()
+            raise
+        if native_markers:
+            self.conn.close()
+            raise RuntimeError(
+                "refusing to open %s: native brain-space database (%s);"
+                " core/crow_db.py is a retired Python oracle, use the"
+                " native crow binary for this CROW_HOME"
+                % (self.db_path, ", ".join(native_markers)))
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.execute("PRAGMA busy_timeout=5000")
@@ -672,7 +769,7 @@ class CrowDB:
         importance = _clamp_importance(row["importance"] + pol)
         value_text = value_s if len(value_s) > len(row["value_text"]) \
             else row["value_text"]
-        status = "superseded" if polarity_net <= -1.0 else row["status"]
+        status = _merged_status(row["register"], row["status"], polarity_net)
         self.conn.execute(
             "UPDATE memories SET polarity_net = ?, importance = ?,"
             " ingest_count = ingest_count + 1, value_text = ?,"
@@ -707,7 +804,7 @@ class CrowDB:
                 tokens: str | None = None) -> dict:
         uid = _new_entry_uid(register, key_s)
         importance = _clamp_importance(abs(pol)) if pol else 0.05
-        status = "superseded" if pol <= -1.0 else "active"
+        status = _insert_status(register, pol)
         if tokens is None:
             tokens = tokens_blob(key_s, value_s)
         cur = self.conn.execute(
@@ -991,6 +1088,16 @@ class CrowDB:
                         "polarity_net"} <= cols:
                     raise ValueError("source is not a Crow Memory database"
                                      " (memories table has wrong columns)")
+                # Restoring a native brain-space file would hand the oracle
+                # a home it must refuse (R4-C5): the construction guard runs
+                # only at open time, so the one write path that can import
+                # native state checks the same markers before the copy.
+                native_markers = _native_brain_markers(source)
+                if native_markers:
+                    raise ValueError(
+                        "source is a native brain-space database (%s);"
+                        " the retired Python oracle will not restore it"
+                        % ", ".join(native_markers))
                 source.backup(self.conn)
             finally:
                 source.close()
