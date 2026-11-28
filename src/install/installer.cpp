@@ -342,6 +342,38 @@ fs::path find_upward(const fs::path& start, std::string_view probe, int max_leve
     return {};
 }
 
+// True when a (relative) path climbs out of its base with a `..` component.
+// fs::relative() inside a tree can never produce one, so a `..` here means
+// the path came from something the iterator must not trust (R4-S4).
+bool relative_path_escapes(const fs::path& relative) {
+    for (const auto& part : relative) {
+        if (part == "..") {
+            return true;
+        }
+    }
+    return false;
+}
+
+// R4-S1 strong repository identity: an adapters/ directory alone can be
+// planted in any ancestor (a stray ~/adapters is not a checkout), so payload
+// discovery only trusts an anchor that ALSO carries CHANGELOG.md and the
+// generic adapter next to each other, exactly like a real checkout.
+bool has_repo_identity(const fs::path& dir) {
+    return platform::file_exists(dir / "CHANGELOG.md") &&
+           platform::file_exists(dir / "adapters" / "generic" / "AGENTS.md");
+}
+
+// find_upward() + the identity requirement: untrusted ancestors (user home,
+// deploy root, arbitrary directories that happen to contain the probe) yield
+// an empty path and every consumer falls back to SKIP.
+fs::path find_identity_root(const fs::path& start, std::string_view probe) {
+    const fs::path anchor = find_upward(start, probe);
+    if (anchor.empty() || !has_repo_identity(anchor)) {
+        return {};
+    }
+    return anchor;
+}
+
 // ---------------------------------------------------------------------------
 // File primitives (backup / atomic write / atomic copy)
 // ---------------------------------------------------------------------------
@@ -517,7 +549,10 @@ struct State {
     fs::path repo_root;  // empty when no checkout is reachable
     fs::path adapters;   // <repo>/adapters, empty when not found
     fs::path models_src; // <repo>/models/potion-base-8M, empty when not found
-    fs::path prompt_src; // <repo>/memory/system_prompt.md, empty when not found
+    fs::path blink_src;  // <repo>/models/blink-multilingual-64M, empty when not found
+    fs::path prompt_src; // <repo_root>/memory/system_prompt.md of the
+                         // authenticated repo anchor (R5-S1); empty when the
+                         // file is missing or refused (symlinked source)
     fs::path bin_target; // <home>/bin/crow[.exe]
     std::string home_utf8;
     std::string bin_utf8;
@@ -537,10 +572,106 @@ fs::path adapters_sub(const State& state, std::string_view name) {
     return state.adapters / platform::path_from_utf8(std::string(name));
 }
 
-std::string read_required(const fs::path& path) {
+// R4-S1: pinned SHA-256 digests of every adapter template file shipped under
+// adapters/ (keys relative to <repo>/adapters/, forward slashes). Adapter
+// templates reach editor configs (mcp.json, hooks.toml, AGENTS.md, ...), so
+// they are authenticated like the model artifacts: an unpinned or
+// digest-mismatched template is NEVER read, failing closed instead of
+// deploying bytes from an untrusted payload source.
+constexpr std::pair<std::string_view, std::string_view> kPinnedAdapterSha256[] = {
+    {"antigravity/hooks.json",
+     "0f8e55cae9c758718c0a152570afa899c36a4d2b495af508f8873e609a5276af"},
+    {"antigravity/mcp_config.json",
+     "920231b61f1779148ed458c7db8a705e144ce2a2c1aaf1e4f9450edd31c860af"},
+    {"antigravity/plugin.json",
+     "12301759bf0d34c6b473f34712b8ff56ce9dfdf1fab5beec179a0ccf1cce5481"},
+    {"antigravity/rules/AGENTS.md",
+     "db8073075f75adbb421405967f59b712607218cb49068aa07c63ebacd9d29c3e"},
+    {"antigravity/skills/crow-memory/SKILL.md",
+     "7716b290589c0a9925eaad3258356a2b513269bacd6622aeea6b96eb2f44dd11"},
+    {"claude-code/.claude-plugin/plugin.json",
+     "12301759bf0d34c6b473f34712b8ff56ce9dfdf1fab5beec179a0ccf1cce5481"},
+    {"claude-code/.mcp.json",
+     "920231b61f1779148ed458c7db8a705e144ce2a2c1aaf1e4f9450edd31c860af"},
+    {"claude-code/hooks/hooks.json",
+     "2a6afd981141b05ba155e237e2db92a7341562f011b9ed1ee7a3406c4965070b"},
+    {"claude-code/skills/crow-memory/SKILL.md",
+     "e6ebab473f195bd5b48939fe750e152d6b3996142732513a95de326bbac92522"},
+    {"cline/crow-memory.md",
+     "6a07144aa15c4a771eb1a74362b464f44511eb58dc18a40b4f9c69caba841bfb"},
+    {"cline/mcp.json.snippet",
+     "920231b61f1779148ed458c7db8a705e144ce2a2c1aaf1e4f9450edd31c860af"},
+    {"codex/AGENTS.md",
+     "db8073075f75adbb421405967f59b712607218cb49068aa07c63ebacd9d29c3e"},
+    {"cursor/hooks.json",
+     "bf0efa231f7ab9fd465c4ee8c71409db2f567258d2c2d9671ac1143addba6d19"},
+    {"cursor/mcp.json",
+     "920231b61f1779148ed458c7db8a705e144ce2a2c1aaf1e4f9450edd31c860af"},
+    {"cursor/rules/crow-memory.mdc",
+     "34d63f38f856268d5dd0fd9397a65ea64f8d3b17254b326f880626fdd5a70a95"},
+    {"generic/AGENTS.md",
+     "db8073075f75adbb421405967f59b712607218cb49068aa07c63ebacd9d29c3e"},
+    {"kimi-code/AGENTS.md",
+     "db8073075f75adbb421405967f59b712607218cb49068aa07c63ebacd9d29c3e"},
+    {"kimi-code/hooks.toml.snippet",
+     "e1209f9e80f4955ce7571fdd6831c1dbaa0370e443eec1e1576ab9bc8f0aa645"},
+    {"kimi-code/mcp.json.snippet",
+     "920231b61f1779148ed458c7db8a705e144ce2a2c1aaf1e4f9450edd31c860af"},
+    {"kimi-code/skills/crow-memory/SKILL.md",
+     "dc57f92150973ba8b9836a4fca8f68ad84edb1500202dd6643a14321a642904d"},
+    {"zoo-code/AGENTS.md",
+     "db8073075f75adbb421405967f59b712607218cb49068aa07c63ebacd9d29c3e"},
+};
+
+std::optional<std::string_view> pinned_adapter_sha(std::string_view name) {
+    for (const auto& [pinned_name, sha] : kPinnedAdapterSha256) {
+        if (pinned_name == name) {
+            return sha;
+        }
+    }
+    return std::nullopt;
+}
+
+// Authenticate one adapter template against the pin table before any caller
+// reads a byte of it. Throws (fail closed) on anything unpinned, mismatched,
+// or outside the pinned adapters tree.
+void authenticate_adapter_template(const State& state, const fs::path& path) {
+    if (state.adapters.empty()) {
+        fail("template file missing: adapters directory not found next to the "
+             "executable");
+    }
+    std::error_code rel_ec;
+    const fs::path relative = fs::relative(path, state.adapters, rel_ec);
+    std::string name = utf8(relative);
+    std::replace(name.begin(), name.end(), '\\', '/');
+    if (rel_ec || relative.empty() || relative.is_absolute() ||
+        relative_path_escapes(relative) || name.empty()) {
+        fail("adapter template is outside the pinned adapters tree: " +
+             utf8(path));
+    }
+    const std::optional<std::string_view> pin = pinned_adapter_sha(name);
+    if (!pin.has_value()) {
+        fail("adapter template is not in the SHA-256 pin table; refusing an "
+             "untrusted payload source: " +
+             name);
+    }
+    std::string sha;
+    std::string error;
+    if (!platform::sha256_file_hex(path, sha, &error)) {
+        fail("cannot hash adapter template " + name + ": " + error);
+    }
+    if (sha != *pin) {
+        fail("adapter template failed SHA-256 authentication; refusing an "
+             "untrusted payload source: " +
+             name);
+    }
+}
+
+std::string read_required(const State& state, const fs::path& path) {
     if (path.empty()) {
         fail("template file missing: adapters directory not found next to the executable");
     }
+    authenticate_adapter_template(state, path);
     std::string content;
     std::string error;
     if (!platform::read_file(path, content, &error)) {
@@ -664,6 +795,18 @@ void deploy_tree(const fs::path& source, const fs::path& destination, State& sta
             fail("cannot list " + utf8(source) + ": " + ec.message());
         }
         const fs::path entry = it->path();
+        std::error_code link_ec;
+        // R4-S4: a symlinked payload entry is skipped outright; the iterator
+        // never follows it, so it cannot smuggle bytes in from outside the
+        // template tree.
+        if (it->is_symlink(link_ec)) {
+            state.line("  WARN      symlinked adapter entry skipped: " +
+                       utf8(entry));
+            if (it->is_directory(link_ec)) {
+                it.disable_recursion_pending();
+            }
+            continue;
+        }
         std::error_code type_ec;
         if (it->is_directory(type_ec)) {
             if (entry.filename() == "__pycache__") {
@@ -679,6 +822,12 @@ void deploy_tree(const fs::path& source, const fs::path& destination, State& sta
         if (rel_ec) {
             fail("cannot relativize " + utf8(entry));
         }
+        if (relative_path_escapes(relative)) {
+            state.line("  WARN      adapter entry escapes the template root; "
+                       "skipped: " +
+                       utf8(entry));
+            continue;
+        }
         const std::string relative_utf8 = utf8(relative);
         if (relative_utf8.find("__pycache__") != std::string::npos) {
             continue;
@@ -687,10 +836,32 @@ void deploy_tree(const fs::path& source, const fs::path& destination, State& sta
     }
     std::sort(files.begin(), files.end(),
               [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
-    for (const auto& [relative_utf8, entry] : files) {
-        (void)relative_utf8;
-        const fs::path target = destination / fs::relative(entry, source);
-        const std::string raw = read_required(entry);
+    for (const auto& item : files) {
+        const fs::path& entry = item.second;
+        const fs::path target = destination / platform::path_from_utf8(item.first);
+        // R4-S1: tree entries are authenticated like direct snippet reads;
+        // an untrusted entry is skipped with a WARN instead of being
+        // deployed into the editor config.
+        std::error_code auth_rel_ec;
+        std::string auth_name =
+            utf8(fs::relative(entry, state.adapters, auth_rel_ec));
+        std::replace(auth_name.begin(), auth_name.end(), '\\', '/');
+        bool trusted = false;
+        if (!auth_rel_ec && !auth_name.empty()) {
+            const auto pin = pinned_adapter_sha(auth_name);
+            std::string sha;
+            std::string error;
+            trusted = pin.has_value() &&
+                      platform::sha256_file_hex(entry, sha, &error) &&
+                      sha == *pin;
+        }
+        if (!trusted) {
+            state.line("  WARN      untrusted adapter entry skipped (not in the "
+                       "SHA-256 pin table or digest mismatch): " +
+                       auth_name);
+            continue;
+        }
+        const std::string raw = read_required(state, entry);
         const std::string content =
             rewrite_template_tokens(raw, state.home_utf8, state.bin_utf8,
                                     escape_suffix(entry));
@@ -732,7 +903,7 @@ void nativeize_mcp_entry(json& entry, std::string_view bin_utf8) {
 // and an equal entry short-circuits as unchanged.
 void merge_mcp_server(State& state, const fs::path& target, const fs::path& snippet) {
     const std::string rewritten =
-        rewrite_template_tokens(read_required(snippet), state.home_utf8, state.bin_utf8, true);
+        rewrite_template_tokens(read_required(state, snippet), state.home_utf8, state.bin_utf8, true);
     json entry;
     try {
         entry = json::parse(rewritten);
@@ -834,7 +1005,7 @@ bool is_crow_hook_entry(const json& entry) {
 // is backed up and rewritten from the adapter template with a WARN.
 void merge_cursor_hooks(State& state, const fs::path& target, const fs::path& snippet) {
     const std::string rewritten =
-        rewrite_template_tokens(read_required(snippet), state.home_utf8, state.bin_utf8, true);
+        rewrite_template_tokens(read_required(state, snippet), state.home_utf8, state.bin_utf8, true);
     json template_json;
     try {
         template_json = json::parse(rewritten);
@@ -1197,7 +1368,7 @@ void deploy_kimi_code(State& state) {
     merge_mcp_server(state, kdir / "mcp.json",
                      adapters_sub(state, "kimi-code/mcp.json.snippet"));
     const std::string body = rewrite_template_tokens(
-        read_required(adapters_sub(state, "kimi-code/hooks.toml.snippet")),
+        read_required(state, adapters_sub(state, "kimi-code/hooks.toml.snippet")),
         state.home_utf8, state.bin_utf8, true);
     upsert_marked_block(state, kdir / "config.toml", body, kTomlMarkBegin,
                         kTomlMarkEnd);
@@ -1222,7 +1393,7 @@ void deploy_cursor(State& state) {
 void deploy_cline(State& state) {
     state.line("cline       -> ~/.clinerules (rules) + manual MCP step");
     const std::string body = rewrite_template_tokens(
-        read_required(adapters_sub(state, "cline/crow-memory.md")), state.home_utf8,
+        read_required(state, adapters_sub(state, "cline/crow-memory.md")), state.home_utf8,
         state.bin_utf8, false);
     upsert_marked_block(state, state.deploy / ".clinerules", body, kMdMarkBegin,
                         kMdMarkEnd);
@@ -1244,7 +1415,7 @@ void deploy_agents_md(State& state, std::string_view sub) {
     const fs::path target =
         state.deploy / platform::path_from_utf8(std::string(sub)) / "AGENTS.md";
     const std::string body = rewrite_template_tokens(
-        read_required(adapters_sub(state, "generic/AGENTS.md")), state.home_utf8,
+        read_required(state, adapters_sub(state, "generic/AGENTS.md")), state.home_utf8,
         state.bin_utf8, false);
     upsert_marked_block(state, target, body, kMdMarkBegin, kMdMarkEnd);
 }
@@ -1325,22 +1496,42 @@ void install_binary(State& state) {
     state.line("  created   " + utf8(target));
 }
 
-// Pinned SHA-256 digests of the vendored model artifact
-// (implementation-plan round-1 addendum; verified against models/ at report
-// time). A source that does not match its pin is NOT copied: install-time
-// corruption fails closed instead of overwriting a good installed file.
+// Pinned SHA-256 digests of the vendored model artifacts (implementation-plan
+// round-1 addendum plus the T4 blink artifact and the T5-C compiled vocabulary
+// indexes; verified against models/ at report time). Keys are paths relative to
+// <repo>/models/. A source that does
+// not match its pin is NOT copied: install-time corruption fails closed
+// instead of overwriting a good installed file.
 constexpr std::pair<std::string_view, std::string_view> kPinnedModelSha256[] = {
-    {"model.safetensors",
+    {"potion-base-8M/model.safetensors",
      "f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2"},
-    {"vocab.txt",
+    {"potion-base-8M/vocab.txt",
      "1394523a67ddd404a825428018c0582a6998bcfa044ecbcbf1f4d71adb94c61c"},
-    {"config.json",
+    {"potion-base-8M/config.json",
      "2a6ac0e9aaa356a68a5688070db78fc3a464fefe85d2f06a1905ce3718687553"},
+    // The potion LICENSE ships with the artifact on purpose (R4-S9): it is
+    // pinned like every other model file instead of riding along unpinned.
+    {"potion-base-8M/LICENSE-MIT.txt",
+     "1151fa173e75b46c11722837d69bc4a93a05bb5ff03e702f786cc1a1a646043a"},
+    {"blink-multilingual-64M/model.safetensors",
+     "e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0"},
+    {"blink-multilingual-64M/vocab.txt",
+     "327f3e0264c9922ce2bec56b250e5b5eaee5b66c4da878d984e203d39f570e40"},
+    {"blink-multilingual-64M/vocab.index",
+     "fd0d77204a61e230f2fc76c6e91ccafebb4ca979735f1b8a3d6e78d89d830596"},
+    {"blink-multilingual-64M/added_tokens.txt",
+     "54edb1651568cbf8c0546545a9ad43012411cce5acbcb79d0788b2fb7aebaf5c"},
+    {"blink-multilingual-64M/added_tokens.index",
+     "bd61f4852358598b79689346dbc755f50857333839436a29790ae06eb14c4a01"},
+    {"blink-multilingual-64M/config.json",
+     "c2b251ff9512d3ab9245089d3cef7e02b676b4116ff65cecf91a998a64a905ed"},
+    {"blink-multilingual-64M/blink_manifest.json",
+     "19d90a6a5bbaee94aa1770bcdaf176f0306bf41ff082cba9c2c2be57663be937"},
 };
 
-std::optional<std::string_view> pinned_model_sha(std::string_view filename) {
-    for (const auto& [name, sha] : kPinnedModelSha256) {
-        if (name == filename) {
+std::optional<std::string_view> pinned_model_sha(std::string_view name) {
+    for (const auto& [pinned_name, sha] : kPinnedModelSha256) {
+        if (pinned_name == name) {
             return sha;
         }
     }
@@ -1349,44 +1540,82 @@ std::optional<std::string_view> pinned_model_sha(std::string_view filename) {
 
 void install_models(State& state) {
     const fs::path models_dst = state.home / "models";
-    if (state.models_src.empty() || !platform::file_exists(state.models_src)) {
-        if (platform::file_exists(models_dst)) {
-            state.line("  SKIP      model source not found; keeping the installed "
-                       "models");
-        } else {
-            state.line("  SKIP      model source not found: models/potion-base-8M");
-        }
+
+    // Both model tiers install independently: a checkout that carries only
+    // potion (or only blink) still installs what it has, and a missing tier
+    // never blocks the other.
+    std::vector<fs::path> sources;
+    if (!state.models_src.empty() && platform::file_exists(state.models_src)) {
+        sources.push_back(state.models_src);
+    } else if (platform::file_exists(models_dst)) {
+        state.line("  SKIP      model source not found; keeping the installed "
+                   "models");
+    } else {
+        state.line("  SKIP      model source not found: models/potion-base-8M");
+    }
+    if (!state.blink_src.empty() && platform::file_exists(state.blink_src)) {
+        sources.push_back(state.blink_src);
+    } else {
+        state.line("  SKIP      model source not found: models/"
+                   "blink-multilingual-64M");
+    }
+    if (sources.empty()) {
         return;
     }
     platform::create_directories(models_dst);
 
-    // One manifest entry per file actually present under <home>/models, sorted
-    // by name: no timestamps, so a re-run writes byte-identical manifest bytes
-    // (tier1.install.layout_and_idempotence pins that).
+    // One manifest entry per file actually present under <repo>/models,
+    // sorted by name: no timestamps, so a re-run writes byte-identical
+    // manifest bytes (tier1.install.layout_and_idempotence pins that).
     std::vector<std::pair<std::string, fs::path>> files;
     std::error_code ec;
-    fs::recursive_directory_iterator it(state.models_src, ec);
-    if (ec) {
-        fail("cannot list " + utf8(state.models_src) + ": " + ec.message());
-    }
-    const fs::recursive_directory_iterator end;
-    for (; it != end; it.increment(ec)) {
+    for (const fs::path& source_root : sources) {
+        fs::recursive_directory_iterator it(source_root, ec);
         if (ec) {
-            fail("cannot list " + utf8(state.models_src) + ": " + ec.message());
+            fail("cannot list " + utf8(source_root) + ": " + ec.message());
         }
-        const fs::path entry = it->path();
-        std::error_code type_ec;
-        if (it->is_directory(type_ec) || !it->is_regular_file(type_ec)) {
-            continue;
+        const fs::recursive_directory_iterator end;
+        for (; it != end; it.increment(ec)) {
+            if (ec) {
+                fail("cannot list " + utf8(source_root) + ": " + ec.message());
+            }
+            const fs::path entry = it->path();
+            std::error_code link_ec;
+            // R4-S4: symlinked model entries are skipped outright; the
+            // iterator never follows them out of the model tree.
+            if (it->is_symlink(link_ec)) {
+                state.line("  WARN      symlinked model entry skipped: " +
+                           utf8(entry));
+                continue;
+            }
+            std::error_code type_ec;
+            if (it->is_directory(type_ec) || !it->is_regular_file(type_ec)) {
+                continue;
+            }
+            std::error_code rel_ec;
+            fs::path relative =
+                fs::relative(entry, source_root.parent_path(), rel_ec);
+            if (rel_ec || relative.empty()) {
+                fail("cannot relativize " + utf8(entry));
+            }
+            if (relative_path_escapes(relative)) {
+                state.line("  WARN      model entry escapes the model root; "
+                           "skipped: " +
+                           utf8(entry));
+                continue;
+            }
+            std::string name = utf8(relative);
+            std::replace(name.begin(), name.end(), '\\', '/');
+            // R4-S9: every shipped model file is pinned. An unknown sidecar
+            // is excluded with a WARN rather than copied unpinned.
+            if (!pinned_model_sha(name).has_value()) {
+                state.line("  WARN      " + name +
+                           " is not in the model pin table; excluded as an "
+                           "unknown sidecar");
+                continue;
+            }
+            files.emplace_back(std::move(name), entry);
         }
-        std::error_code rel_ec;
-        fs::path relative = fs::relative(entry, state.models_src.parent_path(), rel_ec);
-        if (rel_ec || relative.empty()) {
-            fail("cannot relativize " + utf8(entry));
-        }
-        std::string name = utf8(relative);
-        std::replace(name.begin(), name.end(), '\\', '/');
-        files.emplace_back(std::move(name), entry);
     }
     std::sort(files.begin(), files.end(),
               [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
@@ -1405,16 +1634,9 @@ void install_models(State& state) {
         if (!platform::sha256_file_hex(source, source_sha, &error)) {
             fail("cannot hash " + utf8(source) + ": " + error);
         }
-        const std::string filename = utf8(source.filename());
-        const std::optional<std::string_view> pin = pinned_model_sha(filename);
+        const std::optional<std::string_view> pin = pinned_model_sha(name);
         const bool source_ok = !pin.has_value() || *pin == source_sha;
-        std::error_code target_ec;
-        const fs::path relative_target =
-            fs::relative(source, state.models_src.parent_path(), target_ec);
-        if (target_ec || relative_target.empty()) {
-            fail("cannot relativize " + utf8(source));
-        }
-        const fs::path target = models_dst / relative_target;
+        const fs::path target = models_dst / platform::path_from_utf8(name);
         if (!source_ok) {
             state.line("  WARN      " + name + " SHA-256 mismatch: expected " +
                        std::string(*pin) + ", got " + source_sha +
@@ -1569,21 +1791,66 @@ void resolve_state(const InstallOptions& options, State& state) {
     state.exe_dir = state.exe_path.empty() ? finalize_path(fs::current_path())
                                            : state.exe_path.parent_path();
 
+    // Payload discovery (R4-S1): every anchor must carry strong repository
+    // identity (CHANGELOG.md next to adapters/) and must not BE the data home
+    // or deploy root. A planted tree in the home/deploy directory is an
+    // untrusted payload source: it is refused with a WARN and every consumer
+    // falls back to SKIP, so a binary copied into ~/bin can never deploy
+    // ~/adapters into editor configs.
+    auto trusted_anchor = [&](const fs::path& anchor) {
+        if (anchor.empty()) {
+            return false;
+        }
+        if (anchor == state.home || anchor == state.deploy) {
+            state.line("WARN      refusing untrusted payload source " +
+                       utf8(anchor) +
+                       ": it is the data home/deploy root, not a repository "
+                       "checkout");
+            return false;
+        }
+        return true;
+    };
+
     const fs::path repo_anchor =
-        find_upward(state.exe_dir, "adapters/generic/AGENTS.md");
-    if (!repo_anchor.empty()) {
+        find_identity_root(state.exe_dir, "adapters/generic/AGENTS.md");
+    if (trusted_anchor(repo_anchor)) {
         state.repo_root = repo_anchor;
         state.adapters = repo_anchor / "adapters";
     }
     const fs::path models_anchor =
-        find_upward(state.exe_dir, "models/potion-base-8M");
-    if (!models_anchor.empty()) {
+        find_identity_root(state.exe_dir, "models/potion-base-8M");
+    if (trusted_anchor(models_anchor)) {
         state.models_src = models_anchor / "models" / "potion-base-8M";
     }
-    const fs::path prompt_anchor =
-        find_upward(state.exe_dir, "memory/system_prompt.md");
-    if (!prompt_anchor.empty()) {
-        state.prompt_src = prompt_anchor / "memory" / "system_prompt.md";
+    // The blink tier is discovered on its own probe so a checkout that ships
+    // only the multilingual artifact (or only potion) still installs what it
+    // carries.
+    const fs::path blink_anchor = find_identity_root(
+        state.exe_dir, "models/blink-multilingual-64M/blink_manifest.json");
+    if (trusted_anchor(blink_anchor)) {
+        state.blink_src = blink_anchor / "models" / "blink-multilingual-64M";
+    }
+    // R5-S1: the prompt seed is taken ONLY from the repository anchor
+    // authenticated above (strong repository identity plus the adapter pin
+    // checks), never from an independent upward search of its own. A planted
+    // memory/system_prompt.md in any other ancestor is not a prompt source:
+    // the seed lands byte-identically in <home>/system_prompt.md, a permanent
+    // instruction file, so its bytes must come from the same checkout the
+    // adapter payloads were authenticated against. A symlinked prompt source
+    // (or a symlinked memory/ directory) is refused outright with a WARN so
+    // the seed can never reach bytes outside the authenticated tree; a
+    // missing prompt file keeps the old quiet no-seed behavior.
+    if (!state.repo_root.empty()) {
+        const fs::path prompt =
+            state.repo_root / "memory" / "system_prompt.md";
+        std::error_code link_ec;
+        if (fs::is_symlink(prompt, link_ec) ||
+            fs::is_symlink(prompt.parent_path(), link_ec)) {
+            state.line("WARN      refusing symlinked prompt source " +
+                       utf8(prompt));
+        } else if (platform::file_exists(prompt)) {
+            state.prompt_src = prompt;
+        }
     }
 
     state.bin_target =

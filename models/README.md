@@ -1,9 +1,72 @@
-# Vendored encoder model: potion-base-8M
+# Vendored encoder models
+
+`models/` holds the pinned static-embedding artifacts the native encoder
+memory-maps. Two tiers exist:
+
+- `models/potion-base-8M/` (below) is committed to the repository: 30 MB,
+  English-only, the long-standing fallback tier.
+- `models/blink-multilingual-64M/` is the multilingual tier produced by the T4
+  unit. Its 256 MB F32 matrix is **deliberately not a Git blob**: the directory
+  is a hash-pinned, ignored model cache (`.gitignore` + `-text` in
+  `.gitattributes`). Acquire it once with the fetch+verify recipe below;
+  configure, build, test and install never download anything.
+
+`crow install` copies each present tier into `<CROW_HOME>/models/<tier>/`,
+verifies every pinned SHA-256, and records the result in
+`<CROW_HOME>/models/manifest.json`. Neither configure, build, test, nor install
+ever downloads a model.
+
+## blink-multilingual-64M (multilingual tier, ignored cache)
+
+Pinned reference: `https://huggingface.co/minishlab/blink-multilingual-64M` at
+revision `a7198ef875b9a756b8b641ab064542f7408e50f3`, MIT.
+`models/blink-multilingual-64M/blink_manifest.json` is the provenance record:
+source pins, derived-file hashes, counts and the tokenization pipeline.
+
+| File | Size (bytes) | SHA-256 | Role |
+|---|---:|---|---|
+| `blink-multilingual-64M/model.safetensors` | 256,000,088 | `e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0` | the pinned reference file, unmodified; F32 `[250000, 256]` |
+| `blink-multilingual-64M/vocab.txt` | 1,958,753 | `327f3e0264c9922ce2bec56b250e5b5eaee5b66c4da878d984e203d39f570e40` | 220,000 WordPiece lines, ID = line index |
+| `blink-multilingual-64M/vocab.index` | 3,857,196 | `fd0d77204a61e230f2fc76c6e91ccafebb4ca979735f1b8a3d6e78d89d830596` | compiled mmap-able index over `vocab.txt` (content-hash bound, prebuilt hash table) |
+| `blink-multilingual-64M/added_tokens.txt` | 258,996 | `54edb1651568cbf8c0546545a9ad43012411cce5acbcb79d0788b2fb7aebaf5c` | 30,002 lines: line 0 = `[PAD]` (ID 0), line 1 = `[UNK]` (ID 1), line 2+k = ID 220000+k |
+| `blink-multilingual-64M/added_tokens.index` | 502,204 | `bd61f4852358598b79689346dbc755f50857333839436a29790ae06eb14c4a01` | compiled mmap-able index over `added_tokens.txt` |
+| `blink-multilingual-64M/config.json` | 87 | `c2b251ff9512d3ab9245089d3cef7e02b676b4116ff65cecf91a998a64a905ed` | the pinned model2vec config, provenance only |
+| `blink-multilingual-64M/blink_manifest.json` | 2,550 | `19d90a6a5bbaee94aa1770bcdaf176f0306bf41ff082cba9c2c2be57663be937` | pins, derived hashes, counts, pipeline recipe |
+
+### One-time acquisition (development only, never part of a build)
+
+```bash
+REV=a7198ef875b9a756b8b641ab064542f7408e50f3
+mkdir -p models/blink-multilingual-64M
+curl -L -o models/blink-multilingual-64M/model.safetensors \
+  "https://huggingface.co/minishlab/blink-multilingual-64M/resolve/$REV/model.safetensors"
+# model.safetensors must hash to e5709f74...3d0 before anything else runs:
+sha256sum models/blink-multilingual-64M/model.safetensors
+# Derive vocab.txt, added_tokens.txt, config.json, the two compiled indexes and
+# blink_manifest.json from the pinned reference (writes LF-only, exits non-zero
+# on a source hash drift):
+python scripts/gen_blink_artifacts.py \
+  --tokenizer <hash-pinned tokenizer.json> --model <hash-pinned model.safetensors> \
+  --out models/blink-multilingual-64M --verify
+```
+
+Exact tokenizer fetch URLs and pins live in
+`native_tests/fixtures/multilingual/golden_metadata.json`. The runtime never
+opens `tokenizer.json`; only the derived files above ship.
+
+`CMakeLists.txt` re-hashes all seven files at configure time (point
+`-DCROW_BLINK_MODEL_DIR=<dir>` at another cache location if needed). A present
+file whose size or hash disagrees is a **fatal** configure error; a missing
+file is a warning, because the encoder ladder then serves potion or the
+deterministic hash projection instead of silently using a wrong matrix.
+`crow install` applies the same pins at install time: a digest-mismatched
+source installs nothing and never overwrites a good installed copy.
+
+## potion-base-8M (fallback tier, committed)
 
 `models/potion-base-8M/` holds the pinned Model2Vec static-embedding artifact
 that the native encoder memory-maps. It is committed to the repository, read
 only, and copied to `<CROW_HOME>/models/potion-base-8M/` by `crow install`.
-Neither configure, build, test, nor install ever downloads it.
 
 ## Inventory
 

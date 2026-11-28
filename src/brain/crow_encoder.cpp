@@ -3211,6 +3211,57 @@ struct LowerExpansion {
 
     // alignment: 710 overrides (1 dropped, 397 kept, 312 remapped)
 
+    // blink-multilingual-64M normalisation, measured from the pinned reference
+    // over every code point (scripts/gen_blink_artifacts.py --print-tables).
+    // blink is its own reference, so none of the potion alignment overrides
+    // apply, and its two Unicode tables do not agree with each other: clean
+    // text runs on the older `unicode_categories` table, so a code point
+    // Unicode 14 assigned as Cf is kept (table 1) and unassigned code points
+    // are kept rather than dropped, while lowercase runs on the newer
+    // `char::to_lowercase`, so the 55 codes table 4 adds are lowered where the
+    // Unicode 14 lowercase table has no mapping at all.
+    constexpr CodePointRange kBlinkDroppedRanges[] = {
+        {0x0000, 0x0008}, {0x000B, 0x000C}, {0x000E, 0x001F}, {0x007F, 0x009F}, {0x00AD, 0x00AD},
+        {0x0600, 0x0605}, {0x061C, 0x061C}, {0x06DD, 0x06DD}, {0x070F, 0x070F}, {0x180E, 0x180E},
+        {0x200B, 0x200F}, {0x202A, 0x202E}, {0x2060, 0x2064}, {0x2066, 0x206F}, {0xE000, 0xF8FF},
+        {0xFEFF, 0xFEFF}, {0xFFF9, 0xFFFB}, {0xFFFD, 0xFFFD}, {0x110BD, 0x110BD},
+        {0x1BCA0, 0x1BCA3}, {0x1D173, 0x1D17A}, {0xE0001, 0xE0001}, {0xE0020, 0xE007F},
+        {0xF0000, 0xFFFFD}, {0x100000, 0x10FFFD},
+    };
+    constexpr std::size_t kBlinkDroppedRanges_count =
+        sizeof(kBlinkDroppedRanges) / sizeof(kBlinkDroppedRanges[0]);
+
+    // 10 ranges. U+0085 is deliberately absent: blink's table is older and
+    // still calls it a control code point (the range above drops it), so it
+    // never becomes a space.
+    constexpr CodePointRange kBlinkSpaceRanges[] = {
+        {0x0009, 0x000A}, {0x000D, 0x000D}, {0x0020, 0x0020}, {0x00A0, 0x00A0}, {0x1680, 0x1680},
+        {0x2000, 0x200A}, {0x2028, 0x2029}, {0x202F, 0x202F}, {0x205F, 0x205F}, {0x3000, 0x3000},
+    };
+    constexpr std::size_t kBlinkSpaceRanges_count =
+        sizeof(kBlinkSpaceRanges) / sizeof(kBlinkSpaceRanges[0]);
+
+    // 7 ranges. The reference starts its last block at U+2B920, not at the
+    // U+2B820 the published range list shows, so CJK Extension E below that
+    // point is not wrapped in spaces by the pinned tokenizer.
+    constexpr CodePointRange kBlinkChineseRanges[] = {
+        {0x3400, 0x4DBF},  {0x4E00, 0x9FFF},  {0xF900, 0xFAFF}, {0x20000, 0x2A6DF},
+        {0x2A700, 0x2B81F}, {0x2B920, 0x2CEAF}, {0x2F800, 0x2FA1F},
+    };
+    constexpr std::size_t kBlinkChineseRanges_count =
+        sizeof(kBlinkChineseRanges) / sizeof(kBlinkChineseRanges[0]);
+
+    // 10 runs, 55 code points; every one maps to a single code point, so the
+    // Unicode 14 expansion table (U+0130 only) needs no blink addition.
+    constexpr LowerRange kBlinkLowerRanges[] = {
+        {0x1C89, 0x1C89, 1},        {0xA7CB, 0xA7CB, -42343}, {0xA7CC, 0xA7CC, 1},
+        {0xA7CE, 0xA7CE, 1},         {0xA7D2, 0xA7D2, 1},      {0xA7D4, 0xA7D4, 1},
+        {0xA7DA, 0xA7DA, 1},         {0xA7DC, 0xA7DC, -42561}, {0x10D50, 0x10D65, 32},
+        {0x16EA0, 0x16EB8, 27},
+    };
+    constexpr std::size_t kBlinkLowerRanges_count =
+        sizeof(kBlinkLowerRanges) / sizeof(kBlinkLowerRanges[0]);
+
 constexpr std::uint32_t kSpace = 0x0020;
 constexpr std::uint32_t kReplacementCharacter = 0xFFFD;
 constexpr std::uint32_t kHangulFirst = 0xAC00;
@@ -3331,6 +3382,36 @@ const Decomposition* find_alignment(std::uint32_t code_point) {
             low = middle + 1;
         } else {
             return &kAlignmentOverrides[middle];
+        }
+    }
+    return nullptr;
+}
+
+// blink's own lookups. Kept apart from the potion helpers above because the
+// two artifacts disagree on the tables, not only on the steps.
+bool blink_is_dropped(std::uint32_t code_point) {
+    return ranges_contain(kBlinkDroppedRanges, kBlinkDroppedRanges_count, code_point);
+}
+
+bool blink_is_space(std::uint32_t code_point) {
+    return ranges_contain(kBlinkSpaceRanges, kBlinkSpaceRanges_count, code_point);
+}
+
+bool blink_is_chinese_char(std::uint32_t code_point) {
+    return ranges_contain(kBlinkChineseRanges, kBlinkChineseRanges_count, code_point);
+}
+
+const LowerRange* find_blink_lower_range(std::uint32_t code_point) {
+    std::size_t low = 0;
+    std::size_t high = kBlinkLowerRanges_count;
+    while (low < high) {
+        const std::size_t middle = low + (high - low) / 2;
+        if (code_point < kBlinkLowerRanges[middle].first) {
+            high = middle;
+        } else if (code_point > kBlinkLowerRanges[middle].last) {
+            low = middle + 1;
+        } else {
+            return &kBlinkLowerRanges[middle];
         }
     }
     return nullptr;
@@ -3554,6 +3635,21 @@ constexpr std::size_t kVocabularyNpos = static_cast<std::size_t>(-1);
 constexpr std::uint64_t kMaxSafetensorsHeaderBytes = 100000000ull;
 constexpr std::size_t kMaxSafetensorsJsonDepth = 64;
 
+// Longest added token the raw matcher walks. The pinned blink block's longest
+// token is 8 code points; a block with a longer one is refused at load rather
+// than silently cut, because a cut token would map to the wrong row.
+constexpr std::size_t kMaxAddedCodePointsWalk = 32;
+
+// splitmix64 finalizer, shared by the token hash and the compiled-index
+// content hash. Pure function; identical in the development-time generator
+// (scripts/gen_blink_artifacts.py), which must stay bit-for-bit in sync.
+std::uint64_t splitmix_finalize64(std::uint64_t hash) noexcept {
+    hash += 0x9E3779B97F4A7C15ull;
+    hash = (hash ^ (hash >> 30)) * 0xBF58476D1CE4E5B9ull;
+    hash = (hash ^ (hash >> 27)) * 0x94D049BB133111EBull;
+    return hash ^ (hash >> 31);
+}
+
 // FNV-1a finished with a splitmix64 avalanche: vocabulary tokens are short, and
 // the table indexes with the low bits of the hash, so the extra dispersion
 // keeps probe chains at ~1.5 average instead of letting similar short tokens
@@ -3564,11 +3660,42 @@ std::uint64_t vocabulary_hash64(std::string_view token) noexcept {
         hash ^= static_cast<unsigned char>(character);
         hash *= 1099511628211ull;
     }
-    hash += 0x9E3779B97F4A7C15ull;
-    hash = (hash ^ (hash >> 30)) * 0xBF58476D1CE4E5B9ull;
-    hash = (hash ^ (hash >> 27)) * 0x94D049BB133111EBull;
-    return hash ^ (hash >> 31);
+    return splitmix_finalize64(hash);
 }
+
+// Binds a compiled index to the exact bytes of the text file it was built
+// from. Word-at-a-time FNV-1a (little-endian hosts) with the shared finalize;
+// the generator computes the identical value. A 128-bit pair of these hashes
+// (two seeds) is what the index header stores, so a text file that drifted by
+// one byte makes the runtime drop the compiled table and build from the text.
+std::uint64_t content_hash64(const std::byte* data, std::size_t size,
+                             std::uint64_t seed) noexcept {
+    std::uint64_t hash = 14695981039346656037ull ^ seed;
+    std::size_t index = 0;
+    for (; index + 8 <= size; index += 8) {
+        std::uint64_t word = 0;
+        std::memcpy(&word, data + index, sizeof(word));
+        hash ^= word;
+        hash *= 1099511628211ull;
+    }
+    for (; index < size; ++index) {
+        hash ^= static_cast<unsigned char>(data[index]);
+        hash *= 1099511628211ull;
+    }
+    return splitmix_finalize64(hash);
+}
+
+// Compiled vocabulary index, generated at development time by
+// scripts/gen_blink_artifacts.py next to its text file (vocab.txt ->
+// vocab.index, added_tokens.txt -> added_tokens.index). Layout, little-endian:
+//   8s magic "CRVOCIDX" | u32 version | u32 rows | u32 slots |
+//   u64 text_bytes | u64 content_hash(seed0) | u64 content_hash(seed1) |
+//   rows u32 offsets | rows u32 lengths | slots u32 table (row+1, 0 = empty)
+constexpr char kCompiledVocabMagic[8] = {'C', 'R', 'V', 'O', 'C', 'I', 'D', 'X'};
+constexpr std::uint32_t kCompiledVocabVersion = 1;
+constexpr std::uint64_t kContentHashSeed0 = 0x243F6A8885A308D3ull;
+constexpr std::uint64_t kContentHashSeed1 = 0x452821E638D01377ull;
+constexpr std::size_t kCompiledVocabHeaderBytes = 8 + 4 + 4 + 4 + 8 + 8 + 8;
 
 // Mapped file + flat hash-table vocabulary. The token bytes are never copied:
 // vocab.txt stays in its read-only mapping and every lookup compares against the
@@ -3581,14 +3708,23 @@ std::uint64_t vocabulary_hash64(std::string_view token) noexcept {
 // Row indices follow file line order exactly; the table stores row+1 with 0 as
 // the empty marker. A duplicate token keeps its first (lowest) row, so the
 // result is deterministic for any line order.
+//
+// Cold-start repair (T5-C): a development-time compiled index (vocab.index)
+// carries the offsets, lengths and the fully probed table, content-hash bound
+// to the text file's bytes. When it maps and validates, load() binds its
+// arrays directly and skips the per-process build entirely, which removes the
+// ~10 ms the 220 k-token blink vocabulary used to spend hashing every token
+// into the table on every cold process. A missing, malformed or mismatched
+// index is not an error: load() falls back to the runtime build below, so a
+// hand-copied or CRLF-translated tree keeps working exactly as before.
 struct WordPieceVocabulary {
     std::size_t rows = 0;
 
     [[nodiscard]] std::size_t find(std::string_view token) const {
-        if (table_.empty() || mapping_.data() == nullptr) {
+        if (slots_ == 0 || mapping_.data() == nullptr) {
             return kVocabularyNpos;
         }
-        const std::size_t mask = table_.size() - 1;
+        const std::size_t mask = slots_ - 1;
         std::size_t slot = static_cast<std::size_t>(vocabulary_hash64(token)) & mask;
         for (;;) {
             const std::uint32_t entry = table_[slot];
@@ -3609,6 +3745,9 @@ struct WordPieceVocabulary {
     bool load(const std::filesystem::path& path, std::string& error) {
         if (!mapping_.open(path, &error)) {
             return false;
+        }
+        if (try_load_compiled_index(path)) {
+            return true;
         }
         const std::size_t size = mapping_.size();
         if (size > std::numeric_limits<std::uint32_t>::max()) {
@@ -3651,16 +3790,20 @@ struct WordPieceVocabulary {
         while (slots < rows * 2) {
             slots *= 2;
         }
-        table_.assign(slots, 0);
+        offsets_ = offset_.data();
+        lengths_ = length_.data();
+        table_vec_.assign(slots, 0);
+        table_ = table_vec_.data();
+        slots_ = slots;
         const std::size_t mask = slots - 1;
         for (std::uint32_t row = 0; row < rows; ++row) {
             const std::string_view token = token_at(row);
             std::size_t slot =
                 static_cast<std::size_t>(vocabulary_hash64(token)) & mask;
             for (;;) {
-                const std::uint32_t entry = table_[slot];
+                const std::uint32_t entry = table_vec_[slot];
                 if (entry == 0) {
-                    table_[slot] = row + 1;
+                    table_vec_[slot] = row + 1;
                     break;
                 }
                 if (token_at(entry - 1) == token) {
@@ -3672,17 +3815,119 @@ struct WordPieceVocabulary {
         return true;
     }
 
- private:
+    // Token bytes of one row, pointing into the read-only mapping. Rows follow
+    // file line order, so this is the artifact's own text, never a copy.
     [[nodiscard]] std::string_view token_at(std::uint32_t row) const {
         return std::string_view(
-            reinterpret_cast<const char*>(mapping_.data()) + offset_[row],
-            length_[row]);
+            reinterpret_cast<const char*>(mapping_.data()) + offsets_[row],
+            lengths_[row]);
+    }
+
+ private:
+    // Map the sibling compiled index (path with its extension replaced by
+    // ".index") and adopt its arrays when every structural check and the
+    // 128-bit content hash against the mapped text pass. Returns false for
+    // any deviation; the caller then builds the table at runtime, which keeps
+    // every fail-closed validation reachable on trees without a usable index.
+    bool try_load_compiled_index(const std::filesystem::path& path) {
+        const std::filesystem::path index_path = path.parent_path() /
+            (path.stem().string() + ".index");
+        std::error_code exists_error;
+        if (!std::filesystem::exists(index_path, exists_error) || exists_error) {
+            return false;
+        }
+        std::string open_error;
+        if (!index_mapping_.open(index_path, &open_error) ||
+            index_mapping_.size() < kCompiledVocabHeaderBytes) {
+            return false;
+        }
+        const std::byte* const bytes = index_mapping_.data();
+        if (std::memcmp(bytes, kCompiledVocabMagic, sizeof(kCompiledVocabMagic)) != 0) {
+            return false;
+        }
+        auto read_u32 = [](const std::byte* at) {
+            std::uint32_t value = 0;
+            std::memcpy(&value, at, sizeof(value));
+            return value;
+        };
+        auto read_u64 = [](const std::byte* at) {
+            std::uint64_t value = 0;
+            std::memcpy(&value, at, sizeof(value));
+            return value;
+        };
+        const std::byte* cursor = bytes + 8;
+        const std::uint32_t version = read_u32(cursor);
+        const std::uint32_t index_rows = read_u32(cursor + 4);
+        const std::uint32_t slots = read_u32(cursor + 8);
+        const std::uint64_t text_bytes = read_u64(cursor + 12);
+        const std::uint64_t hash0 = read_u64(cursor + 20);
+        const std::uint64_t hash1 = read_u64(cursor + 28);
+        cursor += 36;
+        if (version != kCompiledVocabVersion || index_rows == 0 ||
+            (slots & (slots - 1)) != 0 || slots < index_rows * 2ull) {
+            return false;
+        }
+        // The arrays must span the file exactly, and every table entry must
+        // point at a real row; together with the content hash below this makes
+        // a corrupt or truncated index impossible to adopt.
+        const std::uint64_t arrays = static_cast<std::uint64_t>(index_rows) * 8u +
+                                     static_cast<std::uint64_t>(slots) * 4u;
+        if (arrays > std::numeric_limits<std::size_t>::max() ||
+            index_mapping_.size() !=
+                kCompiledVocabHeaderBytes + static_cast<std::size_t>(arrays)) {
+            return false;
+        }
+        const std::uint32_t* const offsets = reinterpret_cast<const std::uint32_t*>(cursor);
+        const std::uint32_t* const lengths = reinterpret_cast<const std::uint32_t*>(
+            cursor + static_cast<std::size_t>(index_rows) * 4u);
+        const std::uint32_t* const table = reinterpret_cast<const std::uint32_t*>(
+            cursor + static_cast<std::size_t>(index_rows) * 8u);
+        bool has_empty_slot = false;
+        for (std::uint64_t slot = 0; slot < slots; ++slot) {
+            if (table[slot] > index_rows) {
+                return false;
+            }
+            if (table[slot] == 0) {
+                has_empty_slot = true;
+            }
+        }
+        // A table with no empty slot can never terminate a find() miss: every
+        // probe chain walks the slots forever. And every (offset, length) pair
+        // must point inside the mapped text, otherwise token_at() would read
+        // outside the mapping. u64 sums of two u32 values cannot overflow.
+        if (!has_empty_slot) {
+            return false;
+        }
+        for (std::uint32_t row = 0; row < index_rows; ++row) {
+            const std::uint64_t end = static_cast<std::uint64_t>(offsets[row]) +
+                                      static_cast<std::uint64_t>(lengths[row]);
+            if (lengths[row] == 0 || end > text_bytes) {
+                return false;
+            }
+        }
+        if (mapping_.size() != text_bytes ||
+            content_hash64(mapping_.data(), mapping_.size(), kContentHashSeed0) != hash0 ||
+            content_hash64(mapping_.data(), mapping_.size(), kContentHashSeed1) != hash1) {
+            return false;
+        }
+        offsets_ = reinterpret_cast<const std::uint32_t*>(cursor);
+        lengths_ = reinterpret_cast<const std::uint32_t*>(
+            cursor + static_cast<std::size_t>(index_rows) * 4u);
+        table_ = table;
+        slots_ = slots;
+        rows = index_rows;
+        return true;
     }
 
     platform::ReadOnlyMapping mapping_;
-    std::vector<std::uint32_t> offset_;
-    std::vector<std::uint32_t> length_;
-    std::vector<std::uint32_t> table_;  // row+1 per slot, 0 = empty
+    platform::ReadOnlyMapping index_mapping_;  // compiled table, empty when built
+    std::vector<std::uint32_t> offset_;   // runtime-build arrays; the const
+    std::vector<std::uint32_t> length_;   // pointers below bind either these
+    std::vector<std::uint32_t> table_vec_;  // vectors or the compiled index
+    const std::uint32_t* offsets_ = nullptr;
+    const std::uint32_t* lengths_ = nullptr;
+    const std::uint32_t* table_ = nullptr;
+    std::size_t slots_ = 0;
 };
 
 bool json_u64(const nlohmann::json& value, std::uint64_t& out) {
@@ -3771,10 +4016,21 @@ struct Model2VecModel::Impl {
     platform::ReadOnlyMapping mapping;
     std::filesystem::path model_path;
     std::filesystem::path vocab_path;
+    std::filesystem::path added_path;
     WordPieceVocabulary vocabulary;
+    // The blink added-token block: line 0 and 1 are the two specials, line 2 + k
+    // is the contiguous ID run that starts at the vocabulary's row count. Empty
+    // for the English artifact, where every row is a WordPiece row.
+    WordPieceVocabulary added;
     std::size_t rows = 0;
     std::size_t dim = kEmbeddingDim;
     std::size_t data_offset = 0;  // absolute byte offset of embeddings[0][0]
+    std::size_t unknown_row = static_cast<std::size_t>(-1);  // the "[UNK]" row, if any
+    std::size_t max_added_code_points = 0;
+    // First UTF-8 byte of every added token: a position whose byte is not in
+    // this set cannot start a match, which keeps an all-ASCII text at one
+    // lookup per code point instead of max_added_code_points lookups.
+    std::array<bool, 256> added_start{};
     // Aligned copy of the tensor, filled only when the mapped payload does not
     // start on a float boundary (see the loader). Empty for the vendored model.
     std::vector<float> owned_payload;
@@ -3798,6 +4054,75 @@ std::size_t Model2VecModel::rows() const noexcept { return impl_ ? impl_->rows :
 std::size_t Model2VecModel::dim() const noexcept { return impl_ ? impl_->dim : 0; }
 std::size_t Model2VecModel::bytes_mapped() const noexcept {
     return impl_ ? impl_->mapping.size() : 0;
+}
+
+bool Model2VecModel::has_added_tokens() const noexcept {
+    return impl_ && impl_->added.rows != 0;
+}
+
+std::size_t Model2VecModel::vocabulary_rows() const noexcept {
+    return impl_ ? impl_->vocabulary.rows : 0;
+}
+
+std::size_t Model2VecModel::max_added_code_points() const noexcept {
+    return impl_ ? impl_->max_added_code_points : 0;
+}
+
+std::size_t Model2VecModel::unknown_row() const noexcept {
+    return impl_ ? impl_->unknown_row : npos;
+}
+
+std::string_view Model2VecModel::token_at(std::size_t row) const noexcept {
+    if (!impl_ || row >= impl_->rows) {
+        return {};
+    }
+    if (row < impl_->vocabulary.rows) {
+        return impl_->vocabulary.token_at(static_cast<std::uint32_t>(row));
+    }
+    const std::size_t line = row - (impl_->rows - impl_->added.rows);
+    if (line >= impl_->added.rows) {
+        return {};
+    }
+    return impl_->added.token_at(static_cast<std::uint32_t>(line));
+}
+
+std::size_t Model2VecModel::match_added(std::string_view text, std::size_t begin,
+                                        std::size_t& row) const noexcept {
+    row = npos;
+    if (!impl_ || impl_->added.rows == 0 || begin >= text.size()) {
+        return 0;
+    }
+    const auto first = static_cast<unsigned char>(text[begin]);
+    if (!impl_->added_start[first]) {
+        return 0;
+    }
+    // Code-point boundaries of the candidate run, then longest first: the
+    // reference scans the raw bytes with an aho-corasick trie in
+    // MatchKind::LeftmostLongest, so the longest token that starts here wins
+    // and the scan resumes after it (never inside it).
+    const std::size_t longest = impl_->max_added_code_points;
+    std::size_t ends[kMaxAddedCodePointsWalk] = {};
+    if (longest == 0 || longest > kMaxAddedCodePointsWalk) {
+        return 0;
+    }
+    std::size_t position = begin;
+    std::size_t characters = 0;
+    while (characters < longest && position < text.size()) {
+        static_cast<void>(decode_utf8(text, position));
+        ends[characters] = position;
+        ++characters;
+    }
+    for (std::size_t length = characters; length > 0; --length) {
+        const std::size_t found =
+            impl_->added.find(text.substr(begin, ends[length - 1] - begin));
+        if (found == npos) {
+            continue;
+        }
+        const std::size_t line = found;
+        row = line < 2 ? line : impl_->rows - impl_->added.rows + line;
+        return length;
+    }
+    return 0;
 }
 
 std::size_t Model2VecModel::find(std::string_view token) const {
@@ -4090,7 +4415,88 @@ std::shared_ptr<const Model2VecModel> Model2VecModel::open(const std::filesystem
             }
             return nullptr;
         }
-        if (impl->vocabulary.rows != rows) {
+
+        // --- added-token block (blink) or one row per vocabulary entry -----
+        // The two artifacts are told apart by the block file, not by a name: an
+        // English artifact has none and every row is a WordPiece row; a blink
+        // artifact adds 30002 lines whose first two are the specials and whose
+        // remaining 30000 are the contiguous ID run that starts at the
+        // vocabulary's row count. That arithmetic is the only thing that can
+        // prove the vocabulary and the block belong to the same tensor, so a
+        // foreign tokenizer cannot be mapped onto the pinned matrix.
+        impl->added_path = directory / "added_tokens.txt";
+        if (platform::file_exists(impl->added_path)) {
+            if (!impl->added.load(impl->added_path, failure)) {
+                if (error != nullptr) {
+                    *error = failure;
+                }
+                return nullptr;
+            }
+            if (impl->added.rows < 2) {
+                if (error != nullptr) {
+                    *error = "added_tokens.txt has " + std::to_string(impl->added.rows) +
+                             " lines but the block needs both specials";
+                }
+                return nullptr;
+            }
+            const std::uint64_t expected = static_cast<std::uint64_t>(impl->vocabulary.rows) +
+                                           static_cast<std::uint64_t>(impl->added.rows) - 2;
+            if (expected != rows) {
+                if (error != nullptr) {
+                    *error = "vocab.txt has " + std::to_string(impl->vocabulary.rows) +
+                             " rows and added_tokens.txt " +
+                             std::to_string(impl->added.rows) +
+                             " lines but the tensor has " + std::to_string(rows) + " rows";
+                }
+                return nullptr;
+            }
+            // Every added token except the two specials is raw-matched text, so
+            // the specials must be the vocabulary's own rows 0 and 1, or the
+            // raw match and the WordPiece match would disagree on their IDs.
+            for (std::uint32_t line = 0; line < 2; ++line) {
+                if (impl->added.token_at(line) != impl->vocabulary.token_at(line)) {
+                    if (error != nullptr) {
+                        *error = "added_tokens.txt line " + std::to_string(line) +
+                                 " is not the vocabulary's row " + std::to_string(line);
+                    }
+                    return nullptr;
+                }
+            }
+            impl->unknown_row = impl->vocabulary.find("[UNK]");
+            for (std::uint32_t line = 0; line < impl->added.rows; ++line) {
+                const std::string_view token = impl->added.token_at(line);
+                if (token.empty()) {
+                    if (error != nullptr) {
+                        *error = "added_tokens.txt line " + std::to_string(line) + " is empty";
+                    }
+                    return nullptr;
+                }
+                std::size_t characters = 0;
+                std::size_t index = 0;
+                while (index < token.size()) {
+                    static_cast<void>(decode_utf8(token, index));
+                    ++characters;
+                }
+                if (characters == 0) {
+                    if (error != nullptr) {
+                        *error = "added_tokens.txt line " + std::to_string(line) +
+                                 " has no code points";
+                    }
+                    return nullptr;
+                }
+                impl->max_added_code_points =
+                    std::max(impl->max_added_code_points, characters);
+                impl->added_start[static_cast<unsigned char>(token.front())] = true;
+            }
+            if (impl->max_added_code_points > kMaxAddedCodePointsWalk) {
+                if (error != nullptr) {
+                    *error = "added_tokens.txt has a " +
+                             std::to_string(impl->max_added_code_points) +
+                             "-code-point token, beyond the 32 the matcher walks";
+                }
+                return nullptr;
+            }
+        } else if (impl->vocabulary.rows != rows) {
             if (error != nullptr) {
                 *error = "vocab.txt has " + std::to_string(impl->vocabulary.rows) +
                          " tokens but the tensor has " + std::to_string(rows) + " rows";
@@ -4220,6 +4626,54 @@ std::string bert_normalize(std::string_view text) {
     return out;
 }
 
+std::string blink_normalize(std::string_view text) {
+    // Two passes, in the reference's order: clean text and CJK spacing first,
+    // then lowercase. Splitting them is what keeps `strip_accents=false`
+    // honest: there is no NFD and no Mn removal anywhere, so a combining mark
+    // stays in its word and a precomposed letter is never decomposed.
+    std::u32string spaced;
+    spaced.reserve(text.size());
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const std::uint32_t code_point = decode_utf8(text, index);
+        if (blink_is_dropped(code_point)) {
+            continue;
+        }
+        if (blink_is_space(code_point)) {
+            spaced.push_back(kSpace);
+            continue;
+        }
+        if (blink_is_chinese_char(code_point)) {
+            spaced.push_back(kSpace);
+            spaced.push_back(code_point);
+            spaced.push_back(kSpace);
+            continue;
+        }
+        spaced.push_back(code_point);
+    }
+
+    // Lowercase last, so the spaces CJK spacing inserted are never themselves
+    // rewritten, and so a mark a lowercase expansion introduces (U+0130 -> "i"
+    // + U+0307) cannot be spaced out by the CJK pass.
+    std::u32string lowered;
+    lowered.reserve(spaced.size());
+    for (const std::uint32_t code_point : spaced) {
+        if (const LowerRange* range = find_blink_lower_range(code_point)) {
+            lowered.push_back(static_cast<std::uint32_t>(
+                static_cast<std::int64_t>(code_point) + range->delta));
+            continue;
+        }
+        append_lowercased(code_point, lowered);
+    }
+
+    std::string out;
+    out.reserve(lowered.size());
+    for (const std::uint32_t code_point : lowered) {
+        append_utf8(code_point, out);
+    }
+    return out;
+}
+
 std::uint64_t fnv1a64(std::string_view bytes) noexcept {
     std::uint64_t hash = 14695981039346656037ull;
     for (const char byte : bytes) {
@@ -4269,6 +4723,8 @@ std::vector<float> hash_encode(std::string_view text) {
 
 const char* encoder_backend_name(EncoderBackend backend) noexcept {
     switch (backend) {
+        case EncoderBackend::Blink:
+            return "blink";
         case EncoderBackend::Model2Vec:
             return "model2vec";
         case EncoderBackend::Llama:
@@ -4641,6 +5097,7 @@ EncoderOptions EncoderOptions::from_environment() {
     const std::string debug = platform::getenv_trimmed("CROW_DEBUG");
     options.verbose = !debug.empty() && debug != "0";
     options.model_dir = platform::crow_home() / kEncoderModelDir;
+    options.blink_dir = platform::crow_home() / kBlinkEncoderModelDir;
     return options;
 }
 
@@ -4689,11 +5146,54 @@ Encoder Encoder::open(const EncoderOptions& options) {
     }
 
     std::string error;
-    if (std::shared_ptr<const Model2VecModel> model = Model2VecModel::open(directory, &error)) {
-        encoder.backend_ = EncoderBackend::Model2Vec;
-        encoder.model_ = std::move(model);
+
+    // Multilingual tier: preferred over the English model because it is the
+    // only artifact that can represent every script. Only a directory that
+    // actually carries the added-token block counts, so a `blink_dir` that
+    // points at an English artifact falls through instead of being tokenized
+    // with the wrong vocabulary.
+    const std::filesystem::path blink_directory = options.blink_dir.empty()
+                                                      ? platform::crow_home() / kBlinkEncoderModelDir
+                                                      : options.blink_dir;
+    const bool blink_installed = platform::file_exists(blink_directory / "added_tokens.txt");
+    std::string blink_error;
+    std::shared_ptr<const Model2VecModel> blink_model;
+    if (std::shared_ptr<const Model2VecModel> model = Model2VecModel::open(blink_directory,
+                                                                          &blink_error)) {
+        if (model->has_added_tokens()) {
+            blink_model = std::move(model);
+        }
+    }
+    if (blink_model) {
+        encoder.backend_ = EncoderBackend::Blink;
+        encoder.model_ = std::move(blink_model);
         encoder.diagnostic_.clear();
         return encoder;
+    }
+    if (blink_installed) {
+        // An installed multilingual artifact that does not load is a hard
+        // degradation, not a reason to fall back to the English model: the two
+        // produce vectors in different spaces, so quietly swapping them would
+        // mix two spaces inside one home. The documented last resort is the
+        // hash projection.
+        const std::string reason =
+            blink_error.empty() ? std::string("the multilingual model is unusable")
+                                : blink_error;
+        encoder.diagnostic_ = "encoder: " + reason + "; using the hash projection";
+        if (options.verbose) {
+            std::fprintf(stderr, "crow: %s\n", encoder.diagnostic_.c_str());
+        }
+        return encoder;
+    }
+
+    if (std::shared_ptr<const Model2VecModel> model = Model2VecModel::open(directory, &error)) {
+        if (!model->has_added_tokens()) {
+            encoder.backend_ = EncoderBackend::Model2Vec;
+            encoder.model_ = std::move(model);
+            encoder.diagnostic_.clear();
+            return encoder;
+        }
+        error = "the English model directory carries an added_tokens.txt block";
     }
 
     const std::string reason = error.empty() ? std::string("model unavailable") : error;
@@ -4719,6 +5219,89 @@ Encoding hash_projection_encoding(std::string_view text) {
     encoding.vector = hash_encode(text);
     encoding.pooled_pieces = text::tokenize(text).size();
     return encoding;
+}
+
+// The blink reference token stream of one text, in reference order and capped
+// at kBlinkEncoderPieces (the tail beyond the cap is dropped, exactly like the
+// declared cap: ids first, then unknown pieces are dropped).
+//
+// The order is the whole pipeline and is not interchangeable:
+//   1. added tokens are matched on the RAW text (leftmost-longest, no overlap),
+//      before a single byte is normalised, so CJK words become one piece;
+//   2. every gap between matches is normalised, pre-tokenised (whitespace
+//      split, punctuation isolated) and cut into 100-code-point chunks;
+//   3. each chunk is greedily matched by WordPiece.
+// `on_id` receives every piece id, the unknown row included, and returns
+// false to stop early (the cap and a non-finite row both stop it).
+template <typename OnId>
+void for_each_blink_id(const Model2VecModel& model, std::string_view text,
+                       OnId&& on_id) {
+    const auto has_piece = [&model](const std::string& candidate) {
+        return model.find(candidate) != Model2VecModel::npos;
+    };
+    std::size_t emitted = 0;
+
+    // One WordPiece word: 100-code-point chunks, then greedy longest match.
+    const auto emit_word = [&](std::string_view word) {
+        std::vector<std::size_t> starts;
+        starts.reserve(word.size() + 1);
+        std::size_t index = 0;
+        while (index < word.size()) {
+            starts.push_back(index);
+            static_cast<void>(decode_utf8(word, index));
+        }
+        starts.push_back(word.size());
+        const std::size_t characters = starts.size() - 1;
+        for (std::size_t chunk = 0; chunk < characters; chunk += kBlinkWordChunkChars) {
+            const std::size_t last = chunk + kBlinkWordChunkChars < characters
+                                         ? chunk + kBlinkWordChunkChars
+                                         : characters;
+            const std::string piece_word =
+                std::string(word.substr(starts[chunk], starts[last] - starts[chunk]));
+            for (const std::string& piece : wordpiece(piece_word, has_piece)) {
+                if (emitted >= kBlinkEncoderPieces) {
+                    return;
+                }
+                ++emitted;
+                if (!on_id(model.find(piece))) {
+                    return;
+                }
+            }
+        }
+    };
+
+    std::size_t position = 0;
+    while (position < text.size()) {
+        std::size_t row = Model2VecModel::npos;
+        const std::size_t matched = model.match_added(text, position, row);
+        if (matched != 0) {
+            for (std::size_t skipped = 0; skipped < matched; ++skipped) {
+                static_cast<void>(decode_utf8(text, position));
+            }
+            if (emitted >= kBlinkEncoderPieces) {
+                return;
+            }
+            ++emitted;
+            if (!on_id(row)) {
+                return;
+            }
+            continue;
+        }
+        // The gap up to the next added-token start is one normalised segment.
+        const std::size_t gap_begin = position;
+        std::size_t gap_row = Model2VecModel::npos;
+        while (position < text.size() && model.match_added(text, position, gap_row) == 0) {
+            static_cast<void>(decode_utf8(text, position));
+        }
+        const std::string normalized =
+            blink_normalize(text.substr(gap_begin, position - gap_begin));
+        for (const std::string& word : pretokenize(normalized)) {
+            emit_word(word);
+            if (emitted >= kBlinkEncoderPieces) {
+                return;
+            }
+        }
+    }
 }
 
 }  // namespace
@@ -4781,6 +5364,48 @@ Encoding Encoder::encode(std::string_view text) const {
         encoding.dropped_pieces = dropped;
         return encoding;
     }
+    if (backend_ == EncoderBackend::Blink && model_) {
+        // Fail closed before walking pieces once the model is tainted.
+        if (model_->tainted()) {
+            return hash_projection_encoding(text);
+        }
+        Encoding encoding;
+        std::vector<float> accumulator(kEmbeddingDim, 0.0f);
+        const std::size_t unknown = model_->unknown_row();
+        std::size_t pooled = 0;
+        std::size_t dropped = 0;
+        bool nonfinite = false;
+        for_each_blink_id(*model_, text, [&](std::size_t id) {
+            if (id == unknown) {
+                ++dropped;
+                return true;
+            }
+            const float* weights = model_->row(id);
+            if (weights == nullptr) {
+                nonfinite = true;
+                return false;
+            }
+            simd::axpy(1.0f, weights, accumulator.data(), kEmbeddingDim);
+            ++pooled;
+            return true;
+        });
+        if (nonfinite) {
+            // A non-finite row actually read: reject the whole encode.
+            if (diagnostic_.empty()) {
+                diagnostic_ =
+                    "encoder: embeddings tensor contains a non-finite "
+                    "value; using the hash projection";
+            }
+            return hash_projection_encoding(text);
+        }
+        if (pooled > 0) {
+            mean_pool_and_normalize(accumulator, pooled);
+        }
+        encoding.vector = std::move(accumulator);
+        encoding.pooled_pieces = pooled;
+        encoding.dropped_pieces = dropped;
+        return encoding;
+    }
     if ((backend_ == EncoderBackend::Llama || backend_ == EncoderBackend::Onnx) && sdk_) {
         return sdk_->encode(text);
     }
@@ -4793,6 +5418,13 @@ std::vector<float> Encoder::encode_vector(std::string_view text) const {
 
 std::vector<std::string> Encoder::pieces(std::string_view text) const {
     std::vector<std::string> out;
+    if (backend_ == EncoderBackend::Blink && model_) {
+        for_each_blink_id(*model_, text, [&](std::size_t id) {
+            out.emplace_back(model_->token_at(id));
+            return true;
+        });
+        return out;
+    }
     if (backend_ == EncoderBackend::Model2Vec && model_) {
         const auto has_piece = [this](const std::string& candidate) {
             return model_->find(candidate) != Model2VecModel::npos;

@@ -61,6 +61,10 @@ docs/plans/
 # Build output (reproducible; crow.exe kept on disk, never committed)
 build/
 
+# Hash-pinned model cache (one-time fetch + verify, see models/README.md;
+# the 256 MB F32 matrix is never a Git blob)
+models/blink-multilingual-64M/
+
 # CTest generated output (reproducible)
 Testing/
 

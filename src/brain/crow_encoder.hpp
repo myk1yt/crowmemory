@@ -68,11 +68,27 @@ inline constexpr float kEmbeddingL2Eps = 1e-32f;
 // Installed model location relative to CROW_HOME.
 inline constexpr char kEncoderModelDir[] = "models/potion-base-8M";
 
-// Which implementation produced the vector. `Hash` is always available.
-enum class EncoderBackend : std::uint8_t { Hash, Model2Vec, Llama, Onnx };
+// The multilingual artifact, preferred over the English model when it is
+// installed: the same Model2Vec shape over the pinned blink tokenizer, i.e.
+// 220000 WordPiece rows plus a 30002-line added-token block (the two specials
+// and the contiguous 220000..249999 run) that spells the tensor's 250000 rows.
+inline constexpr char kBlinkEncoderModelDir[] = "models/blink-multilingual-64M";
 
-// "hash", "model2vec", "llama", "onnx": the value recorded in brain_meta and
-// printed by `admin diagnostics`.
+// The declared piece cap of the blink tier. The reference pipeline runs
+// uncapped; Crow drops the tail beyond 1024 pieces before it drops unknown
+// pieces, so a long value never changes what is pooled by more than the cap.
+inline constexpr std::size_t kBlinkEncoderPieces = 1024;
+
+// FixedLength(100): every pre-tokenised word is cut into 100-character chunks
+// before WordPiece runs, so no chunk ever reaches the 100-character [UNK]
+// branch of the model. Cutting (not truncating) is what the reference does.
+inline constexpr std::size_t kBlinkWordChunkChars = 100;
+
+// Which implementation produced the vector. `Hash` is always available.
+enum class EncoderBackend : std::uint8_t { Hash, Blink, Model2Vec, Llama, Onnx };
+
+// "hash", "blink", "model2vec", "llama", "onnx": the value recorded in
+// brain_meta and printed by `admin diagnostics`.
 [[nodiscard]] const char* encoder_backend_name(EncoderBackend backend) noexcept;
 
 // ---------------------------------------------------------------------------
@@ -105,6 +121,30 @@ public:
     // Size of the read-only file mapping, i.e. the whole artifact, not just the
     // tensor: 8 + header + payload bytes.
     [[nodiscard]] std::size_t bytes_mapped() const noexcept;
+
+    // True when the directory carried the blink added-token block, i.e. it is
+    // the 250000-row multilingual artifact rather than the English model. The
+    // block is the only thing the raw match runs over; without it every row
+    // belongs to the WordPiece vocabulary.
+    [[nodiscard]] bool has_added_tokens() const noexcept;
+    // Rows that belong to the WordPiece vocabulary (= rows() when there is no
+    // added-token block).
+    [[nodiscard]] std::size_t vocabulary_rows() const noexcept;
+    // Longest added token in code points, 0 without a block.
+    [[nodiscard]] std::size_t max_added_code_points() const noexcept;
+    // Row of the "[UNK]" vocabulary entry, i.e. the piece mean pooling drops,
+    // or `npos` when the vocabulary carries none.
+    [[nodiscard]] std::size_t unknown_row() const noexcept;
+
+    // Leftmost-longest added-token match at `begin` in the RAW text, which is
+    // the reference's aho-corasick trie scanned with MatchKind::LeftmostLongest
+    // and no overlapping match. Every added token in the pinned artifact is
+    // single-word with lstrip/rstrip off, so no boundary adjustment applies.
+    // Returns the matched code-point count with the row in `row`, or 0.
+    [[nodiscard]] std::size_t match_added(std::string_view text, std::size_t begin,
+                                          std::size_t& row) const noexcept;
+    // Token bytes of one row: the vocabulary entry or the added token.
+    [[nodiscard]] std::string_view token_at(std::size_t row) const noexcept;
 
     // Row index for a vocabulary entry, or `npos`.
     [[nodiscard]] std::size_t find(std::string_view token) const;
@@ -140,10 +180,17 @@ private:
 // Text pipeline pieces (exposed so tests and diagnostics can inspect them)
 // ---------------------------------------------------------------------------
 
-// BERT normalisation with lowercase=true: clean text, CJK spacing, NFD, drop
-// Mn, lowercase. Invalid UTF-8 contributes nothing. Whitespace collapses to
-// U+0020; it is not trimmed here (pre-tokenisation drops empty words).
+// BERT normalisation with lowercase=true and strip_accents=true: clean text,
+// CJK spacing, NFD, drop Mn, lowercase. Invalid UTF-8 contributes nothing.
+// Whitespace collapses to U+0020; it is not trimmed here (pre-tokenisation
+// drops empty words). This is the English (potion) model's normalisation.
 [[nodiscard]] std::string bert_normalize(std::string_view text);
+
+// Blink normalisation: the same clean text, CJK spacing and lowercase steps
+// with strip_accents=false, so there is no NFD and no combining-mark removal,
+// and no potion alignment override. Precomposed and decomposed spellings stay
+// distinct exactly as the pinned reference keeps them.
+[[nodiscard]] std::string blink_normalize(std::string_view text);
 
 // The documented hash projection: tokenise with crow::text::tokenize, then per
 // token draw 512 signed sparse entries (+-1/sqrt(512)) from an
@@ -165,6 +212,11 @@ struct EncoderOptions {
     // Directory holding model.safetensors and vocab.txt. Empty means
     // <CROW_HOME>/models/potion-base-8M.
     std::filesystem::path model_dir;
+    // Directory holding the multilingual artifact. Empty means
+    // <CROW_HOME>/models/blink-multilingual-64M. It is preferred over
+    // model_dir when it is installed, because it is the only tier that can
+    // represent every script.
+    std::filesystem::path blink_dir;
     // CROW_NO_MODEL forces the hash projection.
     bool force_hash = false;
     // False for short-lived processes: the SDK backends are never even probed.
@@ -189,16 +241,16 @@ public:
     // Hash-backed and ready to use.
     Encoder();
 
-    // Resolves the backend ladder and never fails: sdk -> model -> hash, with
-    // CROW_NO_MODEL and `force_hash` pinning the hash tier.
+    // Resolves the backend ladder and never fails: sdk -> blink -> model ->
+    // hash, with CROW_NO_MODEL and `force_hash` pinning the hash tier.
     [[nodiscard]] static Encoder open(const EncoderOptions& options);
 
     [[nodiscard]] EncoderBackend backend() const noexcept {
         // A Model2Vec artifact that proves non-finite on a row actually read
         // falls back to the hash projection exactly as if open() had rejected
         // it, so the reported backend reflects the taint.
-        return (backend_ == EncoderBackend::Model2Vec && model_ &&
-                model_->tainted())
+        return ((backend_ == EncoderBackend::Model2Vec || backend_ == EncoderBackend::Blink) &&
+                model_ && model_->tainted())
                    ? EncoderBackend::Hash
                    : backend_;
     }
@@ -206,6 +258,26 @@ public:
         return encoder_backend_name(backend());
     }
     [[nodiscard]] std::size_t dim() const noexcept { return kEmbeddingDim; }
+
+    // Identity of the vector space the encoder produces: the artifact name for
+    // a model tier, "hash" for the projection. Two homes share stored vectors
+    // only when this string matches, so a migration can tell a vocabulary swap
+    // from a re-open of the same artifact. Never contains a secret.
+    [[nodiscard]] const char* identity() const noexcept {
+        switch (backend()) {
+            case EncoderBackend::Blink:
+                return "blink-multilingual-64M";
+            case EncoderBackend::Model2Vec:
+                return "potion-base-8M";
+            case EncoderBackend::Llama:
+                return "llama";
+            case EncoderBackend::Onnx:
+                return "onnx";
+            case EncoderBackend::Hash:
+                break;
+        }
+        return "hash";
+    }
 
     // Why the ladder landed where it did (empty when the primary backend was
     // used). Never contains a secret. Mutable because a per-row finiteness
@@ -218,8 +290,9 @@ public:
     [[nodiscard]] std::vector<float> encode_vector(std::string_view text) const;
 
     // WordPiece pieces for `text`, specials never added, "[UNK]" kept so a
-    // caller can see what was dropped, capped at kMaxEncoderPieces. With the
-    // hash backend the text tokens are returned instead.
+    // caller can see what was dropped, capped at the backend's piece cap (512
+    // for the English model, 1024 for blink). With the hash backend the text
+    // tokens are returned instead.
     [[nodiscard]] std::vector<std::string> pieces(std::string_view text) const;
 
 private:
