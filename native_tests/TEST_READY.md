@@ -1,10 +1,46 @@
 # TEST_READY - native black-box CTest suite for Crow Brain v2
 
-Status: authored and compile-verified. The suite deliberately **fails** until the
-implementation lands; that is the point of writing it before the code.
+Status: implemented and measured. The suite was authored spec-blind before the
+implementation (that is why it failed until each unit landed). Today it runs
+green except two documented red items: the two frozen semantic floor tests
+(`tier3.ml.paraphrase_top3_floor_all_languages`,
+`tier3.ml.cross_language_top3_floor_all_languages`; live-measured 8/75 and 28/75
+against floors 68/75 and 60/75, reported not waived; the previously recorded
+7/75 and 27/75 are superseded by the 2026-11-28 final blind-QA run). The R4-S1/S4/S9 installer
+hardening (adapter SHA-256 pin table with repository-identity payload
+discovery, symlink/`..` payload confinement, unknown model-sidecar exclusion)
+added three `tier2.gov.*` regression tests, all green. The previously recorded
+T5-governance pin-drift red is resolved: the on-disk `blink_manifest.json`
+digest matches the pin again, so
+`tier2.ml.install_blink_copies_pinned_artifacts_with_manifest` is green (see
+section 10).
 
-- 77 tests in 5 CTest entries (7 harness self-tests, 30 tier-1, 18 tier-2,
-  17 tier-3, 5 tier-4).
+- 229 tests in 16 CTest entries: 184 in the `crow_native_tests` harness (7
+  harness self-tests, 50 tier-1, 44 tier-2, 44 tier-3, 7 tier-4 inside the five
+  tier entries, plus 32 in the ingest_parity / lifecycle / posttool_brain /
+  sleep_wiring / titans_cli entries) and 45 in the five standalone executables
+  (`native_titans_core` 12, `native_cofire_recall` 4, `native_read_cache` 13,
+  `native_blink_parity` 8, `native_db_open` 8); `native_simd_parity` is the
+  parity-comparator entry. 56 harness tests are the multilingual units
+  (`tier1.ml.*` .. `tier4.ml.*` and `lifecycle.ml.*`, see section 10) and the
+  eight `blink.*` cases in `native_blink_parity` pin the blink pipeline,
+  including three R4-S5 crafted compiled-index rejection cases (valid control,
+  fully occupied probe table, (offset,length) pairs outside the mapped text).
+  The
+  counts published earlier (77, 121, 160, 162, 166, 204, 207, 214) are
+  superseded; the 214 figure predates the three R5 recall regression tests
+  (`tier1.ml.legacy_ascii_fts_multi_match_accent_fold`,
+  `tier1.ml.cosine_stats_query_slot_space_similarity_parity`,
+  `tier1.ml.cosine_stats_query_slot_space_ranking_control`) and three
+  later-added tier-2 hardening tests, and it still listed the stale 43/39/41
+  tier split. The tier-2 entry additionally carries eight governance/hardening
+  tests beyond the rows tabulated in section 3 (`tier2.gov.prompt_seed_*`,
+  `tier2.gov.planted_prompt_*`, `tier2.gov.symlinked_prompt_source_refused`,
+  `tier2.cli.admin_args_deep_nesting_refused_before_parse`,
+  `tier2.migrate.deep_nesting_refused_before_parse`,
+  `tier2.hook.oversized_stdin_fails_open`,
+  `tier2.admin.backup_recover_requires_token`,
+  `tier2.admin.drift_seeded_entry_evolve_hits`).
 - Every test drives the real `crow` / `crow.exe` binary as a child process.
 - No Python, no network, no shell (no `cmd.exe`, no `/bin/sh`), no reader of
   C++ implementation source, no access to the repository's `memory/` directory
@@ -143,6 +179,9 @@ adds implementation sources and never downloads anything.
 | `tier2.mcp.parse_and_method_errors` | 1 | `-32700` garbage, `-32600` batch, `-32601` unknown, notification silent |
 | `tier2.mcp.hostile_frames_keep_server_alive` | 1 | 9 MiB frame and 200k-deep nesting -> `-32700`, then ping works |
 | `tier2.mcp.tool_argument_errors` | 1 | `-32602` vs `isError:true` boundary |
+| `tier2.gov.planted_home_adapters_refused` | 1 | adapters/models planted in the data home itself (a copied binary + planted `~/adapters` + identity marker) are refused with a WARN: nothing is deployed into the editor config and the planted source stays byte-identical (R4-S1) |
+| `tier2.gov.symlinked_adapter_entry_skipped` | 1 | a symlinked adapter entry is skipped with a WARN and never followed out of the template tree; the pinned sibling files still deploy (R4-S4) |
+| `tier2.gov.unknown_model_sidecar_excluded` | 1 | an unknown file inside the model tree is excluded with a WARN, not copied unpinned; the pinned artifacts (LICENSE included) land and the manifest has no sidecar entry (R4-S9) |
 
 ### Tier 3 - cross-scenario integration
 
@@ -253,7 +292,8 @@ passing.
 | `USERPROFILE` / `HOME` | redirected into the same temp root, as a second safety net |
 | `PATH` | system directory only (`%SystemRoot%\System32`, or `/usr/bin:/bin`) - so a Python dependency cannot hide |
 | `CROW_TEST_NOW` | decimal Unix epoch **seconds** (e.g. `1763000000`); advanced per test to drive grace/decay/sleep |
-| `CROW_BRAIN` | `1` by default, `0` for the text-only oracle comparison |
+| `CROW_BRAIN` | `1` by default, `0` for the text-only oracle comparison (also the lexical-oracle mode of the multilingual normalization tests) |
+| `CROW_TEST_BLINK_MODEL_DIR` | optional; where the multilingual semantic/migration tests find the hash-pinned blink artifacts (fallback `<repo>/models/blink-multilingual-64M`, copied verbatim into the private home) |
 | `CROW_HINT_MAX_CHARS` | set only in `tier2.recall.hint_max_chars_env_floor` |
 | `CROW_ADMIN_TOKEN` | absent unless a test is exercising the human gate |
 | MCP entry point | `crow serve-stdio` (newline-delimited JSON-RPC 2.0 on stdio) |
@@ -273,7 +313,16 @@ Phase 1. While working on Phase 1, run `--tier tier1`, `--tier tier2` or
 | File | Bytes | SHA-256 | Origin |
 |---|---|---|---|
 | `fixtures/legacy_v20.db` | 49152 | `fa4a59fce6728945d95b1fe9e0d710a7f4ffe57040292c91f013c2208fb5a24c` | hand-built v2.0 schema (no `tokens` column), 5 rows, FTS5 external-content index populated |
+| `fixtures/multilingual/corpus.json` | 42279 | `4bac831f942ac576dbe87c0b233de80af3ccf3a81c0eb0b33a9cbf67a61a1051` | frozen T0 corpus: 75 memories (5 x 15 languages), exact/paraphrase/cross/unrelated expected pairs, 14 named normalization edge cases, 1 mixed-winner fixture; validated by `multilingual/validate_corpus.py` |
+| `fixtures/multilingual/golden_metadata.json` | 3969 | `cc2bf3d06862c5a8c53e0894c5c3047ae0d396a072ad831c7f665b06729e137b` | pinned reference identity: blink-multilingual-64M rev `a7198ef...`, matrix sha256 `e5709f...`, tokenizer sha256 `169193...`, `tokenizers==0.23.3` + `model2vec==0.10.0`, fetch/generate/verify commands |
+| `fixtures/multilingual/goldens_token_ids.json` | 152084 | `9265ddef5fdc4ebe25d82c6e52edeaa4ec6892e92661251e8c294bdd04024fc0` | 478 reference token-ID goldens (all corpus texts + queries + probes) and the >1024-piece truncation case; reference output, never native output |
+| `fixtures/multilingual/goldens_vectors.json` | 723937 | `6d873b48820fcfa0190edd49d17e74814c4900ee201a29db186a0827891bea31` | 182 reference 256-f32 unit vectors (mean of ID rows over the hash-pinned F32 matrix, L2 normalized) |
+| `fixtures/multilingual/legacy_native_v15/crow.db` | 6459392 | `2c91b02cc4b705f553fa2b57d60af8e616e35cca6a30433698517da4ae5342e9` | frozen pre-multilingual user home: the v1.5.0 binary + vendored potion-base-8M ingested the 75-row corpus through one MCP session (`multilingual/make_legacy_fixture.py`) |
+| `fixtures/multilingual/validate_corpus.py` | 6645 | `06a6e417d2e7a915768c014c9061d454d9e84d5d8c341217c7eb94d1e10f6271` | authoring-time corpus policy validator (never run by CTest) |
+| `fixtures/multilingual/generate_goldens.py` | 7773 | `d40fe5d231d578f140bcf83b92002d1a2205e8326f8d98ea9f31aec48cee43ae` | authoring-time golden generator; `--verify` re-encodes and diffs (0 diffs recorded) |
+| `fixtures/multilingual/make_legacy_fixture.py` | 3568 | `dcebb0bfe95511e8ffcdc7e608aac2700c3f824eeef015df77ba637dec49e663` | authoring-time legacy fixture builder |
 | `fixtures/MANIFEST.sha256` | - | - | verified by `tier3.fixtures.manifest_matches` |
+| `models/blink-multilingual-64M/blink_manifest.json` | 2550 | `19d90a6a5bbaee94aa1770bcdaf176f0306bf41ff082cba9c2c2be57663be937` | T4 provenance manifest for `models/blink-multilingual-64M/`: the pinned reference identity, the derived-file hashes and the ID arithmetic (see the T4 regeneration recipe); re-patched by `gen_blink_artifacts.py`'s second pass, so the pin is the post-patch digest |
 
 Everything else is generated deterministically **in C++** at run time
 (`make_v1_value_bank_json()`, `make_legacy_system_prompt()`), so no checked-in
@@ -340,3 +389,179 @@ VACUUM;
 | `isolation guard: ... outside the per-test temp root` | a test bug, not the implementation - report it, do not loosen the guard |
 | `cold-cli median_ms=... p95_ms=...` | recall read path cost (re-tokenization, full scan) |
 | `missing fixture` | `native_tests/fixtures/` was not kept in the checkout |
+
+---
+
+## 10. Multilingual T0 unit (tier1.ml.* .. tier4.ml.*)
+
+24 tests authored spec-blind before the multilingual implementation, from
+`docs/261127_0001_session_multilingual-recall/IMPLEMENTATION_PLAN.md` and the
+frozen corpus only; later units (T5/T6/T7/T8 and the R4/R5 fix rounds)
+appended their own rows to the
+same table, which now lists 56 (the 45 authored units plus the four R4 lexical
+regression tests and seven later additions, including the three R5 recall
+regressions). `phase` names the production unit (T1..T8)
+that turns the test green.
+
+```bat
+build\native_tests\crow_native_tests.exe --binary build\crow.exe --filter ".ml." -v
+build\native_tests\crow_native_tests.exe --binary build\crow.exe --only tier1.ml.exact_recall_top1_all_15_languages -v
+```
+
+| Test id | Phase | Asserts |
+|---|---|---|
+| `tier1.ml.exact_recall_top1_all_15_languages` | T2 | all 75 exact same-word queries rank their own memory top-1 (5/5 per language), key/value byte-identical, strict UTF-8 stdout |
+| `tier1.ml.case_policy_simple_lowercase` | T1 | ß stays ß and ẞ folds to ß (match FUẞ), ss/Fuss never match |
+| `tier1.ml.nfc_composition_equivalence` | T1 | NFD probes (`cafe`+U+0301, decomposed Hangul jamo) retrieve NFC memories |
+| `tier1.ml.arabic_mark_policy` | T1 | tatweel and vowel marks removed (match), shadda and hamza stay exact (forbid) |
+| `tier2.ml.turkish_dotted_dotless` | T1 | İ≡i; dotless ı and ASCII-I forms never equal ı words |
+| `tier2.ml.indic_matra_preserved` | T1 | missing or different matras never match |
+| `tier2.ml.diacritics_stay_non_ascii` | T1 | Vietnamese horns stay; non-ASCII cafe never matches café |
+| `tier1.ml.legacy_ascii_fts_accent_fold` | T2 | an ASCII `cafe` recalls the `café` row through FTS5 accent folding, `espresso` control recalls it, a function-word-only FTS match keeps the legacy population (R4-C1) |
+| `tier1.ml.legacy_ascii_snake_case_identifier` | T2 | `snake_case` recalls its row top-1; an unrelated underscore identifier `zz_unknown_id` stays empty (R4-C1) |
+| `tier1.ml.legacy_ascii_fts_multi_match_accent_fold` | T2 | a `cafe the` query over a bank whose content-only MATCH normalizes the folded café row to 0.0 keeps BOTH the better literal match (top-1, legacy 0.75) and the café row (legacy 0.4512); a bare `cafe` query keeps oracle parity (café row's legacy score 0.0 stays below the cutoff) (R5-C1) |
+| `tier1.ml.cosine_stats_query_slot_space_similarity_parity` | T2 | a multi-term all-ASCII query over a shorter row reports the oracle similarity 0.7279 (confidence 0.5914) and the 0.6508 control, not the slot-space-inflated 0.8419; a zero-overlap query fabricates nothing (R5-C2/R5-C3) |
+| `tier1.ml.cosine_stats_query_slot_space_ranking_control` | T2 | the row whose legacy blend is 0.109 (below the cutoff) stays out while the rank-0 row keeps its exact 0.7673; the slot-space defect surfaced it at 0.4364 (R5-C2) |
+| `tier2.ml.spaceless_multi_run_one_run_match` | T2 | a multi-run CJK query keeps both full one-run matches and drops the partial-run near-superset forbid (R4-C3) |
+| `tier2.ml.oversized_query_codepoint_budget` | T2 | a >4000-code-point query is clipped at the recall entry: the in-budget prefix recalls its row and the oversized call returns instead of scaling with the raw size (R4-S2) |
+| `tier2.ml.spaceless_scripts_lexical` | T2 | Lao long runs and traditional Mongolian keep unigram+bigram matching |
+| `tier2.ml.mixed_query_expected_winner` | T2 | mixed script query merges channels by per-row maximum with the fixed winner |
+| `tier2.ml.unrelated_precision_no_fallback` | T2 | >=95% of 20 unrelated queries return zero rows over the 75-row bank; nothing below the 0.35 cutoff |
+| `tier2.ml.long_multilingual_value_codepoint_safe_cap` | T1 | 2500-char mixed-script value; the 500-code-point hint cap (+ ellipsis) never splits a code point |
+| `tier1.ml.hook_surfaces_multilingual` | T1 | hooks fail open on non-ASCII prompts, inject the matched memory, emit strict UTF-8 |
+| `tier1.ml.mcp_recall_multilingual` | T2 | crow_ingest + crow_recall over one MCP session retrieve non-ASCII rows byte-identically |
+| `tier3.ml.golden_fixture_integrity` | 1 | goldens cover the corpus, cap at exactly 1024 pieces, zero reference [UNK] on the recall corpus, 182 unit 256-f32 vectors, pinned hashes |
+| `tier3.ml.legacy_home_exact_recall_all_languages` | T6 | frozen pre-multilingual home serves all 75 exact queries top-1 |
+| `tier3.ml.hook_only_token_upgrade_atomic` | T6 | a hook alone converts 100% of legacy row tokens atomically; repeat opens are no-ops; changed-script recall passes |
+| `tier3.ml.migration_crash_never_tears_state` | T6 | killing the hook migration trigger at 1/6/20/55/120 ms leaves all rows uniformly old or new, never mixed; recall keeps working |
+| `tier3.ml.token_migration_wall_clock_500_rows` | T6 | a 500-row legacy bank converts within the 5 s old-bank budget and flips the persisted version for every row |
+| `tier3.ml.token_migration_pending_under_lock` | T6 | a held write lock leaves the bounded hook fail-open (exit 0), writes nothing, and the next open completes the conversion |
+| `tier3.ml.second_open_noop_persisted_bytes` | T6 | after conversion, further recalls leave crow.db byte-identical with both identities recorded |
+| `tier3.ml.missing_model_no_hash_contamination` | T7 | without a model, existing vectors stay byte-identical and new ingests store text only |
+| `tier3.ml.hash_projection_only_fresh_home` | T7 | hash tier writes vectors only on a fresh hash-only home |
+| `tier3.ml.hook_bounded_cli_promotes_hash_home` | T7 | a hook leaves an explicit hash-identity home byte-untouched; the next CLI neural use promotes it into the installed model space |
+| `tier3.ml.hook_post_tool_pending_stores_text_only` | T7 | post-tool ingest in a hash/model mismatch stores text only, keeps every vector byte-identical, never flips the identity, exits 0 |
+| `tier3.ml.mcp_missing_model_guard` | T7 | an MCP session without a model stores text-only ingests, keeps the legacy vectors byte-identical and serves exact multilingual recall |
+| `tier3.ml.pending_recall_rederives_stored_tokens` | T8 | while the token migration is pending under a contended write lock, recall re-derives stale stored tokens in memory: changed-script exact recalls hit rank 0, no byte is written, the version stays absent |
+| `tier3.ml.spaceless_zero_overlap_neural_candidate` | T8 | a Korean query with zero shared bigrams keeps the vector-carrying row as a 0.0 candidate; the seeded spread admits it with hint similarity 0.0, and CROW_BRAIN=0 keeps the legacy drop |
+| `tier3.ml.paraphrase_top3_floor_all_languages` | T8 | zero-overlap paraphrase top-3 >= 4/5 per language, >= 90% aggregate |
+| `tier3.ml.cross_language_top3_floor_all_languages` | T8 | zero-overlap cross-language top-3 >= 3/5 per language, >= 80% aggregate |
+| `tier3.ml.neural_admission_and_hard_negative_precision` | T8 | brain-on hard negatives + unrelated queries keep >= 95% precision |
+| `tier4.ml.host_fingerprint_and_cold_samples` | T5 | prints hostname/CPU/OS/configure command/OneDrive status and raw cold samples |
+| `tier4.ml.cold_cli_recall_budget_multilingual` | T2 | fixed cold protocol on a 240-row multilingual bank: median < 25 ms, p95 < 40 ms, raw samples printed |
+| `tier2.ml.blink_artifact_discovery_and_persisted_vector_parity` | T4 | an installed blink artifact is found from the home alone and the persisted `key_vec` of five script samples equals the reference vector (cosine >= 0.9999) |
+| `tier2.ml.install_blink_copies_pinned_artifacts_with_manifest` | T5 | `crow install` copies all five hash-pinned blink artifacts with the exact pinned SHA-256, writes `manifest.json` entries with `expected_sha256`/`verified`, and a re-run is byte-identical (no repeated copies) |
+| `tier2.ml.blink_pin_mismatch_keeps_installed_copy` | T5 | a digest-mismatched blink source installs nothing when no copy exists and never overwrites a good installed copy (three-phase tamper) |
+| `lifecycle.ml.exempt_negative_lessons_stay_active` | T3 | a negative lesson in `bug`/`life_avoid` is stored `active` from explicit polarity, the build-outcome ladder and the clamp path, never auto-superseded |
+| `lifecycle.ml.other_registers_keep_supersession` | T3 | every register outside the two exempt ones keeps v1.5 auto-supersession at the damped threshold, including the exact -1.2 case |
+| `lifecycle.ml.repeated_failure_semantic_upsert` | T3 | a repeated bug failure in a non-Latin script merges into the earlier lesson through semantic upsert; the exempt register keeps the merged lesson active |
+| `lifecycle.ml.archived_never_reactivates` | T3 | a merge never changes `archived`, not even for an exempt register and not when polarity crosses the supersession threshold |
+| `lifecycle.ml.purge_keeps_exempt_negative_lessons` | T3 | default purge removes only superseded non-exempt rows and leaves `bug`/`life_avoid` lessons in place; explicit delete/purge can still remove them |
+| `lifecycle.ml.merge_refreshes_changed_text_vectors` | T3 | a merge that changes the value rewrites `val_vec` to exactly the blob an insert would store, keeps the CVEC format, and leaves `key_vec` consistent |
+| `lifecycle.ml.merge_brain_off_leaves_vectors_untouched` | T3 | `CROW_BRAIN=0` keeps the legacy text-only merge: the value still wins and no vector byte changes |
+| `lifecycle.ml.bank_overflow_evicts_exempt_lessons` | T3 | past `MAX_BANK` the retention ranking still evicts: grace shields fresh rows, then lowest effective importance goes, exemption is not a freeze |
+| `lifecycle.ml.sleep_keeps_exempt_lessons_active` | T3 | a full consolidation pass keeps every `bug`/`life_avoid` negative lesson active and leaves non-exempt statuses untouched |
+| `lifecycle.ml.sleep_promotion_negative_cluster_superseded` | T3 | a promoted cluster whose averaged polarity is negative lands `superseded` in the non-exempt registers, `active` in the exempt ones |
+
+Design notes:
+
+- The named hard negatives (ß/ẞ/ss, İ/ı, shadda/hamza, matras, accents) run
+  with `CROW_BRAIN=0`, the documented lexical-oracle mode: they pin the lexical
+  layer where the neural channel may legitimately conflate semantically
+  identical forms. Brain-on precision for the same probes is pinned by
+  `tier3.ml.neural_admission_and_hard_negative_precision` at the frozen >=95%
+  floor.
+- Guard tests (missing-model, hash projection) also assert exact recall on a
+  sample of languages as their "lexical service survives" premise; they can
+  stay red until the T2 exact floor is met even when the guard itself is
+  correct.
+- Golden regeneration (authoring-time only, never CTest):
+
+  ```bat
+  python native_tests\fixtures\multilingual\validate_corpus.py
+  python native_tests\fixtures\multilingual\generate_goldens.py ^
+      --tokenizer <hash-pinned tokenizer.json> ^
+      --model <hash-pinned model.safetensors>
+  python native_tests\fixtures\multilingual\generate_goldens.py ^
+      --tokenizer <hash-pinned tokenizer.json> --verify goldens_token_ids.json
+  python native_tests\fixtures\multilingual\make_legacy_fixture.py ^
+      --binary build\crow.exe --models models\potion-base-8M
+  ```
+
+  Exact fetch URLs, pinned revisions and file hashes live in
+  `fixtures/multilingual/golden_metadata.json`. Regeneration must print
+  `0 diff(s)` for `--verify`. After regenerating, re-hash every file into
+  `fixtures/MANIFEST.sha256`.
+- The reference tokenizer emits one `[UNK]` on the decomposed-Hangul probe
+  (`edge:nfc_hangul_composition:match:1`); the golden pins those IDs exactly
+  and lists the probe in `texts_with_reference_unk`. The zero-[UNK] gate
+  applies to the 75 memories and their exact/paraphrase/cross queries.
+- Semantic tests need the hash-pinned blink artifacts; place or point
+  `CROW_TEST_BLINK_MODEL_DIR` at the artifact directory (contents copied
+  verbatim into the private home). T5 install governance ships the same
+  pinned files into installed homes. Since the R4-S1 hardening, payload
+  discovery also requires strong repository identity (CHANGELOG.md next to
+  adapters/), so every fake repository the suite builds plants that marker.
+  The derived files are rebuilt from the
+  pinned reference at authoring time (never by CTest):
+
+  ```bat
+  python scripts\gen_blink_artifacts.py ^
+      --tokenizer <hash-pinned tokenizer.json> ^
+      --model <hash-pinned model.safetensors> ^
+      --out models\blink-multilingual-64M --verify
+  ```
+
+  `--verify` prints `0 diff(s)`, and `models/blink-multilingual-64M/blink_manifest.json`
+  records the pins. The runtime never opens `tokenizer.json`. `--print-tables`
+  re-measures the Unicode tables the native blink normalizer carries.
+
+### 10.1 Current measured status (live binary, 2026-11-28)
+
+Frozen corpus: 75 memories (5 per language, 15 languages), pinned
+`blink-multilingual-64M` artifacts, top-k 3. No floor, gate, corpus or
+threshold was weakened.
+
+| Gate | Measured | Frozen requirement | Result |
+|---|---|---|---|
+| `tier1.ml.exact_recall_top1_all_15_languages` | 75/75 | 5/5 per language | PASS |
+| `tier3.ml.neural_admission_and_hard_negative_precision` | 39/39 | >=95%, no fabricated nonempty fallback | PASS |
+| `tier3.ml.paraphrase_top3_floor_all_languages` | 8/75 (aggregate) | >=68/75 aggregate and >=4/5 per language | **RED (unmet)** |
+| `tier3.ml.cross_language_top3_floor_all_languages` | 28/75 (aggregate) | >=60/75 aggregate and >=3/5 per language | **RED (unmet)** |
+
+- The 8/75 and 28/75 aggregates are the 2026-11-28 final blind-QA
+  live-binary measurements (one borderline hit better each than the previously
+  recorded 7/75 and 27/75, which they supersede; verdict unchanged). The
+  7/75 paraphrase figure had itself superseded the earlier 13/75 print (that
+  aggregate was inconsistent with its own per-language table). Live-binary
+  per-language distribution at final measurement: paraphrase en1 ko1 ja0 zh3
+  tr1 hi0 es0 de0 fr1 ar0 vi0 mn1 ru0 th0 pt0; cross-language en3 ko2 ja1 zh1
+  tr0 hi2 es3 de2 fr4 ar0 vi2 mn2 ru1 th3 pt2.
+- The two floor tests stay red on purpose: the pinned 64M static encoder cannot
+  reach the pre-registered semantic floors (model-class limit, VP-escalated and
+  recorded in `docs/261127_0001_session_multilingual-recall/`), so the suite
+  reports the shortfall rather than hiding it. No unconditional suite-green is
+  claimed while they are red.
+- Resolved former red item: `tier2.ml.install_blink_copies_pinned_artifacts_with_manifest`
+  failed closed because `scripts/gen_blink_artifacts.py`'s second pass re-patched
+  `models/blink-multilingual-64M/blink_manifest.json` away from the pinned
+  digest (`51e7a9ed...` -> `19d90a6a...`). The on-disk digest is `19d90a6a...`
+  again and the installer pin table already carries it, so the case is green in
+  the 2026-11-28 R4-S1/S4/S9 verification run.
+- Final perf evidence (2026-11-28 blind QA, verified-quiet host <=25% total
+  CPU, 240-row vector bank, raw samples recorded): warm in-process MCP p95
+  4.446 ms and 4.018 ms (<5, two consecutive runs), multilingual cold CLI
+  median 15.98 ms (<25) / p95 18.52 ms (<40), English cold CLI median
+  19.13 ms / p95 23.00 ms. Load disclosure: under an externally sustained
+  84-100% CPU load the warm p95 breached at 5.57-9.29 ms; those contaminated
+  runs were recorded and NOT treated as budget evidence (cold budgets held
+  even under load: median 18.4-23.0 ms, p95 24.2-30.6 ms). The 2026-11-28
+  post-R5 full-suite verification run is complete: 15/16 CTest entries pass,
+  227/229 cases, and the only red tests in the 229-case suite are the two
+  documented semantic floors above; the R5 recall delta (membership exemption
+  + slot-space fix) is green across the targeted regressions, the 20/20
+  unrelated floor and the 39/39 hard-negative precision suite. Python suite:
+  494/494. The 2026-11-27 pre-multilingual numbers (15.90 / 21.87 / 2.328 ms)
+  remain valid for the English-bank protocol they were taken on; the T8-cache
+  unit numbers (cold 20.22 / 28.29 ms, warm p95 4.111 ms) are superseded by
+  the final quiet-host run above.

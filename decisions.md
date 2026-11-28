@@ -62,3 +62,63 @@ The native C++20 conversion completed final R4/R5 remediation. Independent MiMo+
 ## 2026-11-27 — Workspace artifact cleanup approved
 
 The user authorized classification, deletion, commits and .gitignore changes for source-control clutter. Recycled 22 reproducible native-session scratch directories (1096 files, 714 MB) plus untracked CTest Testing output. Preserved all non-scratch reports/contracts/fix-lists, docs/context handoff, and build/crow.exe. Added ignore rules for build/, Testing/, docs/context/ and docs/*_session_*/; ordinary documentation remains tracked. The cleanup report remains on disk under the ignored native session folder.
+
+
+## 2026-11-27 — Multilingual recall overhaul (user delegated technical decisions to VP)
+
+1. **Selected `minishlab/blink-multilingual-64M` over `potion-multilingual-128M`.** Three independent Verify seats confirmed blink's 250k WordPiece, 256 dimensions, 256 MB F32 artifact and MIT terms; potion needs a new Unigram stack and a 512 MB matrix. Selection remains subject to native token/vector parity and Crow runtime quality gates.
+2. **Picked Kimi architect Option B with cross-seat amendments.** Reuse the existing Unicode-aware FTS5 `unicode61` index; only repair spaced-script tokenization and query extraction. Preserve CJK/Thai bigram routing. No custom FTS5 tokenizer or second BM25 implementation.
+3. **Automatic, all-or-nothing vector-space migration.** Old and new vectors are incompatible despite equal dimensions. Non-hook paths re-encode all memories and reset space-dependent learned state in one transaction; pending/missing model states disable unsafe neural operations but preserve lexical storage/recall and hook fail-open behavior.
+4. **Negative `bug`/`life_avoid` lessons are exempt from auto-supersession** at insert, merge and sleep. Negative polarity is their intended Avoid stance, not evidence that the lesson is obsolete. Other registers retain current behavior.
+5. **No promise of uniform semantic scores across all natural languages.** The implementation will use generic script rules and measure at least 15 languages, including Mongolian and Vietnamese. Static mean-pooling limitations and low-resource results will be reported honestly.
+6. Existing user edits in `reports/research-report.md` and `scratch/` are preserved. No commit, push, PR or installation into the real user memory home is authorized by this entry.
+
+
+## 2026-11-27 — Multilingual plan audit amendments
+
+1. **Supersedes the prior single-FTS decision.** Adversarial review proved SQLite `unicode61` mishandles combining marks. All-ASCII queries retain FTS5; non-ASCII/mixed queries use candidate-scoped BM25 over the single `crow::text` stored-token authority. Mixed channels merge by maximum.
+2. **Split token and encoder migrations.** Token backfill is model-independent and runs even with `CROW_BRAIN=0` or missing/corrupt artifacts. Vector migration remains atomic and guarded across every writer.
+3. **Separated lexical NFC from blink normalization.** Lexical tokens use NFC/casefold with explicit Arabic harakat and Turkish İ policies; blink follows its reference lowercase/no-accent-strip/no-NFD tokenizer exactly.
+4. **Pre-registered quality floors and retained existing performance budgets.** No post-hoc waiver is assumed. The 9 pre-existing installer pytest failures are included in the install/baseline repair unit because final unconditional green is required.
+
+
+## 2026-11-27 — Builder rotation updated by user
+
+The user set `builder_models = [ "MiMo/mimo-v2.6-flash", "openscale/deepseek-v4.1-flash", "kimi-gw/k3.1-low" ]`. Future builder dispatches resolve against this live order. The already-running T0 fallback remains MiMo pro; the next round-robin builder entry is `openscale/deepseek-v4.1-flash`.
+
+## 2026-11-27 — T2 delegated decisions (VP-ratified plan v4, executed by builder kimi-gw/k3.1-low)
+
+- Spaceless channel candidate admission = whole-run exact match (every query bigram present in the row). Rejects the near-superset Lao/Mongolian forbids without touching the 0.35 cutoff.
+- Content-term admission (>= 4 code points, not pure digits) applied to the word channel and the all-ASCII FTS admission layer; definition copied verbatim from the corpus authority validate_corpus.py content_tokens. Queries with no content terms (short words like Fuß/phở) admit on any shared term.
+- Hash-tier boundary: when the shared encoder is the hash projection, anchors stay out of the ranking key and SYNAPSE diffusion seeds are restricted to content-anchored matches (or any match for content-less queries). Gates, cap, spread admission and model-tier behavior unchanged; semantic admission remains T8.
+- Rationale (all three): the executable DoD pins (mixed winner, >=95% unrelated precision, cofire/zero-overlap contracts) conflict with legacy scoring/admission; the tests are the contract. Details: docs/261127_0001_session_multilingual-recall/coder-report-t2-k31low.md sections 2, 8.
+
+
+## 2026-11-27 — User instruction on interrupted agents
+
+Because server disconnects are frequent, resume the same interrupted agent and finish its unit whenever a disconnect occurs. Preserve partial output and verification evidence. Current interrupted units already have completed fallback replacements (code scan, T3 lifecycle, T5-B report); no unfinished replacement is abandoned.
+
+
+## 2026-11-27 — Builder rotation reset by user
+
+The user set `builder_models = [ "Stepfun/step-5-preview", "MiMo/mimo-v2.6-flash", "kimi-gw/k3.1-low" ]`. Future builder dispatches follow this order, starting with Stepfun. This explicit builder membership applies to implementation; routine reviewer draws still follow live hint exclusions.
+
+
+## 2026-11-27 — Builder rotation updated to cheapllm
+
+The user set `builder_models = [ "cheapllm/deepseek-v4.1-flash-1017", "MiMo/mimo-v2.6-flash", "kimi-gw/k3.1-low" ]`. The running k3.1-low cache unit continues; the next new builder dispatch starts with cheapllm.
+
+
+## 2026-11-28 — Contextual-encoder remedy NO-GO and completion scope
+
+The user delegated technical decisions to the VP and specialist agents while away. A three-seat architect swarm rejected further static/model2vec tuning as a floor-closing strategy and recommended a bounded contextual-encoder PoC. The PoC measured bge-m3, e5-small/large, mpnet, LaBSE and 256-dimension projection policies under disjoint calibration. No candidate met the frozen paraphrase, cross-language and precision gates. Best bge-m3: 60/75 paraphrase, 70/75 cross-language, 2/39 precision violations; 256-dim policies were worse, and CPU batch-1 latency was p50 148 ms / p95 332 ms. The VP rejected the native second-space/ONNX implementation and retained the existing native blink design. No corpus, threshold, gate, floor or test was weakened. Final documentation must report the live-binary paraphrase result (7/75 in the PoC rerun), cross-language 27/75 and the unmet floors explicitly. Evidence: `coder-report-contextual-poc-k31low.md`, `remedy-pick.md`.
+
+
+## 2026-11-28 — Final builder rotation update
+
+The user set `builder_models = [ "MiMo/mimo-v2.6-pro", "kimi-gw/k3.1-low" ]` for subsequent builder dispatches. The final prompt-symlink regression and any remaining implementation cleanup use this order. MiMo flash is now marked `[Don't use]` in live hints and is excluded from future draws.
+
+
+## 2026-11-28 — Final runtime QA PASS accepted; semantic floors remain UNMET (distinct verdicts)
+
+The independent final blind-QA run (`docs/261127_0001_session_multilingual-recall/blind-qa-report-final.md`, 13:05-13:45) was accepted as the completion gate for runtime/build/security quality: clean configure with the fail-closed model-hash gate, Release build 116/116, native 227/229 cases in 16/16 entries (sole red entry `native_tier3_cross_scenarios`, 42/44, failures exactly the two frozen semantic floors), Python 494/494, all nine live scenario groups pass (9/9 exact multilingual recall, 6/6 hard negatives, R5 parity replicas exact, hooks 4/4 fail-open, MCP 5/5, install manifest 11/11 + idempotent, security refusals 4/4, oversized query bounded, audit 8/8 lines, heal rollback exact). Perf on a verified-quiet host (<=25% total CPU): multilingual cold 15.98/18.52 ms, English cold 19.13/23.00 ms, warm p95 4.446/4.018 ms, all within frozen budgets; warm breaches of 5.57-9.29 ms under an external 84-100% CPU load were recorded and explicitly not certified. Two verdicts are kept distinct: runtime QA = PASS (accepted); semantic product quality = UNMET, live-measured paraphrase 8/75 and cross-language 28/75 vs frozen floors 68/75 and 60/75, reported not waived. The live aggregates supersede the previously recorded 7/75 and 27/75 (+1 borderline hit each; verdict unchanged); the two floor tests stay red by design. Documentation was reconciled to these final numbers (README, CHANGELOG, CROW_MEMORY_ARCHITECTURE, docs/PROJECT_CONTEXT, native_tests/TEST_READY, decisions.md); no threshold, floor, corpus or test was weakened. Handed to the orchestrator: a concurrent external process wrote the product's own `memory/` bank at 13:23:51 during QA (foreign OCR-project hints in recall_stats.json; crow.db and system_prompt.md stayed byte-identical); confirm single-agent ownership of `memory/`.

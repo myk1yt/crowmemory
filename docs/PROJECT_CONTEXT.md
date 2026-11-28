@@ -1,7 +1,7 @@
 # 🧠 Crow Memory — 프로젝트 컨텍스트 문서
 
 > **버전:** v1.5.0 | **라이선스:** MIT | **저장소:** [myk1yt/crowmemory](https://github.com/myk1yt/crowmemory)
-> **최종 갱신:** 2026-11-26 | **문서 목적:** 인간 및 AI를 위한 온보딩 가이드
+> **최종 갱신:** 2026-11-28 | **문서 목적:** 인간 및 AI를 위한 온보딩 가이드
 > **실행 형태:** 네이티브 C++20 바이너리 `crow` (`crow.exe`). Python 런타임·빌드·테스트·설치 의존성 없음.
 
 ---
@@ -49,7 +49,7 @@ cmake --build build --config Release
 - `~/.kimi-code/skills/crow-memory/SKILL.md` — 스킬 설명
 
 - 바이너리를 `<CROW_HOME>/bin/crow.exe`(또는 `crow`)로 원자적으로 복사합니다. 템플릿의 `<CROW_BIN>` 토큰은 그 절대 경로로 바뀝니다(JSON·TOML·.cmd 안에서는 백슬래시를 두 배로 이스케이프).
-- 인코더 모델(`models/potion-base-8M/`)을 `<CROW_HOME>/models/`로 복사하고 SHA-256을 검증한 뒤 `models/manifest.json`에 기록합니다. 핀이 어긋난 파일은 덮어쓰지 않고 설치를 실패 처리하지도 않습니다(해시 인코더로 조용히 폴백).
+- 인코더 모델 두 벌을 `<CROW_HOME>/models/`로 복사하고 SHA-256을 검증한 뒤 `models/manifest.json`에 기록합니다: 주 인코더 `models/blink-multilingual-64M/`(다국어, 해시 핀은 `blink_manifest.json`)와 보조 `models/potion-base-8M/`(영어). 핀이 어긋난 파일은 덮어쓰지 않고 설치를 실패 처리하지도 않습니다(해시 인코더로 조용히 폴백). 런타임은 `tokenizer.json`을 파싱하거나 네트워크에 접속하지 않습니다.
 - 선택한 도구의 어댑터를 배포합니다: Antigravity(`~/.gemini/config/plugins/crow-memory/`), Kimi Code(`~/.kimi-code/`), Claude Code(`~/.claude/plugins/crow-memory/`), Cursor(`~/.cursor/`), Cline(`~/.clinerules`), Codex(`~/.codex/AGENTS.md`), Zoo Code(`~/.zoo/AGENTS.md`). `generic`은 자동 배포 위치가 없으므로 규칙만 복사하면 됩니다.
 - 기존 v1.5 `memory/value_bank.json`을 `crow.db`로 이관하고 `memory/system_prompt.md`를 `<CROW_HOME>/system_prompt.md`로 바이트 단위 그대로 시드합니다(기존 파일은 `--force-prompt` 없이는 덮어쓰지 않음). 실측 검증값: `processed=488, inserted=486, merged=2, skipped_junk=12, errors=0`.
 - 덮어쓴 파일은 `*.bak.<timestamp>`로 보존하며, 삭제는 하지 않습니다. 설치 도중 한 도구가 깨져도 나머지는 계속 배포되고 프로세스는 0으로 끝납니다(`Partial install: N/M ...` 줄로 보고).
@@ -90,7 +90,8 @@ cmake --build build --config Release
 ~/.crow-memory/
 ├── bin/crow.exe            # 설치된 바이너리 (이것이 <CROW_BIN>)
 ├── models/
-│   ├── potion-base-8M/     # 256차원 Model2Vec 인코더 (mmap)
+│   ├── blink-multilingual-64M/ # 256차원 다국어 WordPiece 인코더 (mmap, 해시 핀)
+│   ├── potion-base-8M/     # 256차원 Model2Vec 영어 인코더 (mmap, 보조)
 │   └── manifest.json       # SHA-256 기록
 ├── crow.db                 # SQLite WAL 데이터베이스 (신경 상태 포함)
 ├── system_prompt.md        # 검토된 규칙 + [Unreviewed Model Suggestions]
@@ -150,6 +151,7 @@ Crow Memory/
 ├── i18n/                     # 96개 언어 번역 JSON
 ├── memory/                   # v1.5 저장소 (git 제외, 역사 아카이브)
 ├── models/
+│   ├── blink-multilingual-64M/ # MIT 다국어 WordPiece 아티팩트 + blink_manifest.json (해시 핀)
 │   └── potion-base-8M/       # MIT 선언 Model2Vec 아티팩트 (model.safetensors, vocab.txt, config.json)
 ├── native_tests/             # C++ 테스트 스위트 (CTest)
 │   ├── fixtures/             # legacy_v20.db, MANIFEST.sha256
@@ -181,7 +183,7 @@ Crow Memory/
 | 테스트 | CTest | `ctest --test-dir build --output-on-failure` |
 | 저장소 | SQLite (vendored `third_party/sqlite3.c`) | `SQLITE_ENABLE_FTS5`, `SQLITE_THREADSAFE=1`, WAL |
 | JSON | nlohmann/json (vendored) | ordered_json (오라클 키 순서 유지) |
-| 임베딩 | Model2Vec `potion-base-8M` | 256차원, mmap. 없거나 깨졌으면 FNV-1a/splitmix64 해시 투영으로 폴백 |
+| 임베딩 | blink-multilingual-64M (주) + Model2Vec `potion-base-8M` (보조) | 각 256차원, mmap. blink 미설치 홈에서만 potion 사용. 둘 다 없거나 깨졌으면 FNV-1a/splitmix64 해시 투영으로 폴백. 런타임 tokenizer.json/네트워크 없음 |
 | 신경 수학 | 자체 구현 | Scalar/AVX2/NEON 런타임 디스패치, float32 |
 | 선택 SDK | llama.cpp / ONNX Runtime | `CROW_WITH_LLAMA` / `CROW_WITH_ONNX`, 기본 OFF |
 
@@ -198,7 +200,7 @@ Python은 **빌드·테스트·설치·런타임 어디에도 쓰이지 않습�
 | `src/cli/hooks.cpp` | 3이벤트 × 5포맷 훅 어댑터 (항상 exit 0) |
 | `src/install/installer.cpp` | `crow install`: 바이너리·모델·어댑터·이관 |
 | `src/mcp/mcp_stdio.cpp` | stdio MCP 서버 (3도구 + 2프롬프트) |
-| `native_tests/` | 네이티브 CTest 스위트 14개, 150개 테스트, 스킵 없음 |
+| `native_tests/` | 네이티브 CTest 스위트 16개 엔트리, 204개 테스트, 스킵 없음 (의미 품질 플로어 2종은 미충족으로 빨강 유지 — 아래 5.4) |
 
 ---
 
@@ -230,7 +232,7 @@ AI 코딩 도구 (Kimi Code / Claude Code / Cursor / Cline / Codex / Zoo Code / 
 
 | 메커니즘 | 파일 | 하는 일 |
 |---|---|---|
-| Model2Vec 인코더 | `src/brain/crow_encoder.cpp` | 텍스트 → 256차원 float32. 실제 `potion-base-8M` 아티팩트를 safetensors에서 직접 파싱. 없거나 깨졌거나 비정상 값이면 해시 투영으로 폴백하고 사유를 기록 |
+| 인코더 (blink 주 / potion 보조) | `src/brain/crow_encoder.cpp` | 텍스트 → 256차원 float32. 주: `blink-multilingual-64M`(추가 토큰 최장 일치, 레퍼런스 소문자화, FixedLength(100) 전처리, WordPiece, 1024조각 상한, 평균 풀링 + L2). 보조: `potion-base-8M`(blink 미설치 홈 전용). safetensors 직접 파싱, 읽기 전용 mmap. 고정 아티팩트(`vocab.txt`/`vocab.index` 등)에서만 어휘를 읽고 `tokenizer.json`과 네트워크는 쓰지 않음. 없거나 깨졌거나 비정상 값이면 해시 투영으로 폴백하고 사유를 기록 |
 | Sparse Modern Hopfield | `src/brain/crow_brain.cpp` | alpha=1.5 entmax로 앵커를 뽑는 연상 기억. 적응형 beta = clamp(1/(var(z)+1e-6), 1, 64), 최대 3회 반복, 에너지 비증가 보장. 온라인 센터링 EMA 0.02 |
 | SYNAPSE 시냅스 가소성 | `src/brain/crow_synapse.cpp` | Oja(eta=0.05, 클램프 [0,1]), STDP(A+=0.35/tau+=900s, A-=0.15/tau-=1800s), temporal(eta=0.02), co-fire. 정확히 2홉 LIF 확산(leak=0.55), fan 지수 0.5, k-WTA=8. 활성화 = min(0.35*anchor + 0.25*spread, 0.60) |
 | Titans 놀람 | `src/brain/crow_titans.cpp` | 256→256→256 tanh MLP, Huber delta=1, lr=0.01, momentum=0.9, gradient clip=1.0, 망각 clamp [0.0002,0.2], 시드 0xC0FFEE. 16이벤트마다 체크포인트. 명시적 ingest는 항상 저장되고 놀람은 중요도/시냅스만 조절 |
@@ -243,13 +245,22 @@ AI 코딩 도구 (Kimi Code / Claude Code / Cursor / Cline / Codex / Zoo Code / 
 - 추가된 행도 **진짜 자신의 텍스트 유사도/신뢰도**를 그대로 보고합니다(0.35 아래여도 숨기지 않음). 새 공개 필드를 만들거나 점수를 꾸미지 않습니다.
 - 최종 정렬 = `(실제 텍스트 유사도 + 활성화) × 중요도 계수 × 프로젝트 계수`. 내림차순, 동점이면 `entry_uid` 오름차순.
 - `CROW_BRAIN=0`이면 모든 신경 동작이 꺼지고 레거시 텍스트 전용 동작이 그대로 복원됩니다(오라클 테스트용).
+- 의미 증거는 **모든 회상**에서 읽힙니다(단어 겹침이 0이어도). 디코드된 값 벡터는 `(DB 경로, ReadState, blob)` 키 캐시에 저장되어 회상마다 재디코드하지 않고, 기억이 바뀌면 자동 무효화됩니다. 절대 하한 `0.31`과 near-twin 베토를 통과한 행만 신경 후보로 들어갑니다.
+
+### 5.4 다국어 회상과 의미 품질 (2026-11-27/28 대개편)
+
+- **유니코드 정규화(범용 규칙):** NFC + 단순 소문자(독일어 `ß` 보존, `Straße` != `Strasse`), 터키어 `İ`/`ı` 규칙, 아랍어 타트윌·모음 기호 제거(샤다/함자 보존), 결합 기호는 현재 단어에 귀속, 띄어쓰기 없는 문자(한·중·일·태·라오·전통 몽골어)는 유니그램+바이그램.
+- **채널 라우팅:** ASCII 전용 질의는 FTS5 그대로, 비ASCII 띄어쓰기 질의는 저장된 토큰 기반 BM25 단일 권위(`unicode61` 결합 기호 결함 우회), 무띄어 채널은 바이그램 IDF, 혼합은 행별 최대값 병합.
+- **의미 품질 실측(고정 코퍼스 15개 언어 × 5기억, 2026-11-28 최종 QA 현 바이너리 측정):** 정확 단어 회상 75/75, 오답 회피 39/39는 기준 충족. 바꿔 말하기 8/75(기준 68/75), 언어 간 28/75(기준 60/75)는 **미충족**이며 고정 플로어 테스트는 빨강으로 남습니다(이전 기록 7/75·27/75는 각각 +1건 경계선 개선으로 대체, 폐기됨). 정적 평균 풀링의 구조적 한계(어순·부정·문맥 뜻을 모델링 못함)가 원인이고, 기준을 낮추거나 면제하지 않았습니다. 런타임 QA는 통과(네이티브 227/229, Python 494/494, 조용한 호스트 성능 예산 충족)하며, 의미 품질 게이트 미충족과는 별개로 기록합니다.
+- **문맥 인코더 검토 결과:** bge-m3 60/70·정밀도 2건 위반·p50/p95 148/332ms로 게이트 미달. 256차원 정책은 더 나쁨. 따라서 두 번째 벡터 공간과 ONNX 의존성을 도입하지 않았습니다.
+- **마이그레이션:** 예전 DB의 토큰은 모델 없이 원자적으로 재생성되고(훅만으로도 1회 가능), 인코더가 바뀌면 벡터 전체를 한 트랜잭션으로 재생성합니다. 실패/미완료 상태에서는 신경만 멈추고 텍스트 저장·회상은 계속됩니다(상세: `CROW_MEMORY_ARCHITECTURE.md` §2.16-2.18).
 
 ### 5.3 데이터 흐름
 
 1. 세션 시작 → `hook session-start` → 빈 쿼리로 2계층 블록 렌더 → 주입. 조건이 충족되면(신규 에피소드 32개 이상 + 마지막 통합 24시간 경과) 수면 통합이 5ms 예산 안에서 먼저 돌고, 실패해도 훅 출력과 종료 코드는 그대로입니다.
 2. 프롬프트 제출 → `hook pre-invocation` → `lastUserInput`(Claude는 `prompt`)를 쿼리로 블록 렌더. 같은 프롬프트 해시가 `.last_inject.json`에 있으면(`invocationNum != 1`) 주입을 건너뜁니다. 블록이 비면 아무 것도 기록하지 않습니다.
 3. 셸/빌드 도구 실행 → `hook post-tool` → 명령이 빌드/테스트처럼 보이면(`ctest`, `cmake`, `ninja`, `make`, `cargo`, `npm`, `tsc`, `test*`, `build*` 등) exit 상태를 뽑아 `context` 행을 자동 기록합니다. 성공 +1.0, 실패 -0.5(마지막 stderr 줄 포함). 같은 성공은 1시간(`GRACE_SECONDS`) 안에 한 번만 기록됩니다. 놀람이 0.15 미만인 반복은 쓰지 않고 버립니다(훅 출력·종료 코드 불변).
-4. 경험 저장 → `crow ingest` → 정화 → 시맨틱 업서트(같은 레지스터·같은 극성 부호·토큰 코사인 0.90 이상이면 병합) → 축출 정책(감쇠된 실효 중요도 순, 1시간 유예 보호, 레지스터당 최소 15행 유지).
+4. 경험 저장 → `crow ingest` → 정화 → 시맨틱 업서트(같은 레지스터·같은 극성 부호·토큰 코사인 0.90 이상이면 병합) → 축출 정책(감쇠된 실효 중요도 순, 1시간 유예 보호, 레지스터당 최소 15행 유지). `bug`/`life_avoid`의 부정 기억은 자동 퇴물 처리(`polarity_net <= -1.0`)에서 면제되고, 이미 보관(archive)된 행은 부정 병합으로 다시 살아나지 않습니다.
 5. 진화 → `admin --action evolve` → 후보 규칙은 `[Unreviewed Model Suggestions]`에만 적재 → 사람이 `admin prompt approve`로 승격. 수면 통합이 승격한 `[sleep] ` 접두 행은 다음 클러스터링에서 제외되어 자기 자신을 다시 삼키지 않습니다.
 
 ---
@@ -297,7 +308,8 @@ AI 코딩 도구 (Kimi Code / Claude Code / Cursor / Cline / Codex / Zoo Code / 
 | 파일 | 포맷 | 설명 |
 |------|------|------|
 | `<CROW_HOME>/crow.db` | SQLite WAL | `memories` + FTS5 + 신경 컬럼/테이블 전부를 담는 유일한 저장소 |
-| `<CROW_HOME>/models/potion-base-8M/` | safetensors + txt + json | 256차원 인코더 아티팩트(읽기 전용 mmap) |
+| `<CROW_HOME>/models/blink-multilingual-64M/` | safetensors + txt + index + json | 256차원 다국어 인코더 아티팩트(읽기 전용 mmap, `blink_manifest.json` 해시 핀) |
+| `<CROW_HOME>/models/potion-base-8M/` | safetensors + txt + json | 256차원 영어 인코더 아티팩트(보조, 읽기 전용 mmap) |
 | `<CROW_HOME>/models/manifest.json` | JSON | 설치된 모델 파일별 이름·바이트·SHA-256·검증 결과 |
 | `<CROW_HOME>/system_prompt.md` | Markdown | 검토된 규칙 + `[Unreviewed Model Suggestions]` |
 | `<CROW_HOME>/backups/` | SQLite 사본 | `admin --action backup`, rotate은 10개 유지 |
