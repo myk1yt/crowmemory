@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <sqlite3.h>
@@ -303,8 +304,12 @@ CT_TEST("tier1.ingest.exit_code_polarity_mapping", "tier1", "1",
           const std::vector<Case> cases = {
               {"build ok", {"--exit-code", "0"}, 1.5},
               {"build failed", {"--exit-code", "1"}, -1.0},
-              {"build failed edited", {"--exit-code", "1", "--user-edited"},
-               -0.5},
+              // Distinct tokens: the T3 negative-lesson exemption keeps the
+              // earlier -1.0 bug row 'active', so a key that shares its tokens
+              // ("build failed edited", cosine 0.91 over the identical value)
+              // correctly arrives as a signed merge instead of a fresh -0.5
+              // row. The rung itself is asserted, not the row count.
+              {"빌드 실패 수정됨", {"--exit-code", "1", "--user-edited"}, -0.5},
               {"explicit wins", {"--polarity", "2.5", "--exit-code", "1"}, 2.0},
           };
           for (const auto& c : cases) {
@@ -635,6 +640,93 @@ CT_TEST("tier1.admin.backup_create_list_recover", "tier1", "1",
           CT_EQ(ctx.admin("diagnostics").at("total_rows").as_int(), 2LL);
         })
 
+CT_TEST("tier1.admin.recover_heal_all_or_nothing", "tier1", "1",
+        "a mid-heal DDL failure rolls back the whole heal: no half-added "
+        "columns or tables survive a failed backup recover (R4-S12)", {
+          // Hostile but valid source: it passes validate_recover_source
+          // (memories carries the five loader columns) yet makes the heal's
+          // guarded CREATE INDEX fail, because SQLite shares one schema
+          // namespace between index and view names. Without the healing
+          // transaction, the four ALTERs that run first would persist as a
+          // half-healed bank.
+          const ct::fs::path backups_dir = ctx.home_file("backups");
+          ct::fs::create_directories(backups_dir);
+          const ct::fs::path trap = backups_dir / "heal_trap.db";
+          const std::string trap_utf8 = ct::p2s(trap);
+          {
+            sqlite3* raw = nullptr;
+            CT_EQ(sqlite3_open(trap_utf8.c_str(), &raw), SQLITE_OK);
+            std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw,
+                                                                 sqlite3_close);
+            char* errmsg = nullptr;
+            const char* kTrapSchema =
+                "CREATE TABLE memories ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                "entry_uid TEXT NOT NULL UNIQUE,"
+                "register TEXT NOT NULL,"
+                "key_text TEXT NOT NULL,"
+                "value_text TEXT NOT NULL,"
+                "polarity_net REAL NOT NULL);"
+                "INSERT INTO memories (entry_uid, register, key_text,"
+                " value_text, polarity_net)"
+                " VALUES ('trap-uid', 'context', 'trap key', 'trap body',"
+                " 1.0);"
+                "CREATE VIEW idx_memories_register_status AS SELECT 1;";
+            CT_EQ(sqlite3_exec(db.get(), kTrapSchema, nullptr, nullptr,
+                               &errmsg),
+                  SQLITE_OK);
+            sqlite3_free(errmsg);
+          }
+
+          const std::string token = "tier1-heal-token";
+          ct::ProcResult failed =
+              ctx.crow({"admin", "--action", "backup", "--args",
+                        ct::obj({{"action", Value::string("recover")},
+                                 {"src", Value::string(trap_utf8)},
+                                 {"token", Value::string(token)}})
+                            .dump()},
+                       {}, {{"CROW_ADMIN_TOKEN", token}});
+          // Fail-closed: the error is reported, exit 1, never a silent
+          // half-healed "recovered".
+          ctx.expect_exit(failed, 1);
+          CT_CONTAINS(ctx.parse_stdout(failed, "heal failure")
+                          .at("error")
+                          .as_string(),
+                      "idx_memories_register_status");
+
+          // The page-level restore itself cannot be transactional, but
+          // every heal statement must roll back together: the four ALTERs,
+          // the five CREATE TABLEs and the FTS rebuild leave no trace.
+          sqlite3* live_raw = nullptr;
+          CT_EQ(sqlite3_open(ct::p2s(ctx.home_file("crow.db")).c_str(),
+                             &live_raw),
+                SQLITE_OK);
+          std::unique_ptr<sqlite3, decltype(&sqlite3_close)> live(
+              live_raw, sqlite3_close);
+          const auto live_int = [&](const char* sql) -> std::int64_t {
+            sqlite3_stmt* stmt = nullptr;
+            CT_EQ(sqlite3_prepare_v2(live.get(), sql, -1, &stmt, nullptr),
+                  SQLITE_OK);
+            std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> held(
+                stmt, sqlite3_finalize);
+            CT_EQ(sqlite3_step(held.get()), SQLITE_ROW);
+            return sqlite3_column_int64(held.get(), 0);
+          };
+          CT_EQ(live_int("SELECT COUNT(*) FROM sqlite_master WHERE name IN "
+                         "('memories_fts','entry_evolve_hits','synapses',"
+                         "'register_state','brain_meta')"),
+                0LL);
+          CT_EQ(live_int("SELECT COUNT(*) FROM sqlite_master WHERE "
+                         "type='view' AND name='idx_memories_register_status'"),
+                1LL);
+          CT_EQ(live_int("SELECT COUNT(*) FROM "
+                         "pragma_table_info('memories') WHERE name IN "
+                         "('tokens','key_vec','val_vec','surprise')"),
+                0LL);
+          ctx.report("mid-heal CREATE INDEX failure: recover exits 1 and the "
+                     "bank keeps exactly the restored schema, no half-heal");
+        })
+
 CT_TEST("tier1.admin.delete_then_purge_gate", "tier1", "1",
         "delete removes one row; purge of active rows needs confirm+token", {
           ctx.ingest("arch", "poisoned entry", "hostile text here",
@@ -683,6 +775,154 @@ CT_TEST("tier1.admin.project_info_and_evolve_shape", "tier1", "1",
           CT_TRUE(evolve.at("candidates").is_array());
           CT_EQ(evolve.at("threshold_hits").as_int(), 3LL);
           CT_NEAR(evolve.at("threshold_avg_sim").as_number(), 0.55, 1e-9);
+        })
+
+// -- R4-S7: the audit ledger is one append-mode write per event, never a ------
+//    whole-file read-modify-write, so concurrent writers cannot lose rows ----
+
+namespace {
+
+bool is_hex_digest(const std::string& text) {
+  if (text.size() != 40) return false;
+  for (char c : text) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  }
+  return true;
+}
+
+// Owner-only mode claim for a freshly created audit ledger. The preprocessor
+// branch lives out here because CT_TEST bodies are macro arguments.
+bool ledger_is_owner_only(const ct::fs::path& path) {
+  const auto perms = ct::fs::status(path).permissions();
+#ifdef _WIN32
+  // Windows has no POSIX mode bits and the platform layer sets no ACL, so
+  // the pin there is only "the owner may still write".
+  return (perms & ct::fs::perms::owner_write) != ct::fs::perms::none;
+#else
+  return (perms & (ct::fs::perms::owner_all | ct::fs::perms::group_all |
+                   ct::fs::perms::others_all)) ==
+         (ct::fs::perms::owner_read | ct::fs::perms::owner_write);
+#endif
+}
+
+}  // namespace
+
+CT_TEST("tier1.admin.audit_concurrent_writers_no_lost_lines", "tier1", "1",
+        "eight concurrent admin writers leave eight intact one-line ledger "
+        "rows on a fresh owner-only file (R4-S7)", {
+          // Each writer deletes its own row, so the storm only contends on the
+          // database (5 s busy timeout) and on the ledger append itself, never
+          // on the unrelated system_prompt.md rewrite of the prompt surface.
+          // Ingest writes no audit line, so the ledger is still missing when
+          // the storm lands and the fresh-file create path runs under
+          // contention too.
+          for (int i = 0; i < 8; ++i) {
+            ctx.ingest("context", "audit storm row " + std::to_string(i),
+                       "row body " + std::to_string(i), {"--polarity", "1.0"});
+          }
+
+          constexpr int kWriters = 8;
+          std::vector<ct::ProcResult> results(kWriters);
+          std::vector<std::thread> threads;
+          for (int i = 0; i < kWriters; ++i) {
+            threads.emplace_back([&results, &ctx, i] {
+              try {
+                results[static_cast<std::size_t>(i)] = ctx.crow(
+                    {"admin", "--action", "delete", "--args",
+                     ct::obj({{"register", Value::string("context")},
+                              {"key_text", Value::string("audit storm row " +
+                                                         std::to_string(i))}})
+                         .dump()});
+              } catch (const std::exception& e) {
+                results[static_cast<std::size_t>(i)].err =
+                    std::string("exception: ") + e.what();
+              } catch (...) {
+                results[static_cast<std::size_t>(i)].err = "unknown exception";
+              }
+            });
+          }
+          for (auto& t : threads) t.join();
+          int failures = 0;
+          for (const ct::ProcResult& r : results) {
+            if (r.exit_code != 0 || r.timed_out || !r.err.empty()) {
+              ctx.report("storm writer failed: " + r.display + " exit " +
+                         std::to_string(r.exit_code) + " err=" + r.err +
+                         " out=" + r.out);
+              ++failures;
+              continue;
+            }
+            Value out = ctx.parse_stdout(r, "concurrent delete");
+            if (out.at("status").as_string() != "deleted") {
+              ctx.report("storm writer did not delete: " + r.out);
+              ++failures;
+            }
+          }
+          CT_EQ(failures, 0);
+
+          // No lost lines and no torn rows: exactly one intact event per line.
+          const std::string audit = ct::read_file(ctx.home_file("admin_audit.log"));
+          const std::vector<std::string> lines = ct::split_lines(audit);
+          CT_EQ(lines.size(), std::size_t(kWriters));
+          CT_TRUE(ct::ends_with(audit, "\n"));
+          std::vector<std::string> digests;
+          for (const std::string& line : lines) {
+            CT_CONTAINS(line, " delete ");
+            const std::size_t space = line.rfind(' ');
+            CT_TRUE(space != std::string::npos);
+            const std::string digest = line.substr(space + 1);
+            CT_TRUE(is_hex_digest(digest));
+            digests.push_back(digest);
+          }
+          // Eight distinct event digests: every writer's row landed exactly
+          // once, so the append cannot overwrite a concurrent writer's row
+          // the way the old whole-file rewrite did.
+          std::sort(digests.begin(), digests.end());
+          CT_EQ(std::unique(digests.begin(), digests.end()) - digests.begin(),
+                static_cast<std::ptrdiff_t>(kWriters));
+
+          // A freshly created ledger is owner-only (the 0600 mode the
+          // replaced atomic_write_text path created it with).
+          CT_TRUE(ledger_is_owner_only(ctx.home_file("admin_audit.log")));
+        })
+
+CT_TEST("tier1.admin.audit_write_failure_never_blocks_operation", "tier1", "1",
+        "an unwritable admin_audit.log fails the audit silently and the "
+        "gated operation still succeeds (R4-S7)", {
+          // A directory occupies the ledger name, so the append open fails on
+          // every platform. Best-effort by contract: the audit must never
+          // block or fail the operation that triggered it.
+          ct::fs::create_directories(ctx.home_file("admin_audit.log"));
+          Value appended = ctx.admin(
+              "prompt", ct::obj({{"action", Value::string("append")},
+                                 {"rule", Value::string("audited anyway")}}));
+          CT_TRUE(appended.at("pending").as_bool());
+          CT_CONTAINS(appended.at("appended").as_string(), "audited anyway");
+          CT_CONTAINS(ct::read_file(ctx.home_file("system_prompt.md")),
+                      "audited anyway");
+          CT_TRUE(ct::dir_exists(ctx.home_file("admin_audit.log")));
+        })
+
+CT_TEST("tier1.admin.audit_one_event_per_line_after_hand_edit", "tier1", "1",
+        "a hand-edited ledger without a trailing newline never swallows the "
+        "next event into the previous row (R4-S7)", {
+          const std::string hand_edited =
+              "2020-01-01T00:00:00 old.action "
+              "0123456789abcdef0123456789abcdef01234567";  // no trailing \n
+          ct::write_file(ctx.home_file("admin_audit.log"), hand_edited);
+
+          ctx.admin("prompt", ct::obj({{"action", Value::string("append")},
+                                       {"rule", Value::string("first event")}}));
+          ctx.admin("prompt", ct::obj({{"action", Value::string("append")},
+                                       {"rule", Value::string("second event")}}));
+
+          const std::string audit = ct::read_file(ctx.home_file("admin_audit.log"));
+          const std::vector<std::string> lines = ct::split_lines(audit);
+          CT_EQ(lines.size(), std::size_t(3));
+          CT_EQ(lines[0], hand_edited);
+          CT_CONTAINS(lines[1], " prompt.append ");
+          CT_CONTAINS(lines[2], " prompt.append ");
+          CT_TRUE(is_hex_digest(lines[1].substr(lines[1].rfind(' ') + 1)));
+          CT_TRUE(is_hex_digest(lines[2].substr(lines[2].rfind(' ') + 1)));
         })
 
 // -------------------------------------------------------------------- hooks
@@ -1495,6 +1735,9 @@ CT_TEST("tier1.install.model_pin_mismatch_keeps_installed_copy", "tier1", "1",
                                            .parent_path()
                                            .parent_path() /
                                        "adapters" / "generic" / "AGENTS.md"));
+          // R4-S1 repository identity marker (CHANGELOG.md next to adapters/).
+          ct::write_file(repo_root / "CHANGELOG.md",
+                         "# Changelog\n\ntier1 fake repo\n");
           const ct::fs::path models_src =
               ct::fs::path(CT_FIXTURE_DIR).parent_path().parent_path() /
               "models" / "potion-base-8M";

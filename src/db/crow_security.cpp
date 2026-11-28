@@ -5,19 +5,37 @@
 // * Order of checks is part of the contract because the CLI prints the first
 //   refusal verbatim. "unset token" is reported before "supplied token", and
 //   "not inside backups" before "not a file", exactly like the oracle.
-// * No Win32 or POSIX call appears here. Path resolution, clocks, digests and
-//   file writes all come from the platform boundary, which keeps this unit
-//   compilable and testable on both platforms with one code path.
+// * No Win32 or POSIX call appears outside one function below: path
+//   resolution, clocks and digests all come from the platform boundary. The
+//   single exception is the audit-ledger append (append_event_line): the
+//   boundary has no append primitive, and standard fstream append is not
+//   atomic on Windows (MSVC opens "ab" without FILE_APPEND_DATA, so
+//   concurrent writers seek to the same end-of-file and overwrite each
+//   other; measured 8 writers x 100 iterations lost rows every time, while
+//   FILE_APPEND_DATA lost none). That one function mirrors the boundary's
+//   open/write/flush/close idioms per platform, so the unit still compiles
+//   and tests on both platforms with one call path above it.
 // * Every failure is a return value. A hook that reaches these helpers must
 //   stay fail-open, so nothing below throws past a public function.
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 #include "platform/crow_platform.hpp"
 #include "text/crow_sanitize.hpp"
@@ -129,6 +147,94 @@ bool is_within(std::string_view root, std::string_view candidate) {
         return true;
     }
     return is_separator(candidate[root.size()]);
+}
+
+// O(1) tail probe for the audit ledger: true when an existing, non-empty
+// ledger does not end in a newline. Only the last byte is inspected, so the
+// probe never loads, rewrites or locks the file it guards; it exists purely so
+// an append can restore row separation instead of swallowing the next event.
+bool ledger_needs_newline(const std::filesystem::path& path) {
+    std::error_code code;
+    const std::uintmax_t size = std::filesystem::file_size(path, code);
+    if (code || size == 0) {
+        return false;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) {
+        return false;
+    }
+    in.seekg(-1, std::ios::end);
+    char last = '\n';
+    in.get(last);
+    return !in.fail() && last != '\n';
+}
+
+// One append-mode write per event (R4-S7). The platform boundary has no
+// append primitive and standard fstream append is not atomic on Windows (the
+// CRT opens "ab" without FILE_APPEND_DATA and seeks to end per handle, so
+// concurrent writers overwrite each other), so the two OS append primitives
+// are called directly here: O_APPEND on POSIX and FILE_APPEND_DATA on
+// Windows. Both force every write to the end of the file atomically, which is
+// the property the ledger needs. This mirrors the boundary's
+// open/write/flush/close idioms (exclusive-create 0600 on POSIX, EINTR retry
+// loop, fsync / FlushFileBuffers before close). O_CREAT applies its mode only
+// at creation, so a fresh ledger is owner-only and an existing ledger keeps
+// whatever mode it already had.
+bool append_event_line(const std::filesystem::path& path, std::string_view payload) {
+#ifdef _WIN32
+    const HANDLE handle =
+        ::CreateFileW(path.c_str(), FILE_APPEND_DATA,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                      nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    bool ok = true;
+    std::size_t done = 0;
+    while (done < payload.size()) {
+        const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(
+            payload.size() - done, static_cast<std::size_t>(1) << 20));
+        DWORD written = 0;
+        if (::WriteFile(handle, payload.data() + done, chunk, &written, nullptr) == 0 ||
+            written == 0) {
+            ok = false;
+            break;
+        }
+        done += static_cast<std::size_t>(written);
+    }
+    if (ok && ::FlushFileBuffers(handle) == 0) {
+        ok = false;
+    }
+    ::CloseHandle(handle);
+    return ok;
+#else
+    const int handle =
+        ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, static_cast<mode_t>(0600));
+    if (handle < 0) {
+        return false;
+    }
+    bool ok = true;
+    std::size_t done = 0;
+    while (done < payload.size()) {
+        const ssize_t written = ::write(handle, payload.data() + done, payload.size() - done);
+        if (written > 0) {
+            done += static_cast<std::size_t>(written);
+            continue;
+        }
+        if (written < 0 && errno == EINTR) {
+            continue;
+        }
+        ok = false;
+        break;
+    }
+    if (ok && ::fsync(handle) != 0) {
+        ok = false;
+    }
+    if (::close(handle) != 0) {
+        ok = false;
+    }
+    return ok;
+#endif
 }
 
 }  // namespace
@@ -254,21 +360,23 @@ bool audit_log(const std::filesystem::path& home, std::string_view action, std::
         }
         line.push_back('\n');
 
+        // R4-S7: one append-mode write per event, never a whole-file
+        // read-modify-write, so concurrent writers interleave at event
+        // boundaries instead of the last whole-file rewrite winning. This is
+        // the oracle's open(path, "a") + one write; the line is bounded by
+        // construction (a SHA-1 digest plus flattened bounded fields).
         const std::filesystem::path path = home / kAuditLogName;
-        std::string content;
-        std::string read_error;
-        if (!platform::read_file(path, content, &read_error)) {
-            content.clear();
-        }
-        if (!content.empty() && content.back() != '\n') {
+        std::string payload;
+        payload.reserve(line.size() + 1);
+        if (ledger_needs_newline(path)) {
             // A hand-edited ledger that lost its final newline must not swallow
             // the next event into the previous row.
-            content.push_back('\n');
+            payload.push_back('\n');
         }
-        content.append(line);
+        payload.append(line);
 
-        std::string write_error;
-        return platform::atomic_write_text(path, content, &write_error);
+        (void)platform::create_directories(path.parent_path());
+        return append_event_line(path, payload);
     } catch (...) {
         // Best-effort by contract: an audit failure never fails the operation.
         return false;

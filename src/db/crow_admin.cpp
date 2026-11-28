@@ -455,44 +455,60 @@ void restore_snapshot(Database& db, const std::filesystem::path& source_path) {
 // problem, a missing index table is an error every query would raise).
 void heal_restored_schema(Database& db) {
     const bool fts_missing = !db.has_table("memories_fts");
+    {
+        // R4-S12: the whole heal is one all-or-nothing transaction. A
+        // mid-heal failure used to keep the ALTERs that had already run,
+        // leaving a half-healed bank whose next open would replay a
+        // different subset of DDL. The FTS resync is inlined because
+        // rebuild_from_bank() opens its own Transaction and nested
+        // transactions are refused by design.
+        Transaction transaction(db);
 
-    struct ColumnSpec {
-        const char* name;
-        const char* ddl;
-    };
-    constexpr ColumnSpec kColumns[] = {
-        {"tokens", "ALTER TABLE memories ADD COLUMN tokens TEXT"},
-        {"key_vec", "ALTER TABLE memories ADD COLUMN key_vec BLOB"},
-        {"val_vec", "ALTER TABLE memories ADD COLUMN val_vec BLOB"},
-        {"surprise", "ALTER TABLE memories ADD COLUMN surprise REAL DEFAULT 1.0"},
-    };
-    for (const ColumnSpec& column : kColumns) {
-        if (!db.has_column("memories", column.name)) {
-            (void)db.execute(column.ddl);
+        struct ColumnSpec {
+            const char* name;
+            const char* ddl;
+        };
+        constexpr ColumnSpec kColumns[] = {
+            {"tokens", "ALTER TABLE memories ADD COLUMN tokens TEXT"},
+            {"key_vec", "ALTER TABLE memories ADD COLUMN key_vec BLOB"},
+            {"val_vec", "ALTER TABLE memories ADD COLUMN val_vec BLOB"},
+            {"surprise", "ALTER TABLE memories ADD COLUMN surprise REAL DEFAULT 1.0"},
+        };
+        for (const ColumnSpec& column : kColumns) {
+            if (!db.has_column("memories", column.name)) {
+                (void)db.execute(column.ddl);
+            }
         }
-    }
 
-    struct ObjectSpec {
-        const char* type;
-        const char* name;
-        const char* ddl;
-    };
-    constexpr ObjectSpec kObjects[] = {
-        {"table", "memories_fts", kFtsDdl},
-        {"table", "entry_evolve_hits", kEvolveHitsDdl},
-        {"table", "synapses", kSynapsesDdl},
-        {"table", "register_state", kRegisterStateDdl},
-        {"table", "brain_meta", kBrainMetaDdl},
-        {"index", "idx_memories_register_status", kRegisterIndexDdl},
-    };
-    for (const ObjectSpec& object : kObjects) {
-        if (!schema_object_exists(db, object.type, object.name)) {
-            (void)db.execute(object.ddl);
+        struct ObjectSpec {
+            const char* type;
+            const char* name;
+            const char* ddl;
+        };
+        constexpr ObjectSpec kObjects[] = {
+            {"table", "memories_fts", kFtsDdl},
+            {"table", "entry_evolve_hits", kEvolveHitsDdl},
+            {"table", "synapses", kSynapsesDdl},
+            {"table", "register_state", kRegisterStateDdl},
+            {"table", "brain_meta", kBrainMetaDdl},
+            {"index", "idx_memories_register_status", kRegisterIndexDdl},
+        };
+        for (const ObjectSpec& object : kObjects) {
+            if (!schema_object_exists(db, object.type, object.name)) {
+                (void)db.execute(object.ddl);
+            }
         }
-    }
 
+        if (fts_missing) {
+            // 'rebuild' is the FTS5 special command that rescans the content
+            // table; a manual DELETE + INSERT can leave the index malformed.
+            (void)db.execute(
+                "INSERT INTO memories_fts(memories_fts) VALUES('rebuild')");
+        }
+        transaction.commit();
+    }
     if (fts_missing) {
-        (void)db.rebuild_from_bank();
+        db.note_rows_written();  // R4-C3: the index was rebuilt
     }
 }
 
