@@ -1,0 +1,206 @@
+{
+  "schema": "crow-cluster-goldens/1",
+  "contract": "IMPLEMENTATION_PLAN.md U4a: base+combining/format-linked clusters for spaceless scripts; ASCII/spaced byte-identical; no dictionary-segmentation claim",
+  "expectations": {
+    "top1": "recall --top-k 3 --no-stats returns exactly one hint and hits[0].key is byte-identical to expect_key or row_key",
+    "empty": "recall returns an empty array (never a fallback row)"
+  },
+  "cases": [
+    {
+      "id": "lao_exact_full_run",
+      "kind": "full_run",
+      "row_key": "ພາສາລາວ",
+      "row_value": "ການພັດທະນາຊອບແວໃນນະຄອນຫຼວງວຽງຈັນ",
+      "query": "ພາສາລາວ",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "khmer_exact_full_run",
+      "kind": "full_run",
+      "row_key": "ភាសាខ្មែរ",
+      "row_value": "ការអភិវឌ្ឍកម្មវិធីក្នុងភាសាខ្មែរ",
+      "query": "ភាសាខ្មែរ",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "myanmar_exact_full_run",
+      "kind": "full_run",
+      "row_key": "မြန်မာဘာသာ",
+      "row_value": "ရန်ကုန်မြို့တွင်ဆော့ဖ်ဝဲဖွံ့ဖြိုးရေး",
+      "query": "မြန်မာဘာသာ",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "mongolian_exact_full_run",
+      "kind": "full_run",
+      "row_key": "ᠮᠣᠩᠭᠣᠯ",
+      "row_value": "ᠮᠣᠩᠭᠣᠯ ᠪᠢᠴᠢᠭ ᠦᠨᠳᠦᠰᠦᠲᠡᠨ",
+      "query": "ᠮᠣᠩᠭᠣᠯ",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "thai_exact_full_run",
+      "kind": "full_run",
+      "row_key": "วิศวกรซอฟต์แวร์",
+      "row_value": "การพัฒนาระบบคลาวด์ในกรุงเทพมหานคร",
+      "query": "วิศวกรซอฟต์แวร์",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "cjk_multi_run_full",
+      "kind": "full_run",
+      "row_key": "东京仓储系统",
+      "row_value": "上海物流网络的仓储调度优化方案",
+      "query": "东京仓储系统",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "hangul_multi_run_full",
+      "kind": "full_run",
+      "row_key": "한국어처리",
+      "row_value": "자연어처리기와 형태소분석기 설계",
+      "query": "한국어처리",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "devanagari_cluster_exact",
+      "kind": "full_run",
+      "row_key": "हिन्दी",
+      "row_value": "देवनागरी लिपि में सॉफ्टवेयर विकास",
+      "query": "हिन्दी",
+      "expect": "top1",
+      "brain": "default"
+    },
+    {
+      "id": "nfd_greek_polytonic_retrieves_nfc",
+      "kind": "composition",
+      "row_key": "Ἀθήνα",
+      "row_value": "παλαιά πόλη και ακρόπολη",
+      "query": "Ἀθήνα",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "Ἀθήνα"
+    },
+    {
+      "id": "nfd_hangul_jamo_retrieves_nfc",
+      "kind": "composition",
+      "row_key": "한글",
+      "row_value": "한국어 문자 체계와 조합 원리",
+      "query": "한글",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "한글"
+    },
+    {
+      "id": "nfd_latin_accent_retrieves_nfc",
+      "kind": "composition",
+      "row_key": "résumé drafting",
+      "row_value": "professional summary formatting",
+      "query": "résumé drafting",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "résumé drafting"
+    },
+    {
+      "id": "mark_only_thai_tone_empty",
+      "kind": "mark_only",
+      "row_key": "ทดสอบเสียงวรรณยุกต์",
+      "row_value": "การออกเสียงภาษาไทยในบทเรียน",
+      "query": "่",
+      "expect": "empty",
+      "brain": "off"
+    },
+    {
+      "id": "mark_only_acute_empty",
+      "kind": "mark_only",
+      "row_key": "abc def",
+      "row_value": "plain latin row for mark probe",
+      "query": "́",
+      "expect": "empty",
+      "brain": "off"
+    },
+    {
+      "id": "zero_overlap_english_over_thai_empty",
+      "kind": "no_overlap",
+      "row_key": "วิศวกรซอฟต์แวร์",
+      "row_value": "การพัฒนาระบบคลาวด์ในกรุงเทพมหานคร",
+      "query": "quantum lattice entanglement",
+      "expect": "empty",
+      "brain": "off"
+    },
+    {
+      "id": "zero_overlap_ascii_over_lao_empty",
+      "kind": "no_overlap",
+      "row_key": "ພາສາລາວ",
+      "row_value": "ການພັດທະນາຊອບແວໃນນະຄອນຫຼວງວຽງຈັນ",
+      "query": "kinetic viscosity diagram",
+      "expect": "empty",
+      "brain": "off"
+    },
+    {
+      "id": "whitespace_run_invariance_latin",
+      "kind": "space_invariance",
+      "row_key": "use snake case for python names",
+      "row_value": "naming policy probe row",
+      "query": "use  snake   case for python names",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "use snake case for python names"
+    },
+    {
+      "id": "whitespace_run_invariance_cyrillic",
+      "kind": "space_invariance",
+      "row_key": "настройка сборки",
+      "row_value": "инструкция по сборке проекта",
+      "query": "настройка   сборки",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "настройка сборки"
+    },
+    {
+      "id": "persian_zwnj_format_linked",
+      "kind": "format_linked",
+      "row_key": "می‌خواهم",
+      "row_value": "برنامه نویسی نرم افزار در تهران",
+      "query": "می‌خواهم",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "می‌خواهم"
+    },
+    {
+      "id": "torn_cluster_subrun_no_match",
+      "kind": "cluster_integrity",
+      "row_key": "ก่าก่า",
+      "row_value": "การทดสอบพยัญชนะไทยเบื้องต้น",
+      "query": "ก่าก",
+      "expect": "empty",
+      "brain": "off"
+    },
+    {
+      "id": "format_linked_cf_torn_no_match",
+      "kind": "format_linked",
+      "row_key": "می‌خواهم",
+      "row_value": "برنامه نویسی نرم افزار در تهران",
+      "query": "‌خواهم",
+      "expect": "empty",
+      "brain": "off"
+    },
+    {
+      "id": "format_linked_cf_intact_subrun",
+      "kind": "format_linked",
+      "row_key": "نمی‌خواهم",
+      "row_value": "کتاب خواندن در کتابخانه مرکزی",
+      "query": "می‌خواهم",
+      "expect": "top1",
+      "brain": "default",
+      "expect_key": "نمی‌خواهم"
+    }
+  ]
+}

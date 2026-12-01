@@ -1,5 +1,7 @@
 #include "crow_text.hpp"
 
+#include "crow_unicode_data.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,13 +20,32 @@ namespace {
 // ---------------------------------------------------------------------------
 // Unicode tables
 //
-// The tables below are generated, not hand written, from the CPython 3.11.9
-// oracle (Unicode 14.0.0). Everything the tokenizer needs in order to agree
-// with core/crow_text.py comes from here: the simple lowercase mapping, the
-// single multi-code-point mapping (U+0130), the code-point sets that decide
-// "is this a word character", the str.isspace() set, and — in the second
-// generated block below — the NFC decomposition, combining class, primary
-// composite and combining-mark data.
+// The production lookups (word formation, marks, whitespace, the format-
+// linked Cf policy, the Arabic removal overlay, the spaceless script blocks
+// and every NFC question) are answered by the generated UCD 18.0.0 authority
+// in crow_unicode_data.hpp — the same data core/crow_text.py reads from
+// core/crow_unicode_data.py. The Unicode 14.0.0 arrays kept below are NOT
+// consulted by the tokenizer anymore; they are the policy authority the
+// generator re-reads on every run (scripts/gen_crow_unicode_data.py parses
+// kSpacelessBlocks, kArabicRemovedMarks, kWhitespaceRanges, kCasedRanges,
+// kCaseIgnorableRanges, kLowerRanges/kLowerMulti, kSeparatorRanges,
+// kMarkRanges and the NFC tables from this file) and the pinned Unicode 14
+// reference of the U4a-data drift register. The compile-time equality
+// asserts below tie each retained overlay row set to the generated table
+// that now answers its lookups, so the retained reference and the live
+// authority cannot drift apart silently.
+//
+// The simple lowercase mapping (kLowerRanges/kLowerMulti) and the cased /
+// case-ignorable tables stay the shipped CPython 3.11.9 (Unicode 14.0.0)
+// oracle by the named limitation C10: the minimized pinned UCD inputs carry
+// no case-mapping column, so upgrading them would mean fabricating data.
+// core/crow_text.py applies the host str.lower, and the byte-parity claim
+// with this table is therefore INTERPRETER-CONDITIONAL: it holds on a CPython
+// whose unicodedata is Unicode 14.0.0 (3.10..3.12), and on a newer
+// interpreter post-14 cased letters gain lowercase mappings this pinned
+// table does not carry, so the two authorities can diverge there. The unit's
+// differential evidence is produced on CPython 3.11.9 (see the U4a coder
+// report). Nothing else is hand maintained.
 // ---------------------------------------------------------------------------
 
 // A run of code points whose simple lowercase mapping is cp + delta.
@@ -562,6 +583,34 @@ constexpr bool ranges_are_sorted_and_disjoint(const CodePointRange* ranges, std:
 }
 
 static_assert(ranges_are_sorted_and_disjoint(kSpacelessBlocks, kSpacelessBlocks_count));
+// The retained authority rows equal the generated overlays the tokenizer now
+// consults (the generator re-reads these rows on every run, so the shipped
+// reference and the live UCD 18 authority cannot drift apart silently).
+static_assert(kSpacelessBlocks_count ==
+              unicode_data::kSpacelessScriptRanges_count);
+constexpr bool spaceless_overlay_matches_generated() {
+    for (std::size_t i = 0; i < kSpacelessBlocks_count; ++i) {
+        if (kSpacelessBlocks[i].first !=
+                unicode_data::kSpacelessScriptRanges[i].first ||
+            kSpacelessBlocks[i].last !=
+                unicode_data::kSpacelessScriptRanges[i].last) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(spaceless_overlay_matches_generated());
+static_assert(kWhitespaceRanges_count == unicode_data::kWhitespaceRanges_count);
+constexpr bool whitespace_overlay_matches_generated() {
+    for (std::size_t i = 0; i < kWhitespaceRanges_count; ++i) {
+        if (!unicode_data::is_whitespace(kWhitespaceRanges[i].first) ||
+            !unicode_data::is_whitespace(kWhitespaceRanges[i].last)) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(whitespace_overlay_matches_generated());
 static_assert(ranges_are_sorted_and_disjoint(kCasedRanges, kCasedRanges_count));
 static_assert(ranges_are_sorted_and_disjoint(kCaseIgnorableRanges, kCaseIgnorableRanges_count));
 static_assert(ranges_are_sorted_and_disjoint(kWhitespaceRanges, kWhitespaceRanges_count));
@@ -1891,12 +1940,19 @@ bool in_ranges(const CodePointRange* ranges, std::size_t count, std::uint32_t cp
 
 // (moved to crow::text scope below, next to the public declaration)
 
-// A single non-ASCII code point the oracle drops instead of turning into a
-// token: the punctuation, symbol, separator and "other" categories.
+// A single non-ASCII code point that ends the current word run: the
+// punctuation, symbol, separator, "other" and unassigned categories of the
+// generated UCD 18 authority. U+200C/U+200D are format-linked (they join the
+// cluster they attach to) and U+180E and every other Cf stay in this set
+// (R4-C6), which the generated table encodes and the assert below pins.
 bool is_separator_code_point(std::uint32_t cp) {
-    return in_ranges(kSeparatorRanges, kSeparatorRanges_count, cp);
+    return unicode_data::splits_word(cp);
 }
 
+// The case-mapping questions below stay on the shipped Unicode 14.0.0 oracle:
+// the minimized pinned UCD inputs carry no case-mapping column (named
+// limitation C10 of U4a-data), so the C++ table and the Python host str.lower
+// remain the single shared authority for both sides.
 bool is_cased_code_point(std::uint32_t cp) {
     return in_ranges(kCasedRanges, kCasedRanges_count, cp);
 }
@@ -2010,42 +2066,22 @@ bool is_hangul_syllable(std::uint32_t cp) {
 
 // Canonical combining class, 0 for a starter (or a code point without one).
 std::uint8_t combining_class(std::uint32_t cp) {
-    std::size_t lo = 0;
-    std::size_t hi = kCombiningClasses_count;
-    while (lo < hi) {
-        const std::size_t mid = lo + (hi - lo) / 2;
-        if (cp < kCombiningClasses[mid].cp) {
-            hi = mid;
-        } else if (cp > kCombiningClasses[mid].cp) {
-            lo = mid + 1;
-        } else {
-            return kCombiningClasses[mid].ccc;
-        }
-    }
-    return 0;
+    return unicode_data::combining_class(cp);
 }
 
+// Category M* of the generated UCD 18 authority: a combining mark extends the
+// current word or cluster and never starts one.
 bool is_mark_code_point(std::uint32_t cp) {
-    return in_ranges(kMarkRanges, kMarkRanges_count, cp);
+    return unicode_data::is_combining_mark(cp);
 }
 
-const CanonicalDecomposition* find_canonical_decomposition(std::uint32_t cp) {
-    std::size_t lo = 0;
-    std::size_t hi = kCanonicalDecompositions_count;
-    while (lo < hi) {
-        const std::size_t mid = lo + (hi - lo) / 2;
-        if (cp < kCanonicalDecompositions[mid].cp) {
-            hi = mid;
-        } else if (cp > kCanonicalDecompositions[mid].cp) {
-            lo = mid + 1;
-        } else {
-            return &kCanonicalDecompositions[mid];
-        }
-    }
-    return nullptr;
+const unicode_data::CanonicalDecomposition* find_canonical_decomposition(
+    std::uint32_t cp) {
+    return unicode_data::find_canonical_decomposition(cp);
 }
 
-// The primary composite of first + second, or 0 when the pair does not compose.
+// The primary composite of first + second, or 0 when the pair does not
+// compose: the two algorithmic Hangul steps plus the generated table.
 std::uint32_t find_primary_composite(std::uint32_t first, std::uint32_t second) {
     if (first >= kHangulLBase && first < kHangulLBase + kHangulLCount &&
         second >= kHangulVBase && second < kHangulVBase + kHangulVCount) {
@@ -2058,20 +2094,9 @@ std::uint32_t find_primary_composite(std::uint32_t first, std::uint32_t second) 
         second < kHangulTBase + kHangulTCount) {
         return first + (second - kHangulTBase);
     }
-    std::size_t lo = 0;
-    std::size_t hi = kPrimaryComposites_count;
-    while (lo < hi) {
-        const std::size_t mid = lo + (hi - lo) / 2;
-        const PrimaryComposite& entry = kPrimaryComposites[mid];
-        if (first < entry.first || (first == entry.first && second < entry.second)) {
-            hi = mid;
-        } else if (first > entry.first || second > entry.second) {
-            lo = mid + 1;
-        } else {
-            return entry.composite;
-        }
-    }
-    return 0;
+    const unicode_data::PrimaryComposite* entry =
+        unicode_data::find_primary_composite(first, second);
+    return entry == nullptr ? 0u : entry->composite;
 }
 
 void append_canonical_decomposition(std::uint32_t cp, std::vector<std::uint32_t>& out) {
@@ -2085,7 +2110,8 @@ void append_canonical_decomposition(std::uint32_t cp, std::vector<std::uint32_t>
         }
         return;
     }
-    const CanonicalDecomposition* entry = find_canonical_decomposition(cp);
+    const unicode_data::CanonicalDecomposition* entry =
+        unicode_data::find_canonical_decomposition(cp);
     if (entry == nullptr) {
         out.push_back(cp);
         return;
@@ -2163,11 +2189,13 @@ std::vector<std::uint32_t> nfc_code_points(const std::vector<std::uint32_t>& cps
     return compose_canonical(decomposed);
 }
 
-// The Arabic mark policy of the lexical contract: tatweel and the vowel marks
-// carry no lexical identity, so they are removed before tokenizing. Shadda
-// U+0651, maddah U+0653, the hamza marks U+0654/U+0655, the Quranic annotation
-// signs U+0610..U+061A and U+06D6..U+06ED and every Arabic Extended-A mark are
-// not in this table, so they keep two otherwise identical words apart.
+// The Arabic mark policy of the lexical contract, read from the generated
+// overlay (kArabicPolicyRemovedRanges, verbatim from kArabicRemovedMarks):
+// tatweel and the vowel marks carry no lexical identity, so they are removed
+// before tokenizing. Shadda U+0651, maddah U+0653, the hamza marks
+// U+0654/U+0655, the Quranic annotation signs U+0610..U+061A and U+06D6..U+06ED
+// and every Arabic Extended-A mark are not in this table, so they keep two
+// otherwise identical words apart.
 constexpr CodePointRange kArabicRemovedMarks[] = {
     {0x0640,0x0640},
     {0x064B,0x0650},
@@ -2178,6 +2206,44 @@ constexpr CodePointRange kArabicRemovedMarks[] = {
 constexpr std::size_t kArabicRemovedMarks_count =
     sizeof(kArabicRemovedMarks) / sizeof(kArabicRemovedMarks[0]);
 static_assert(ranges_are_sorted_and_disjoint(kArabicRemovedMarks, kArabicRemovedMarks_count));
+// The format-linked policy is exactly U+200C/U+200D of the generated table;
+// the retained Unicode 14 separator rows must agree that every other Cf,
+// U+180E included, still splits a word (R4-C6).
+static_assert(unicode_data::kFormatLinkedRanges_count == 1 &&
+              unicode_data::kFormatLinkedRanges[0].first == 0x200Cu &&
+              unicode_data::kFormatLinkedRanges[0].last == 0x200Du);
+static_assert(!unicode_data::splits_word(0x200Cu));
+static_assert(!unicode_data::splits_word(0x200Du));
+static_assert(unicode_data::splits_word(0x180Eu));
+static_assert(unicode_data::splits_word(0x200Bu));
+static_assert(unicode_data::splits_word(0x00ADu));
+// The retained Turkish lowering equals the generated policy overlay.
+constexpr bool turkish_lowering_matches_generated() {
+    const unicode_data::TurkishLowering* row =
+        unicode_data::find_turkish_lowering(kLowerMulti[0].cp);
+    return kLowerMulti_count == 1 && row != nullptr &&
+           row->count == kLowerMulti[0].count &&
+           row->out[0] == kLowerMulti[0].out[0] &&
+           row->out[1] == kLowerMulti[0].out[1];
+}
+static_assert(turkish_lowering_matches_generated());
+// The Unicode 14 -> 18 classification drift (the accepted new assignments
+// that leave the v2 separator fold, e.g. the Sunuwar letters, plus exactly
+// the two format-linked Cf policy points) is gated in full by the generator
+// (python scripts/gen_crow_unicode_data.py --verify, C3/C4); the anchors
+// above pin the policy-visible part that is expressible in the tables.
+// The retained authority rows equal the generated policy overlay the lexical
+// pass now consults (the generator re-reads these rows on every run).
+constexpr bool arabic_overlay_matches_generated() {
+    for (std::size_t i = 0; i < kArabicRemovedMarks_count; ++i) {
+        if (!unicode_data::is_arabic_policy_removed(kArabicRemovedMarks[i].first) ||
+            !unicode_data::is_arabic_policy_removed(kArabicRemovedMarks[i].last)) {
+            return false;
+        }
+    }
+    return unicode_data::kArabicPolicyRemovedRanges_count == kArabicRemovedMarks_count;
+}
+static_assert(arabic_overlay_matches_generated());
 
 std::vector<std::uint32_t> lexical_code_points(const std::vector<std::uint32_t>& cps) {
     const std::vector<std::uint32_t> lowered = lower_code_points(cps);
@@ -2186,14 +2252,19 @@ std::vector<std::uint32_t> lexical_code_points(const std::vector<std::uint32_t>&
     for (std::size_t i = 0; i < lowered.size(); ++i) {
         const std::uint32_t cp = lowered[i];
         // Turkish: U+0130 is the one code point whose lowercase mapping is a
-        // pair, and that pair folds back to a plain i so İzmir == izmir.
-        // Dotless ı is a different letter and stays one.
-        if (cp == 'i' && i + 1 < lowered.size() && lowered[i + 1] == kCombiningDotAbove) {
-            out.push_back(cp);
-            ++i;
-            continue;
+        // pair, and that pair folds back to a plain i so İzmir == izmir
+        // (generated kTurkishFoldPairs). Dotless ı is a different letter and
+        // stays one.
+        if (i + 1 < lowered.size()) {
+            const unicode_data::TurkishFold* fold =
+                unicode_data::find_turkish_fold(cp, lowered[i + 1]);
+            if (fold != nullptr) {
+                out.push_back(fold->result);
+                ++i;
+                continue;
+            }
         }
-        if (in_ranges(kArabicRemovedMarks, kArabicRemovedMarks_count, cp)) {
+        if (unicode_data::is_arabic_policy_removed(cp)) {
             continue;
         }
         out.push_back(cp);
@@ -2235,11 +2306,22 @@ std::string encode_utf8(const std::vector<std::uint32_t>& cps) {
     return encode_utf8(cps.data(), cps.size());
 }
 
-// Decodes UTF-8 the way CPython's bytes.decode("utf-8", "replace") does: an
-// invalid lead byte costs one replacement, an invalid continuation byte costs
-// the lead byte only (the continuation is then re-examined as a lead byte), and
-// a sequence truncated by the end of the buffer costs one replacement for the
-// whole partial sequence.
+// Decodes UTF-8 the way CPython's bytes.decode("utf-8", "replace") does:
+// every malformed sequence contributes exactly one U+FFFD for its maximal
+// subpart (the longest valid prefix of the sequence), and the bytes AFTER
+// that subpart are re-examined as fresh input, never swallowed with it. An
+// invalid lead byte costs one replacement and one byte; a truncated or
+// broken sequence costs one replacement and only the bytes up to and
+// including the maximal subpart (a sequence cut by the end of buffer
+// consumes the whole tail, because the remaining bytes ARE its valid
+// prefix). A well-formed sequence whose decoded scalar is overlong, a
+// surrogate, or above U+10FFFF costs its maximal valid subpart only: E0 A0
+// / ED A0 / F0 9F decode as one replacement each and the trailing (valid)
+// continuation is re-examined, so ED A0 80 yields three replacements, not
+// one, and F4 90 80 80 yields four. This is what preserves following valid
+// bytes (x F0 90 A is x, U+FFFD, A) and keeps a malformed key's token blob
+// a faithful description of its stored bytes instead of collapsing distinct
+// keys onto one blob (R7-06).
 std::vector<std::uint32_t> to_code_points(std::string_view text) {
     std::vector<std::uint32_t> out;
     if (text.empty()) {
@@ -2280,40 +2362,44 @@ std::vector<std::uint32_t> to_code_points(std::string_view text) {
                 highest = 0x8F;
             }
         } else {
+            // 0x80..0xC1 and 0xF5..0xFF: no valid subpart beyond the lead.
             out.push_back(kReplacementCharacter);
             ++i;
             continue;
         }
-        if (i + 1 >= size) {
-            out.push_back(kReplacementCharacter);
-            break;
-        }
-        if (bytes[i + 1] < lowest || bytes[i + 1] > highest) {
-            out.push_back(kReplacementCharacter);
-            ++i;
-            continue;
-        }
-        if (i + length > size) {
-            out.push_back(kReplacementCharacter);
-            break;
-        }
-        bool continuations_ok = true;
-        for (std::size_t k = 2; k < length; ++k) {
-            if (bytes[i + k] < 0x80 || bytes[i + k] > 0xBF) {
-                continuations_ok = false;
-                break;
+        // Consume the maximal subpart: the first continuation, then further
+        // continuations, bounded by the length the lead announced.
+        std::size_t consumed = 1;
+        bool complete = false;
+        while (consumed < length && i + consumed < size) {
+            const unsigned char cont = bytes[i + consumed];
+            const std::uint32_t lo = consumed == 1 ? lowest : 0x80u;
+            const std::uint32_t hi = consumed == 1 ? highest : 0xBFu;
+            if (cont < lo || cont > hi) {
+                break;  // maximal subpart ends before this byte
             }
+            cp = (cp << 6) | static_cast<std::uint32_t>(cont & 0x3Fu);
+            ++consumed;
         }
-        if (!continuations_ok) {
-            out.push_back(kReplacementCharacter);
-            ++i;
+        if (consumed == length) {
+            // Scalar-value bounds: an overlong form, a surrogate or a value
+            // past U+10FFFF costs one replacement for the consumed subpart
+            // (the E0/ED/F0/F4 lead ranges above already reject the byte
+            // that breaks the bounds at its own position, mirroring
+            // CPython's re-examination of it).
+            const std::uint32_t overlong_floor =
+                length == 2 ? 0x80u : (length == 3 ? 0x800u : 0x10000u);
+            if (cp < overlong_floor || (cp >= 0xD800u && cp <= 0xDFFFu) ||
+                cp > 0x10FFFFu) {
+                out.push_back(kReplacementCharacter);
+            } else {
+                out.push_back(cp);
+            }
+            i += length;
             continue;
         }
-        for (std::size_t k = 1; k < length; ++k) {
-            cp = (cp << 6) | static_cast<std::uint32_t>(bytes[i + k] & 0x3Fu);
-        }
-        out.push_back(cp);
-        i += length;
+        out.push_back(kReplacementCharacter);
+        i += consumed;  // exactly the maximal subpart; the next byte restarts
     }
     return out;
 }
@@ -2428,15 +2514,21 @@ bool is_ascii_fts_character(char ch) {
 }  // namespace
 
 bool is_spaceless_script(std::uint32_t cp) {
-    return in_ranges(kSpacelessBlocks, kSpacelessBlocks_count, cp);
+    return unicode_data::is_spaceless_script(cp);
 }
 
 bool is_spaceless_token(std::string_view token) {
     if (token.empty()) {
         return false;
     }
+    // A cluster bigram may straddle scripts that are all written without
+    // inter-word spaces; combining marks and the linked Cf code points are
+    // transparent, because they belong to whichever cluster they attach to
+    // and never form a word term of their own.
     for (const std::uint32_t cp : to_code_points(token)) {
-        if (!is_spaceless_script(cp)) {
+        if (!unicode_data::is_spaceless_script(cp) &&
+            !unicode_data::is_combining_mark(cp) &&
+            !unicode_data::is_format_linked(cp)) {
             return false;
         }
     }
@@ -2495,9 +2587,10 @@ std::string code_point_slice(std::string_view text, std::size_t begin, std::size
 bool is_valid_utf8(std::string_view text) { return is_well_formed_utf8(text); }
 
 bool is_unicode_space(std::uint32_t code_point) {
-    // The table covers the ASCII control separators (U+001C..U+001F included),
-    // so there is no ASCII fast path to keep in sync with it.
-    return in_ranges(kWhitespaceRanges, kWhitespaceRanges_count, code_point);
+    // The generated whitespace policy (UCD White_Space plus the preserved
+    // U+001C..U+001F CPython extras) covers the ASCII control separators, so
+    // there is no ASCII fast path to keep in sync with it.
+    return unicode_data::is_whitespace(code_point);
 }
 
 std::string flatten_whitespace(std::string_view text) {
@@ -2552,65 +2645,194 @@ std::string lexical_normalize(std::string_view text) {
 std::vector<std::string> tokenize(std::string_view text) {
     const std::vector<std::uint32_t> cps = lexical_code_points(to_code_points(nfc_normalize(text)));
     std::vector<std::string> tokens;
-    // The current word run. ASCII words and words in space-separated scripts
-    // follow the same rule, so "café" is one word whether its accent is ASCII
-    // or not, and a combining mark extends the word it belongs to instead of
-    // splitting it.
+
+    // --- word-run state (ASCII and every spaced script) ---
+    // The whole current word run; ASCII words and words in space-separated
+    // scripts follow the same rule, so "café" is one word whether its accent
+    // is ASCII or not, and a combining mark extends the word it belongs to
+    // instead of splitting it.
     std::string word;
-    // The previous spaceless-script code point. It survives separators exactly
-    // like in the oracle: a space between two Hangul characters still yields
-    // the bigram that spans it.
-    std::string previous_spaceless;
-    auto flush = [&tokens, &word]() {
-        if (!word.empty()) {
+    // The current format-linked sub-run of that word run and the completed
+    // sub-runs; a word without an internal linked Cf has none of these.
+    std::string piece;
+    std::vector<std::string> pieces;
+    bool word_has_base = false;
+    bool had_cf = false;
+
+    // --- spaceless cluster state ---
+    // The cluster being accumulated (base + joining marks + trailing links).
+    std::string unit;
+    // A linked Cf at the cluster tail pulls the next base into the cluster.
+    bool unit_link = false;
+    // The last completed cluster. It survives separators exactly like in the
+    // oracle: a space between two Hangul characters still yields the bigram
+    // that spans it (the run-adjacency evidence of the frozen multi-run
+    // admission, R4-C3). It does NOT survive punctuation or a script switch,
+    // and (U4a) it does not survive a space once the run merged marks or
+    // links: a merged run's boundary pair is not a real cluster adjacency
+    // anywhere, and publishing it would let a torn sub-run recombine across
+    // the space and fabricate a match.
+    std::string previous_unit;
+    // True once the current spaceless run published a multi-code-point
+    // cluster (merged marks or a linked Cf), which arms the boundary break.
+    bool run_merged = false;
+
+    auto flush_word = [&]() {
+        if (!word.empty() && word_has_base) {
             tokens.push_back(word);
-            word.clear();
+            if (had_cf) {
+                // The intact word above already carries every internal Cf in
+                // its bytes; publish additionally the cluster sub-runs the
+                // linked Cf split off. The pinned edge rule: the Cf stays on
+                // the RIGHT edge of the cluster it terminates (the completed
+                // piece ends with it), and a torn sub-run whose Cf has no
+                // left base carries the Cf as its leading orphan instead.
+                // Both shapes differ from anything the intact row publishes,
+                // so a torn query can never fabricate a match.
+                for (const std::string& done : pieces) {
+                    if (done != word) {
+                        tokens.push_back(done);
+                    }
+                }
+                if (!piece.empty() && piece != word) {
+                    tokens.push_back(piece);
+                }
+            }
         }
+        word.clear();
+        piece.clear();
+        pieces.clear();
+        word_has_base = false;
+        had_cf = false;
     };
+    auto emit_unit = [&]() {
+        if (!unit.empty()) {
+            tokens.push_back(unit);
+            if (!previous_unit.empty()) {
+                tokens.push_back(previous_unit + unit);
+            }
+            if (code_point_count(unit) > 1) {
+                run_merged = true;
+            }
+            previous_unit = unit;
+        }
+        unit.clear();
+        unit_link = false;
+    };
+
     for (const std::uint32_t cp : cps) {
         if (cp < 0x80) {
+            emit_unit();
             if (is_ascii_alnum(cp)) {
                 word.push_back(static_cast<char>(cp));
-                previous_spaceless.clear();
+                piece.push_back(static_cast<char>(cp));
+                word_has_base = true;
+                previous_unit.clear();
                 continue;
             }
-            // ASCII punctuation, control characters and whitespace separate
-            // tokens without touching the bigram state.
-            flush();
-            continue;
-        }
-        if (is_unicode_space(cp)) {
-            flush();
-            continue;
-        }
-        if (is_spaceless_script(cp)) {
-            // A script written without inter-word spaces (Hangul, CJK, kana,
-            // Thai, Lao, traditional Mongolian, ...) becomes character
-            // unigrams plus the adjacent bigrams.
-            flush();
-            const std::string character = encode_utf8(&cp, 1);
-            tokens.push_back(character);
-            if (!previous_spaceless.empty()) {
-                tokens.push_back(previous_spaceless + character);
+            const bool ascii_space =
+                (cp >= 0x09 && cp <= 0x0D) || (cp >= 0x1C && cp <= 0x20);
+            if (ascii_space) {
+                flush_word();
+                // A word boundary keeps the v2 cluster chain across it when
+                // every touched cluster is bare (the run-adjacency evidence
+                // of the frozen multi-run admission, R4-C3), but breaks it
+                // once the run merged marks or links: a merged run's
+                // boundary pair is not a real cluster adjacency and would
+                // let a torn sub-run recombine across the space and
+                // fabricate a match (U4a goldens).
+                if (run_merged) {
+                    previous_unit.clear();
+                    run_merged = false;
+                }
+                continue;
             }
-            previous_spaceless = character;
+            // ASCII punctuation and control characters separate tokens and
+            // break the cluster chain.
+            flush_word();
+            previous_unit.clear();
             continue;
         }
-        if (is_separator_code_point(cp)) {
-            // Punctuation, symbols and the separator category split words.
-            flush();
-            previous_spaceless.clear();
+        if (unicode_data::is_whitespace(cp)) {
+            emit_unit();
+            flush_word();
+            if (run_merged) {
+                previous_unit.clear();
+                run_merged = false;
+            }
             continue;
         }
-        // A combining mark never starts a word: it joins the current one, and
-        // a mark with no word to join carries no word of its own.
-        if (word.empty() && is_mark_code_point(cp)) {
+        if (unicode_data::is_format_linked(cp)) {
+            // The ZWNJ/ZWJ link. Inside a spaceless run it joins the cluster
+            // it is attached to and pulls the next base along (a joined
+            // cluster is never cut in half). In a word run it joins the word
+            // bytes and terminates the current cluster sub-run, so the word
+            // keeps its intact form, the sub-runs publish below, and a Cf
+            // without its left base produces a token no intact row carries.
+            if (!unit.empty()) {
+                append_utf8(unit, cp);
+                unit_link = true;
+                continue;
+            }
+            append_utf8(word, cp);
+            append_utf8(piece, cp);
+            if (word_has_base) {
+                pieces.push_back(piece);
+                piece.clear();
+                had_cf = true;
+            }
+            previous_unit.clear();
+            continue;
+        }
+        if (unicode_data::is_spaceless_script(cp)) {
+            flush_word();
+            if (unicode_data::is_combining_mark(cp)) {
+                // A combining mark never starts a cluster: it extends the one
+                // being accumulated, and an orphan mark carries no cluster.
+                if (!unit.empty()) {
+                    append_utf8(unit, cp);
+                }
+                continue;
+            }
+            if (unit_link) {
+                // The linked Cf pulls this base into the same cluster.
+                append_utf8(unit, cp);
+                unit_link = false;
+                continue;
+            }
+            emit_unit();
+            append_utf8(unit, cp);
+            continue;
+        }
+        emit_unit();
+        if (unicode_data::splits_word(cp)) {
+            // Punctuation, symbols, separators and the unassigned fold split
+            // words and break the cluster chain. Every non-linked Cf, U+180E
+            // included, is a separator here (R4-C6).
+            flush_word();
+            previous_unit.clear();
+            run_merged = false;
+            continue;
+        }
+        if (unicode_data::is_combining_mark(cp)) {
+            // A combining mark joins the word it belongs to and never starts
+            // one; a mark with no word to join carries no word of its own.
+            // The shipped rule leaves the bigram state untouched for such an
+            // orphan, so the clear happens only when the mark really joined.
+            if (!word.empty()) {
+                append_utf8(word, cp);
+                append_utf8(piece, cp);
+                previous_unit.clear();
+            }
             continue;
         }
         append_utf8(word, cp);
-        previous_spaceless.clear();
+        append_utf8(piece, cp);
+        word_has_base = true;
+        previous_unit.clear();
     }
-    flush();
+    emit_unit();
+    flush_word();
     return tokens;
 }
 

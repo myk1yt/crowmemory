@@ -542,6 +542,9 @@ class I18nSchemaTests(unittest.TestCase):
         self.assertEqual(props["action"]["enum"],
                          ["diagnostics", "drift", "prompt", "backup",
                           "evolve", "project_info"])
+        # U3/R5-01: the translated legacy list stays frozen; the native-only
+        # coverage action must never appear in it.
+        self.assertNotIn("coverage", props["action"]["enum"])
         self.assertEqual(props["args"]["type"], "object")
         self.assertEqual(tools["crow_admin"]["inputSchema"]["required"], ["action"])
 

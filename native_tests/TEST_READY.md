@@ -1,50 +1,45 @@
 # TEST_READY - native black-box CTest suite for Crow Brain v2
 
-Status: implemented and measured. The suite was authored spec-blind before the
-implementation (that is why it failed until each unit landed). Today it runs
-green except two documented red items: the two frozen semantic floor tests
-(`tier3.ml.paraphrase_top3_floor_all_languages`,
-`tier3.ml.cross_language_top3_floor_all_languages`; live-measured 8/75 and 28/75
-against floors 68/75 and 60/75, reported not waived; the previously recorded
-7/75 and 27/75 are superseded by the 2026-11-28 final blind-QA run). The R4-S1/S4/S9 installer
-hardening (adapter SHA-256 pin table with repository-identity payload
-discovery, symlink/`..` payload confinement, unknown model-sidecar exclusion)
-added three `tier2.gov.*` regression tests, all green. The previously recorded
-T5-governance pin-drift red is resolved: the on-disk `blink_manifest.json`
-digest matches the pin again, so
-`tier2.ml.install_blink_copies_pinned_artifacts_with_manifest` is green (see
-section 10).
+Status: implemented and measured, with an explicit product/research surface
+split (2026-12-01 B2/B3). No test was deleted or skipped. Unfiltered CTest still
+executes both surfaces and reports research failures. Semantic quality remains
+UNMET: 8/75 paraphrase and 28/75 cross-language against the original 68/75 and
+60/75 research floors. The two product no-regression checks assert only
+`>= 8/75` and `>= 28/75`; passing them is not a semantic-quality claim.
 
-- 229 tests in 16 CTest entries: 184 in the `crow_native_tests` harness (7
-  harness self-tests, 50 tier-1, 44 tier-2, 44 tier-3, 7 tier-4 inside the five
-  tier entries, plus 32 in the ingest_parity / lifecycle / posttool_brain /
-  sleep_wiring / titans_cli entries) and 45 in the five standalone executables
-  (`native_titans_core` 12, `native_cofire_recall` 4, `native_read_cache` 13,
-  `native_blink_parity` 8, `native_db_open` 8); `native_simd_parity` is the
-  parity-comparator entry. 56 harness tests are the multilingual units
-  (`tier1.ml.*` .. `tier4.ml.*` and `lifecycle.ml.*`, see section 10) and the
-  eight `blink.*` cases in `native_blink_parity` pin the blink pipeline,
-  including three R4-S5 crafted compiled-index rejection cases (valid control,
-  fully occupied probe table, (offset,length) pairs outside the mapped text).
-  The
-  counts published earlier (77, 121, 160, 162, 166, 204, 207, 214) are
-  superseded; the 214 figure predates the three R5 recall regression tests
-  (`tier1.ml.legacy_ascii_fts_multi_match_accent_fold`,
-  `tier1.ml.cosine_stats_query_slot_space_similarity_parity`,
-  `tier1.ml.cosine_stats_query_slot_space_ranking_control`) and three
-  later-added tier-2 hardening tests, and it still listed the stale 43/39/41
-  tier split. The tier-2 entry additionally carries eight governance/hardening
-  tests beyond the rows tabulated in section 3 (`tier2.gov.prompt_seed_*`,
-  `tier2.gov.planted_prompt_*`, `tier2.gov.symlinked_prompt_source_refused`,
-  `tier2.cli.admin_args_deep_nesting_refused_before_parse`,
-  `tier2.migrate.deep_nesting_refused_before_parse`,
-  `tier2.hook.oversized_stdin_fails_open`,
-  `tier2.admin.backup_recover_requires_token`,
-  `tier2.admin.drift_seeded_entry_evolve_hits`).
-- Every test drives the real `crow` / `crow.exe` binary as a child process.
+- 219 registered harness tests in 20 CTest entries (185 product, 34 research),
+  plus standalone product executables. The `native_simd_parity` comparator is
+  the twentieth entry. Product harness counts are 7
+  selftest, 50 tier-1, 44 tier-2, 45 tier-3, 7 tier-4, plus 32 wiring/lifecycle
+  cases. Research counts are 9 tier-2 and 25 tier-3. Earlier 229/252 counts
+  predate the current surface split and additional U0 cases. The 2026-12-01
+  product run executed 18/18 entries: 17 passed, 1 failed (tier-4 performance),
+  0 skipped. Tier-4 was 5/7: multilingual cold p95 46.0047 ms (<40) and warm
+  p95 5.678 ms (<5) were RED; the budgets were not changed. The separate
+  research run executed 2/2 entries, both RED: tier-2 8/9 and tier-3 22/25.
+  The four research failures are the two U7b `--deep` cases and the two
+  original semantic quality floors (paraphrase 10/75 vs 68/75, cross-language
+  28/75 vs 60/75 in this run). No research case was skipped.
+- `native_tier2_boundaries` and `native_tier3_cross_scenarios` now pass
+  `--surface product`; their research counterparts are explicit
+  `research_tier2_boundaries` and `research_tier3_cross_scenarios` entries.
+  Labels are `surface_product` or `surface_research`, plus the common
+  `product` or `research` label. A bare `--tier tier3` still runs both surfaces.
+- Every native test drives the real `crow` / `crow.exe` binary as a child process.
 - No Python, no network, no shell (no `cmd.exe`, no `/bin/sh`), no reader of
   C++ implementation source, no access to the repository's `memory/` directory
   or the user's real `~/.crow-memory`.
+- U5 pytest classes are explicitly marked `research`. Product selection is
+  `-m 'not research'`; research selection is `-m research`. Both selectors
+  execute tests normally and report failures. The U5 validator subprocess and
+  all remaining corpus/oracle defects stay visible on the research surface.
+  Full product pytest on 2026-12-01: 555 passed, 3 environment-dependent skips,
+  116 research cases deselected, 10 subtests passed, exit 0. Precision-only
+  product selection: 47 passed, 116 deselected. Research precision selection:
+  112 passed, 3 failed, 1 existing conditional skip, 47 deselected. Remaining
+  research failures are the U5 validator green-gate, frozen-oracle gauntlet and
+  delivered id-symmetry drift. The three baseline `self.oracle` fixture errors
+  were repaired and now pass.
 
 ---
 
@@ -60,12 +55,26 @@ call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliar
 set CMAKE_GENERATOR=Ninja
 ```
 
-DoD command (unchanged from the implementation plan):
+Product gate and research gate (run separately to avoid timing contention):
 
 ```bat
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -L product -j 1
+ctest --test-dir build --output-on-failure -L research -j 1
+```
+
+Unfiltered audit gate, which deliberately includes visible research reds:
+
+```bat
+ctest --test-dir build --output-on-failure -j 1
+```
+
+Python gates:
+
+```bat
+.venv\Scripts\python.exe -m pytest tests -q -m "not research"
+.venv\Scripts\python.exe -m pytest tests -q -m research
 ```
 
 Per tier (fast triage):
@@ -91,7 +100,7 @@ Everything in one process (useful while developing the suite itself):
 build\native_tests\crow_native_tests.exe --binary build\crow.exe -v
 ```
 
-List every scenario id with its tier and phase:
+List every scenario id with its tier, surface, phase and summary:
 
 ```bat
 build\native_tests\crow_native_tests.exe --binary build\crow.exe --list
@@ -516,7 +525,7 @@ Design notes:
   records the pins. The runtime never opens `tokenizer.json`. `--print-tables`
   re-measures the Unicode tables the native blink normalizer carries.
 
-### 10.1 Current measured status (live binary, 2026-11-28)
+### 10.1 Historical measured status (live binary, 2026-11-28)
 
 Frozen corpus: 75 memories (5 per language, 15 languages), pinned
 `blink-multilingual-64M` artifacts, top-k 3. No floor, gate, corpus or
@@ -537,11 +546,16 @@ threshold was weakened.
   per-language distribution at final measurement: paraphrase en1 ko1 ja0 zh3
   tr1 hi0 es0 de0 fr1 ar0 vi0 mn1 ru0 th0 pt0; cross-language en3 ko2 ja1 zh1
   tr0 hi2 es3 de2 fr4 ar0 vi2 mn2 ru1 th3 pt2.
-- The two floor tests stay red on purpose: the pinned 64M static encoder cannot
-  reach the pre-registered semantic floors (model-class limit, VP-escalated and
-  recorded in `docs/261127_0001_session_multilingual-recall/`), so the suite
-  reports the shortfall rather than hiding it. No unconditional suite-green is
-  claimed while they are red.
+- The two floor tests stay red on purpose on the research surface: the pinned
+  64M static encoder cannot reach the pre-registered semantic floors
+  (model-class limit, VP-escalated and recorded in
+  `docs/261127_0001_session_multilingual-recall/`), so the suite reports the
+  shortfall rather than hiding it. Since B2/B3 they run through
+  `ctest -L research`, not `ctest -L product`. The product surface adds
+  `tier3.ml.paraphrase_semantic_baseline_no_regression` and
+  `tier3.ml.cross_language_semantic_baseline_no_regression`, which assert only
+  the measured 8/75 and 28/75 floors and print `UNMET` plus the original 68/75
+  and 60/75 requirements. They do not replace or relabel the red research tests.
 - Resolved former red item: `tier2.ml.install_blink_copies_pinned_artifacts_with_manifest`
   failed closed because `scripts/gen_blink_artifacts.py`'s second pass re-patched
   `models/blink-multilingual-64M/blink_manifest.json` away from the pinned
@@ -565,3 +579,181 @@ threshold was weakened.
   remain valid for the English-bank protocol they were taken on; the T8-cache
   unit numbers (cold 20.22 / 28.29 ms, warm p95 4.111 ms) are superseded by
   the final quiet-host run above.
+
+
+---
+
+## 11. Universal language coverage + spaceless clusters U0 unit
+
+23 tests authored spec-blind from
+`docs/261128_0002_session_universal-language-semantic/IMPLEMENTATION_PLAN.md`
+(v3 amendments bind) only. No production implementation and no
+architect/research reasoning was read. `phase` names the production unit
+(U1..U7b) that turns each test green.
+
+```bat
+build\native_tests\crow_native_tests.exe --binary build\crow.exe --filter ".cov." -v
+build\native_tests\crow_native_tests.exe --binary build\crow.exe --filter ".u5." -v
+build\native_tests\crow_native_tests.exe --binary build\crow.exe --filter ".clus." -v
+build\native_tests\crow_native_tests.exe --binary build\crow.exe --filter ".deep." -v
+```
+
+### 11.1 Test manifest
+
+| Test id | Phase | Asserts |
+|---|---|---|
+| `tier2.cov.admin_coverage_schema_shape` | U3 | `admin --action coverage` prints exactly `crow-language-coverage/1`: `{schema,snapshot:{source_note,counts,rejected_tags},locales:[{tag,scripts,source,rung,evidence}],summary:{by_rung}}`, strict UTF-8, no path/font/host/user leaks |
+| `tier2.cov.rung_vocabulary_exact` | U3 | rungs are exactly `enumerated,encodable,tokenizable,model-declared,evaluated,gate-passing`; `by_rung` reconciles with the entries; `model-declared` never displayed as supported |
+| `tier2.cov.tag_and_script_caps` | U1 | tag<=64B validated BCP-47 subset (no underscore, no empty subtags, <=8 subtags so 9-script stuffing is not a tag), scripts<=64B with <=8 ISO 15924 codes (an empty scripts field is contract-legal), unique tags, rejected_tags bounded (<=64B) and disjoint from accepted tags |
+| `tier2.cov.output_caps_4096_entries_1mib` | U3 | <=4096 locale entries, <=1 MiB raw output |
+| `tier2.cov.fallback_source_labels_deterministic` | U1 | every entry carries an explicit bounded source label (fallback tier, case-insensitive enum), non-empty strict-UTF-8 `source_note` (no invented byte bound; the 1 MiB output cap governs), two runs byte-identical (runtime data never persisted) |
+| `tier2.cov.hostile_locale_env_attacks` | U1 | 7 hostile `LANG`/`LC_ALL`/`LC_CTYPE`/`LANGUAGE` payloads (4KiB tag, path traversal, JSON breaker, CRLF, 9-script stuffing, overlong primary, RTL-override+exe bait): the well-formed admin call still exits 0, stays valid strict-UTF-8 JSON, caps hold, hostile strings never become locale tags |
+| `tier2.cov.explicit_input_adapter_tag_attacks` | U1 | R3-01 falsifiable adapter: synthetic tags NLS/CLDR cannot produce (`zz-Zzzz`, `qq-Qqqq-x-adapter`) appear only with `CROW_TEST_LOCALES`, exactly those tags (exclusive fallback-tier precedence), under one shared label distinct from every baseline label, and the adapter run is diffed against a baseline run without the env var; 9 attack payloads (underscore/path/JSON/CRLF/9-script stuffing/overlong/65B/empty-subtag shapes) are each explicitly absent from `locales`; 5000 explicit tags stay inside the 4096/1MiB caps |
+| `tier2.cov.rung_ceiling_requires_n200_ci` | U5 | every rung stays between its evidence floor and ceiling: R3-03 floor (any evidence => >= encodable, `token:` => >= tokenizable, empty evidence may stay `enumerated`) and the ceiling (R3-10 cumulative ladder: L(n) implies evidence for all lower rungs; `evaluated`/`gate-passing` need n>=200 para+cross cells, CI refs and the model declaration; competing cells resolve to the lower cell; n parse is bounded); evidence refs match the bounded lowercase ref grammar |
+| `tier3.cov.native_cli_mcp_parity` | U3 | the coverage document is dump-identical between CLI `admin --action coverage` and MCP `crow_admin {action:"coverage"}` |
+| `tier3.cov.legacy_and_unknown_action_rejected` | U3 | the **native** CLI and native MCP reject legacy/unknown spellings (`language_coverage`, `coverage-v0`, `coverage_v0`, `crow-language-coverage`) as unknown; only the exact `coverage` spelling exists. R3-05: the retired-Python CLI/MCP/admin and translated-legacy rejection of `coverage` is a Python-surface pin owned by the U3/U8 track (this harness runs no Python by policy). R3-15: the case-only variant is not asserted |
+| `tier3.u5.universal_corpus_registry_gates` | U5 | schema fixture pins the 30/200/12/0/CI/diff-hash/exact-200/template-family gates; the 30-slot template is placeholders only (empty text arrays); the reusable `registry_gate_check` (R3-12: the delivered-registry wiring at U5 consumes the same function) rejects 13 mutants (13 `expect_reject` call sites): 29 languages, n=199, n=5000 (exactly n=200), L4 without CI, identical split hashes, near-duplicate leakage, model-under-eval authorship, missing license, non-distinct families, shared template family across languages, GO claimed with 11 gate-passing languages, and two R3-23 malformed registries (missing `claims` member; provenance missing `model_under_eval_authored`) that must yield named rejections, never exceptions |
+| `tier3.u5.evidence_rung_ceiling_cases` | U5 | the rung-ladder validator matches all 15 pinned evidence cases in both directions (ceiling + R3-03 floor) and the fixture's `ref_grammar` string is exactly what `valid_ref_id` implements (R3-16); n=150, missing CI, single metric, gate-without-eval, missing model declaration, model-without-lower-rungs, token-without-exemplar, competing cells lower-wins and >9-digit n tails all stay capped |
+| `tier3.u5.frozen_corpus_byte_identity` | 1 | frozen 15-language `corpus.json`, both golden files and `legacy_native_v15/crow.db` keep their hard-coded SHA-256 pins (independent of MANIFEST edits) |
+| `tier2.deep.default_off_surface_unchanged` | U7b | `--deep` accepted with the unchanged 8 hint fields; default output byte-stable around a deep call; MCP `deep:false` equals the no-flag call |
+| `tier3.deep.cli_mcp_parity` | U7b | default and deep recall results are transport-identical CLI vs MCP (`--deep` equals `deep:true`) |
+| `tier3.clus.spaceless_cluster_goldens` | U4a | 21 goldens: 8 full-run spaceless scripts (Lao/Khmer/Myanmar/Mongolian/Thai/CJK/Hangul/Devanagari), 3 NFD-to-NFC cluster retrievals, 2 mark-only + 2 zero-overlap no-fabrication, 2 whitespace-run invariances, 1 Persian ZWNJ format-linked round trip, and 3 R3-02 discriminating goldens (a sub-run ending inside a base+combining cluster, a torn format-linked Cf cluster, and the intact-Cf positive control) that keep a no-op U4a red |
+| `tier3.clus.ascii_spaced_bytes_invariant_across_v3` | U4a | the v2-to-v3 migration leaves ASCII/spaced-script token blobs and all vectors byte-identical and keeps their recall hints unchanged |
+| `tier3.clus.v3_matrix_absent_and_v2_migrate` | U4b | absent or `"2"` migrates atomically to `"3"`; exact recall survives both |
+| `tier3.clus.v3_matrix_v3_noop` | U4b | `"3"` is a byte-identical no-op (crow.db digest unchanged, zero token rewrites) |
+| `tier3.clus.v3_matrix_foreign_neural_dark` | U4b | any other marker (`7`, `v9`, `2.0`) is foreign: marker preserved, stored bytes untouched, and neural reads fully dark - brain-on is uid-set equal to the `CROW_BRAIN=0` oracle (no extra rows at any similarity, R3-04) with the exact lexical hit at rank 0 |
+| `tier3.clus.v3_pending_lock_fail_open` | U4b | contended write lock: hook exits 0, writes nothing, pending reads re-derive or stay dark (empty or exact rank-0 only), the next open completes the migration |
+| `tier3.clus.v3_crash_never_tears_state` | U4b | killing the trigger at 1/6/20/55/120 ms leaves the version `2` or `3`; an un-flipped state has zero rewritten rows (R3-13: at least one delay must observe the un-flipped state or the test fails loudly with "no interleaving observed"); a flipped state (R3-06) carries only canonical v3 tokens, byte-compared against a canonically migrated twin home; one pass completes and a verifying pass rewrites zero bytes; exact recall keeps working |
+| `tier3.clus.v3_lexical_only_fixture_native_shadow` | U4c | the checked-in lexical-only `CROW_BRAIN=0` no-model v3 fixture has `tokenizer_version=3`, zero vector rows, zero encoder identity, nonempty `tokens` per row (R3-19), and the native surface still serves it |
+
+### 11.2 U5 corpus validator inventory (Python completion gate)
+
+| Test | Proves |
+|---|---|
+| `U5ValidatorGateTests::test_u5_validator_gate_green` | runs the full tracked validator as a subprocess; nonzero exit fails pytest |
+| `U5ValidatorGateTests::test_u5_validator_rejects_flipped_byte` | a valid-JSON corpus byte edit without MANIFEST re-pinning is rejected |
+| `U5ValidatorGateTests::test_u5_validator_rejects_repinned_src_mutant` | a MANIFEST-consistent `src` mutation is rejected by Tatoeba-id coherence |
+| `U5ValidatorGateTests::test_u5_validator_rejects_malformed_archive_digest` | a re-pinned non-hex archive digest is rejected |
+| `U5ValidatorGateTests::test_u5_validator_rejects_incoherent_translation_author` | a re-pinned model-authored translation claim is rejected |
+| `U5CorpusSamplingTests::test_id_symmetric_negative_targets_on_delivered_corpus` | all 24,000 cases match their deterministic above/below target |
+| `U5CorpusSamplingTests::test_oversized_atom_is_excluded_not_split` | oversized bounded atoms are wholly excluded |
+| `U5CorpusSamplingTests::test_frozen_oracle_baselines_are_real_and_digest_bound` | shipped id/lexical baselines re-score and match frozen digests |
+| `U5CorpusSamplingTests::test_candidate_must_strictly_beat_oracle_on_both_metrics` | equality or failure on either metric yields `NO_CANDIDATE` |
+| `U5CorpusSamplingTests::test_missing_oracle_baseline_fails_closed` | missing baselines raise `SelectionError` |
+| `U5CorpusSamplingTests::test_stale_oracle_baseline_fails_closed` | a baseline bound to another corpus is refused |
+
+The full validator is not a CTest test. Native `tier3.u5.*` tests validate the
+registry contract and frozen legacy fixtures without invoking Python.
+
+### 11.3 GAHS v4 corpus regeneration and validation
+
+Authoring-time only. CTest never runs Python; the tracked pytest gate runs
+`validate_u5.py` as a subprocess.
+
+```bat
+python scripts\universal_eval\build_u5_corpus.py
+python scripts\universal_eval\oracle_gauntlet.py
+python scripts\universal_eval\validate_u5.py
+python -m pytest tests/test_recall_precision.py -q
+```
+
+The builder re-verifies both Tatoeba archive SHA-256 pins and re-extracts their
+CSV members before sampling. It freezes exactly 30 languages x 200 cases x
+2 metrics x 2 splits, with 15 negatives per case. GAHS v4 draws each negative
+direction from a global hash order and fixes `k = hash mod 16` above / `15-k`
+below the positive. Source-group atoms are claimed for every role and oversized
+atoms are excluded, never split. The oracle gauntlet freezes every run and
+`gauntlet_summary.json`; the selector re-scores them and refuses a candidate
+that does not strictly beat the best frozen baseline on both metrics.
+
+### 11.4 U5 fixture manifest (all pinned in `fixtures/MANIFEST.sha256`)
+
+| File | Bytes | SHA-256 | Origin |
+|---|---|---|---|
+| `fixtures/universal/cluster_goldens.json` | 7149 | `92a640ae9f4eb432c6f9a1f3becf30bd5aeef8cab7eb3a682e1f8f5c296bbdf1` | behavioural goldens generated by `make_universal_fixtures.py` (21 cases incl. the 3 R3-02 discriminating goldens, deterministic) |
+| `fixtures/universal/corpus_registry_schema.json` | 1441 | `6afa2dd8b76aa49814e017e5dd71eeb5d1435432c45c14410cb1682568f3e152` | machine-readable universal corpus gates (30 languages, exactly n=200 per metric cell, CI, split/leakage/template-family rules, GO claim field) |
+| `fixtures/universal/authoring_template.json` | 31433 | `64042f65f2be1a77be9af3e85ab6c73c015bdead57ce95fab1c9e30e160c2be9` | deterministic 30-slot placeholder template (no fabricated language data) |
+| `fixtures/universal/evidence_rung_cases.json` | 6474 | `81516fa0a225759d132ac7586ff040439b48606c5f27f838d1a9ad132a2227d9` | 15 rung ceiling+floor evidence cases (R3-03 `min_rung`) incl. n>=200+CI mutants, cumulative-ladder, lower-cell-wins and bounded-n mutants |
+| `fixtures/universal/lexical_v3_home/crow.db` | 81920 | `e7b220c0973e20f03b5e78dadc30da324af2feb2cbf0115479bf3cc558b02824` | **U4c:** shared artifact the U4c Python refusal suite (`core/crow_db.py` refusing v3 native homes for reads and writes) consumes; lexical-only v3 home built by the real binary (`CROW_BRAIN=0`, `CROW_NO_MODEL=1`) under a minimal explicit environment (R3-21), then `tokenizer_version` set to `3`; shape-verified, not byte-regenerated |
+| `fixtures/universal/make_universal_fixtures.py` | 24813 | `7bfcb790a4b72f0e1261d8f482f8f6c774eafdef9e92c22baa5c86feb0aa9004` | authoring-time generator/verifier (never run by CTest) |
+
+Regeneration recipe (authoring-time only):
+
+```bat
+python native_tests\fixtures\universal\make_universal_fixtures.py ^
+    --binary build\crow.exe
+python native_tests\fixtures\universal\make_universal_fixtures.py --verify
+```
+
+`--verify` must print `0 diff(s)` (byte-identical regeneration of the four
+JSON files plus the v3 home shape check). The v3 home is shape-verified, not
+byte-regenerated: `--verify` never rebuilds that binary artifact (R3-21).
+After regenerating, re-hash every file into `fixtures/MANIFEST.sha256`.
+
+### 11.5 Contract spellings pinned by this unit
+
+The plan leaves these unnamed; the suite pins them per the section 6 policy
+(a different implementation spelling fails loudly):
+
+| Surface | Pinned spelling |
+|---|---|
+| coverage admin action | CLI `admin --action coverage`, MCP `crow_admin {action:"coverage"}` |
+| explicit test/operator input (fallback tier 1) | env `CROW_TEST_LOCALES`, comma-separated BCP-47 tags (`enumerate()` has no parameters); the tier has exclusive precedence when it enumerates, carries its own source label distinct from the ambient tiers, and is proven by synthetic tags NLS/CLDR cannot produce plus a baseline diff (R3-01). Exclusivity is intentional (R3-26): fallback tier 1 wins; merging tiers would contradict the plan's fallback-order sentence and requires adjudication first |
+| evidence ref grammar | `[a-z0-9][a-z0-9._:-]{0,62}` lowercase ref-ids with kinds `exemplar:`, `token:`, `model:`, `eval:<para-or-cross>:n<N>`, `ci:`, `gate:pass` (normative table: `evidence_rung_cases.json`; R3-16: the fixture's `ref_grammar` string is machine-checked to equal what `valid_ref_id` implements) |
+| rung ladder | cumulative (L(n) implies evidence for all lower rungs), lower rung wins conflicts (competing eval cells resolve to the lower cell), evaluated/gate-passing require n>=200 para+cross + CI + model declaration; R3-03 floor: any evidence => >= encodable, `token:` => >= tokenizable (R3-10) |
+| locale entry fields | `{tag,scripts,source,rung,evidence}` (the v3 amendment supersedes the v2 `{tag,scripts,rung,evidence}` line); an empty `scripts` field is contract-legal (R3-09); `source` labels are a case-insensitive bounded enum - first character alphabetic, letters/digits/`_`/`-` only, <=32B (R3-15; intentional, R3-26) |
+| typological_family | pairwise-distinct explicit structural typology-PROFILE label for diversity accounting, NOT a genetic language family (VP intent confirmed, R3-25). U5 documents each profile so diversity stays auditable; the pairwise-distinct gate is retained and never relaxed |
+| deep surface | CLI `recall --deep`, MCP `crow_recall` argument `deep:true` / `deep:false` |
+| counts shape | `snapshot.counts` accepts nested count objects; every leaf is a non-negative integer and population leaves reconcile with `locales`/`rejected_tags` (R3-22); `source_note` carries no invented byte bound |
+
+### 11.6 Measured status (2026-11-28 R3 inventory, research surface)
+
+The 2026-12-01 B2/B3 run is recorded in
+`docs/261128_0002_session_universal-language-semantic/coder-report-product-gates-step5.md`.
+The older R3 inventory below is retained as history; expected-red counts are
+never preserved as a target:
+
+| Filter | Tests | Green | Red | Red owners |
+|---|---|---|---|---|
+| `.cov.` | 10 | 1 | 9 | U1/U3/U5 (coverage action, `CROW_TEST_LOCALES`) |
+| `.u5.` | 3 | 3 | 0 | fixture-driven negative controls (green by design) |
+| `.deep.` | 2 | 0 | 2 | U7b (`--deep` / `deep:true`) |
+| `.clus.` | 8 | 2 | 6 | U4b (`tokenizer_version` `3` flip) + U4a discriminating goldens |
+
+Green today: `tier3.cov.legacy_and_unknown_action_rejected` (frozen native
+legacy boundary), the three `tier3.u5.*` validator pins,
+`tier3.clus.v3_matrix_v3_noop`, `tier3.clus.v3_lexical_only_fixture_native_shadow`.
+The 17 red tests demand unimplemented contract surfaces; no assertion was
+tuned to current behaviour. Two of the reds are the R3 discriminating pins
+that were green before remediation and must stay red until their units land:
+
+- `tier3.clus.spaceless_cluster_goldens` fails at
+  `torn_cluster_subrun_no_match: expected no fabricated rows, got 1` - a no-op
+  U4a is red by construction (R3-02).
+- `tier3.clus.v3_matrix_foreign_neural_dark` fails at
+  `expected on.size() == off.size(), got "2" vs "1"` - the un-gated binary
+  (neural still enabled on a foreign version) is caught by the uid-set pin
+  (R3-04).
+
+Full-tier regression on the same run: `--tier selftest` 7/7, `--tier tier1`
+50/50, `--tier tier2` 44 passed / 9 failed (all 9 are U0 expected reds, zero
+pre-existing regressions), `--tier tier3` 48 passed / 10 failed (8 U0 expected
+reds + the 2 frozen semantic floor reds of section 10.1). `tier3.fixtures.manifest_matches`
+green with 16/16 pins; `tier3.u5.frozen_corpus_byte_identity` green;
+`make_universal_fixtures.py --verify` prints `0 diff(s)`.
+
+Stub falsification (the suite must be able to fail): a 10-line stub that only
+prints `1.5.0` was built in `%TEMP%` and used as `--binary`. Result (authoring
+run, unchanged fixture-driven split):
+**20 failed / 3 passed**. The three passes are the pure fixture-validator
+tests in `.u5.`, which never spawn a binary by design. The runner's own
+deliberate-failure self-test (`ctest -R native_selftest_harness`) also stays
+7/7 green.
+
+Python refusal note: U4c requires the retired Python reader
+(`core/crow_db.py`) to refuse v3 native homes for reads and writes, proven
+with the lexical-only v3 fixture. This harness runs no Python by policy, so
+that assertion lives on the Python test surface (U3/U8 track); the shared
+fixture and its exact adversarial shape (nonempty `tokens` per row, R3-19) are
+pinned here by `tier3.clus.v3_lexical_only_fixture_native_shadow`. The same
+track owns the explicit Python `coverage`-rejection pins (R3-05).

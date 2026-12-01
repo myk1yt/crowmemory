@@ -1,0 +1,14 @@
+# crow-coverage-input/1 minimized input
+# PropList White_Space; https://www.unicode.org/Public/18.0.0/ucd/PropList.txt
+# Unicode 18.0.0; terms: https://www.unicode.org/terms_of_use.html
+# Columns: first..last ; value  (hex code points)
+0009..000D; Yes
+0020; Yes
+0085; Yes
+00A0; Yes
+1680; Yes
+2000..200A; Yes
+2028..2029; Yes
+202F; Yes
+205F; Yes
+3000; Yes

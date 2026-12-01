@@ -11,11 +11,13 @@ std::vector<TestCase>& registry() {
   return tests;
 }
 
-Registrar::Registrar(const char* id, const char* tier, const char* phase,
-                     const char* summary, void (*fn)(Context&)) {
+Registrar::Registrar(const char* id, const char* tier, const char* surface,
+                     const char* phase, const char* summary,
+                     void (*fn)(Context&)) {
   TestCase tc;
   tc.id = id;
   tc.tier = tier;
+  tc.surface = surface;
   tc.phase = phase;
   tc.summary = summary;
   tc.fn = fn;

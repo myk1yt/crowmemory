@@ -26,9 +26,72 @@ using ct::MlCorpus;
 const char* kLangs[15] = {"en", "ko", "ja", "zh", "tr", "hi", "es", "de",
                           "fr", "ar", "vi", "mn", "ru", "th", "pt"};
 
+struct SemanticMeasurement {
+  int hits_per_lang[15] = {0};
+  int total_hits = 0;
+};
+
+SemanticMeasurement measure_semantic(ct::Context& ctx, bool paraphrase) {
+  const MlCorpus c = ct::load_ml_corpus();
+  const ct::fs::path home = ctx.make_home(paraphrase ? "para_baseline"
+                                                    : "cross_baseline");
+  ct::ml_install_blink_model(ctx, home);
+  const ct::EnvList env = {{"CROW_HOME", ct::p2s(home)}};
+  ct::ml_seed_all(ctx, c, env);
+  SemanticMeasurement measurement;
+  const std::string label = paraphrase ? "ml.para baseline" : "ml.cross baseline";
+  for (const auto& m : c.memories) {
+    Value hits = ct::ml_recall(ctx, paraphrase ? m.paraphrase : m.cross_query,
+                               3, env);
+    const int rank = ct::ml_rank_of(hits, m.key);
+    int li = 0;
+    for (const char* L : kLangs) {
+      if (m.lang == L) break;
+      ++li;
+    }
+    if (rank >= 0 && rank <= 2) {
+      ++measurement.hits_per_lang[li];
+      ++measurement.total_hits;
+    } else {
+      ctx.report(label + " miss " + m.id + " rank=" +
+                 std::to_string(rank));
+    }
+  }
+  for (int li = 0; li < 15; ++li) {
+    ctx.report(label + " " + std::string(kLangs[li]) + " " +
+               std::to_string(measurement.hits_per_lang[li]) + "/5");
+  }
+  return measurement;
+}
+
 }  // namespace
 
-CT_TEST("tier3.ml.paraphrase_top3_floor_all_languages", "tier3", "T8",
+CT_TEST("tier3.ml.paraphrase_semantic_baseline_no_regression", "tier3", "B3",
+        "UNMET semantic aspiration baseline: zero-overlap paraphrase recall must"
+        " not fall below the measured 8/75; passing is not 68/75 quality",
+        {
+          const SemanticMeasurement m = measure_semantic(ctx, true);
+          ctx.report("UNMET semantic aspiration paraphrase: " +
+                     std::to_string(m.total_hits) +
+                     "/75 measured; product no-regression floor 8/75; research"
+                     " quality floor 68/75 remains UNMET");
+          CT_GE(m.total_hits, 8);
+        })
+
+CT_TEST("tier3.ml.cross_language_semantic_baseline_no_regression", "tier3",
+        "B3",
+        "UNMET semantic aspiration baseline: cross-language recall must not fall"
+        " below the measured 28/75; passing is not 60/75 quality",
+        {
+          const SemanticMeasurement m = measure_semantic(ctx, false);
+          ctx.report("UNMET semantic aspiration cross-language: " +
+                     std::to_string(m.total_hits) +
+                     "/75 measured; product no-regression floor 28/75; research"
+                     " quality floor 60/75 remains UNMET");
+          CT_GE(m.total_hits, 28);
+        })
+
+CT_RESEARCH_TEST("tier3.ml.paraphrase_top3_floor_all_languages", "tier3", "T8",
         "zero-overlap same-language paraphrase hits top-3 in >=4/5 memories"
         " per language and >=90% aggregate",
         {
@@ -72,7 +135,7 @@ CT_TEST("tier3.ml.paraphrase_top3_floor_all_languages", "tier3", "T8",
           }
         })
 
-CT_TEST("tier3.ml.cross_language_top3_floor_all_languages", "tier3", "T8",
+CT_RESEARCH_TEST("tier3.ml.cross_language_top3_floor_all_languages", "tier3", "T8",
         "zero-overlap cross-language queries hit top-3 in >=3/5 memories per"
         " language and >=80% aggregate",
         {

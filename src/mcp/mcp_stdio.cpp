@@ -20,7 +20,8 @@
 // legacy text-only ingest. The resident server opens the shared encoder (and
 // thus the installed model mapping) exactly once per process. T7 surface
 // guard: every tool entry runs prepare_neural_space (the explicit
-// hash->model promotion open-maintenance leaves to a surface), and vectors/
+// hash->model promotion open-maintenance leaves to a surface) except the
+// read-only coverage admin action (R5-02), and vectors/
 // Titans attach only while brain::vector_space_writable proves this process
 // writes the home's active encoder space; this server is never a hook, so it
 // never runs under the bounded token-only open.
@@ -63,9 +64,15 @@ constexpr std::string_view kInstructions =
     "(after build/test results or user feedback), crow_admin "
     "(diagnostics/drift/prompt/backup/evolve/project_info).";
 
-// Tool schemas mirror crow_i18n._BASE_TOOL_DEFINITIONS (v1.5 parity). The
-// literal keeps the oracle's key order so a tools/list dump is comparable
-// with the Python payload byte for byte.
+// Tool schemas mirror crow_i18n._BASE_TOOL_DEFINITIONS (v1.5 parity), with
+// one intentional native-only divergence (plan v3 U3): crow_admin's action
+// enum adds `coverage`, the read-only crow-language-coverage/1 report. The
+// retired Python CLI/MCP/admin and the translated i18n action lists stay
+// frozen and keep rejecting `coverage` as unknown (pinned inside the
+// tracked tests/test_crow_mcp_stdio.py and tests/test_tool_schema.py
+// boundary classes; R5-01). The literal keeps the oracle's key
+// order so a tools/list dump is comparable with the Python payload byte for
+// byte on every shared field.
 constexpr std::string_view kToolsJson = R"CROW_SCHEMA([
   {
     "name": "crow_recall",
@@ -140,14 +147,14 @@ constexpr std::string_view kToolsJson = R"CROW_SCHEMA([
   },
   {
     "name": "crow_admin",
-    "description": "Crow administrative operations in one tool. Actions: diagnostics (memory stats), drift (drift check), prompt (read/append/approve/stats system_prompt.md), backup (create/rotate/list/recover), evolve (propose prompt mutations), project_info (list/create project instances), delete (remove one memory entry), purge (remove superseded/archived entries). Token-gated: 'prompt approve', 'purge' with args.confirm_all=true, and 'backup recover' refuse unless the human-held CROW_ADMIN_TOKEN environment variable is set and its value is passed as args.token. The human holds the token; an agent without shell access cannot read it from the environment, while a shell-capable agent could, so the token gate is a workflow control, not a sandbox.",
+    "description": "Crow administrative operations in one tool. Actions: coverage (native-only language coverage report, read-only crow-language-coverage/1 document; never persisted and never on the recall/hook path), diagnostics (memory stats), drift (drift check), prompt (read/append/approve/stats system_prompt.md), backup (create/rotate/list/recover), evolve (propose prompt mutations), project_info (list/create project instances), delete (remove one memory entry), purge (remove superseded/archived entries). Token-gated: 'prompt approve', 'purge' with args.confirm_all=true, and 'backup recover' refuse unless the human-held CROW_ADMIN_TOKEN environment variable is set and its value is passed as args.token. The human holds the token; an agent without shell access cannot read it from the environment, while a shell-capable agent could, so the token gate is a workflow control, not a sandbox.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "action": {
           "type": "string",
-          "enum": ["diagnostics", "drift", "prompt", "backup", "evolve", "project_info", "delete", "purge"],
-          "description": "Which admin operation: diagnostics, drift, prompt, backup, evolve, project_info, delete, or purge."
+          "enum": ["coverage", "diagnostics", "drift", "prompt", "backup", "evolve", "project_info", "delete", "purge"],
+          "description": "Which admin operation: coverage, diagnostics, drift, prompt, backup, evolve, project_info, delete, or purge."
         },
         "args": {
           "type": "object",
@@ -1027,7 +1034,12 @@ std::vector<db::json> StdioServer::tool_admin(const db::json& arguments) {
     }
 
     db::Database& db = require_database();
-    prepare_neural_space(db);
+    // R5-02: same CLI-side rule  - `coverage` is a pure read-only locale
+    // registry surface, so the hash->model vector promotion is skipped and
+    // the action can never mutate the bank on either transport.
+    if (action != "coverage") {
+        prepare_neural_space(db);
+    }
     return std::vector<db::json>{json_item(db.admin(action, args))};
 }
 

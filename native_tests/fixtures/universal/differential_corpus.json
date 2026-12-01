@@ -1,0 +1,150 @@
+{
+  "schema": "crow-differential-corpus/1",
+  "contract": "Reusable native<->Python differential corpus for the U4a text twins (src/text/crow_text.cpp and core/crow_text.py over their generated Unicode property data). Consumed by tests/test_crow_db.py today and by the native differential later. Rows are code-point lists so both sides can read them without encoding questions.",
+  "expectations": {
+    "nfc_nfd_twin": "the NFC and NFD code-point lists of one string: both normalize to the same NFC under crow_text._nfc and under unicodedata.normalize('NFC', ...)",
+    "singleton_decomposition": "cp is a full-form singleton decomposition row of core/crow_unicode_data.py (a true one-element tuple body): the body equals decomposition_cps and _nfc(cp) equals nfc_cps",
+    "malformed_twin": "input_utf8_hex is malformed UTF-8; expected_decode_cps is the maximal-subpart decode, exactly bytes.decode('utf-8', 'replace') on CPython (one U+FFFD per maximal subpart, following valid bytes preserved). status 'u4a-owned' rows pin the CURRENT native divergence from that rule; U4a (fix-list-7 R7-06) owns the maximal-subpart fix in to_code_points and flips their status to 'pinned' once the native side agrees."
+  },
+  "cases": [
+    {
+      "id": "twin_latin_acute",
+      "kind": "nfc_nfd_twin",
+      "nfc_cps": ["U+0072", "U+00E9", "U+0073", "U+0075", "U+006D", "U+00E9"],
+      "nfd_cps": ["U+0072", "U+0065", "U+0301", "U+0073", "U+0075", "U+006D", "U+0065", "U+0301"],
+      "status": "pinned"
+    },
+    {
+      "id": "twin_greek_polytonic",
+      "kind": "nfc_nfd_twin",
+      "nfc_cps": ["U+0020", "U+1F08", "U+03B8", "U+03AE", "U+03BD", "U+03B1"],
+      "nfd_cps": ["U+0020", "U+0391", "U+0313", "U+03B8", "U+03B7", "U+0301", "U+03BD", "U+03B1"],
+      "status": "pinned"
+    },
+    {
+      "id": "twin_hangul_syllable",
+      "kind": "nfc_nfd_twin",
+      "nfc_cps": ["U+D55C", "U+AE00"],
+      "nfd_cps": ["U+1112", "U+1161", "U+11AB", "U+1100", "U+1173", "U+11AF"],
+      "status": "pinned"
+    },
+    {
+      "id": "twin_devanagari_matras",
+      "kind": "nfc_nfd_twin",
+      "nfc_cps": ["U+0939", "U+093F", "U+0928", "U+094D", "U+0926", "U+0940"],
+      "nfd_cps": ["U+0939", "U+093F", "U+0928", "U+094D", "U+0926", "U+0940"],
+      "status": "pinned"
+    },
+    {
+      "id": "twin_angstrom_sign",
+      "kind": "nfc_nfd_twin",
+      "nfc_cps": ["U+00C5"],
+      "nfd_cps": ["U+0041", "U+030A"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_koronis",
+      "kind": "singleton_decomposition",
+      "cp": "U+0343",
+      "decomposition_cps": ["U+0313"],
+      "nfc_cps": ["U+0313"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_modifier_letter_prime",
+      "kind": "singleton_decomposition",
+      "cp": "U+0374",
+      "decomposition_cps": ["U+02B9"],
+      "nfc_cps": ["U+02B9"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_greek_question_mark",
+      "kind": "singleton_decomposition",
+      "cp": "U+037E",
+      "decomposition_cps": ["U+003B"],
+      "nfc_cps": ["U+003B"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_greek_ano_teleia",
+      "kind": "singleton_decomposition",
+      "cp": "U+0387",
+      "decomposition_cps": ["U+00B7"],
+      "nfc_cps": ["U+00B7"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_greek_prosgegrammeni",
+      "kind": "singleton_decomposition",
+      "cp": "U+1FBE",
+      "decomposition_cps": ["U+03B9"],
+      "nfc_cps": ["U+03B9"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_em_quad",
+      "kind": "singleton_decomposition",
+      "cp": "U+2001",
+      "decomposition_cps": ["U+2003"],
+      "nfc_cps": ["U+2003"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_ohm_sign",
+      "kind": "singleton_decomposition",
+      "cp": "U+2126",
+      "decomposition_cps": ["U+03A9"],
+      "nfc_cps": ["U+03A9"],
+      "status": "pinned"
+    },
+    {
+      "id": "singleton_kelvin_sign",
+      "kind": "singleton_decomposition",
+      "cp": "U+212A",
+      "decomposition_cps": ["U+004B"],
+      "nfc_cps": ["U+004B"],
+      "status": "pinned"
+    },
+    {
+      "id": "malformed_truncated_4byte_tail",
+      "kind": "malformed_twin",
+      "input_utf8_hex": "78 F0 90 41",
+      "expected_decode_cps": ["U+0078", "U+FFFD", "U+0041"],
+      "native_known_divergence_cps": ["U+0078", "U+FFFD"],
+      "status": "u4a-owned",
+      "owner": "U4a (fix-list-7 R7-06 maximal-subpart decode)",
+      "note": "security-reviewer-report-u4-deepseekv41flash.md PoC: the native truncation branch emits one U+FFFD and breaks, discarding the trailing 'A'; maximal-subpart decode keeps it."
+    },
+    {
+      "id": "malformed_bad_second_continuation",
+      "kind": "malformed_twin",
+      "input_utf8_hex": "E0 A0 41",
+      "expected_decode_cps": ["U+FFFD", "U+0041"],
+      "native_known_divergence_cps": ["U+FFFD", "U+FFFD", "U+0041"],
+      "status": "u4a-owned",
+      "owner": "U4a (fix-list-7 R7-06 maximal-subpart decode)",
+      "note": "named in the same review: the native decoder emits two U+FFFD where the maximal-subpart rule emits one."
+    },
+    {
+      "id": "malformed_utf8_encoded_surrogate",
+      "kind": "malformed_twin",
+      "input_utf8_hex": "ED A0 80",
+      "expected_decode_cps": ["U+FFFD", "U+FFFD", "U+FFFD"],
+      "native_known_divergence_cps": null,
+      "status": "u4a-owned",
+      "owner": "U4a (fix-list-7 R7-06 maximal-subpart decode)",
+      "note": "CESU-style surrogate encoding: no maximal subpart is valid, every byte becomes one U+FFFD. Axis pinned; native side to be confirmed by U4a's native differential."
+    },
+    {
+      "id": "malformed_overlong_slash",
+      "kind": "malformed_twin",
+      "input_utf8_hex": "C0 AF",
+      "expected_decode_cps": ["U+FFFD", "U+FFFD"],
+      "native_known_divergence_cps": null,
+      "status": "u4a-owned",
+      "owner": "U4a (fix-list-7 R7-06 maximal-subpart decode)",
+      "note": "overlong encoding of '/': both lead bytes are invalid, two U+FFFD. Axis pinned; native side to be confirmed by U4a's native differential."
+    }
+  ]
+}

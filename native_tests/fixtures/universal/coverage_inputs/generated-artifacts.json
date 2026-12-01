@@ -1,0 +1,37 @@
+{
+  "schema": "crow-coverage-input/1",
+  "generator": "scripts/gen_language_coverage.py",
+  "registry_sha256": "95d641df13262e8d8d0a458e3bb72112ef5fa78677f1b740ea5f1deedfea9b75",
+  "pin_sets": {
+    "u2": 2,
+    "u4a-data": 2
+  },
+  "artifacts": [
+    {
+      "path": "src/platform/crow_locale_data.hpp",
+      "sha256": "fcb9a2885ea2eb3631767f1139dc4b594c06a18adee748c479a1177d4fb2b423",
+      "bytes": 130100,
+      "line_endings": "LF, pinned by .gitattributes (-text)"
+    },
+    {
+      "path": "src/platform/generated/crow_cldr_locales.inc",
+      "sha256": "6022ffced666cd44d53699f450b5f424d95d0e5a445c95ef6a33415db5f7944c",
+      "bytes": 23992,
+      "line_endings": "LF, pinned by .gitattributes (-text)"
+    },
+    {
+      "path": "src/text/crow_unicode_data.hpp",
+      "sha256": "40b707cd8be10443b976ecaee675c09bc13db727017f38d87f89a03de2ffc01c",
+      "bytes": 225973,
+      "line_endings": "LF, written by scripts/gen_crow_unicode_data.py",
+      "producer": "scripts/gen_crow_unicode_data.py"
+    },
+    {
+      "path": "core/crow_unicode_data.py",
+      "sha256": "3d4778eef93173840e5951b94563e8fde21c79deb08a4cb1ab1da6a02d9919fb",
+      "bytes": 192194,
+      "line_endings": "LF, written by scripts/gen_crow_unicode_data.py",
+      "producer": "scripts/gen_crow_unicode_data.py"
+    }
+  ]
+}

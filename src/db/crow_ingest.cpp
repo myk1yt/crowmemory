@@ -9,6 +9,9 @@
 //   smart-truncation -> project slug
 //   -> exact (register, key_text) merge with a SIGNED polarity sum, longer
 //      value wins, importance ratchet, external-content FTS delete + reinsert
+//      (R7-03: on a Foreign token ledger this arm refuses the write instead
+//      - the UNIQUE(register, key_text) schema bars the fresh row, so the
+//      incumbent row's bytes are never rewritten and nothing is stored)
 //   -> same-sign semantic upsert at token cosine >= 0.90
 //   -> insertion with sha256(register|key|ns)[:12] uid, |pol| importance and
 //      'superseded' status for pol <= -1.0, except for the registers whose
@@ -51,6 +54,7 @@
 
 #include "brain/crow_brain.hpp"
 #include "db/crow_db.hpp"
+#include "db/crow_migrate.hpp"
 
 #include <sqlite3.h>
 
@@ -397,9 +401,20 @@ struct MemoryRow {
     return out;
 }
 
-// _row_stats equivalence: the stored v2.1 blob when present, otherwise derive
-// the vector in memory (read paths never backfill).
-[[nodiscard]] text::TokenVector row_vector(const MemoryRow& row) {
+// _row_stats equivalence with the token-version ledger (R6-02): the stored
+// blob is only trusted when the home's persisted tokenizer generation is this
+// build's (Canonical). An Absent ledger (legacy/pre-T6 home, or a bounded
+// migration still pending under a contended write lock) and a Migratable "2"
+// ledger both mean the stored blob belongs to an older generation, so the
+// vector is re-derived from key_text + value_text through crow::text - the
+// same re-derive-or-dark authority recall uses - and a v3 query can never be
+// scored against a v2 blob. This path never writes; the migration backfills
+// the blobs when it next runs unimpeded.
+[[nodiscard]] text::TokenVector row_vector(const MemoryRow& row,
+                                           TokenLedger ledger) {
+    if (stored_tokens_untrusted(ledger)) {
+        return text::token_vector_from_text(row.key_text, row.value_text);
+    }
     if (row.tokens.has_value()) {
         return text::token_vector_from_blob(*row.tokens);
     }
@@ -542,11 +557,17 @@ void bump_episode_counter(Database& db) {
 // _insert: unique uid, |pol| importance (floored at 0.05), insert_status (the
 // v1.5 supersession, minus the registers that must keep their negative
 // lessons), then FTS + episode.
+//
+// R7-03: `neural_dark` is the foreign-token-ledger arm. The fresh row is
+// stored with its text half intact but no vector payload at all, exactly
+// matching the recall foreign policy: stored vectors of an uninterpretable
+// generation are never read, and this build never adds its own.
 [[nodiscard]] json insert_row(Database& db, const IngestOptions& options,
                               const std::string& key_s, const std::string& value_s,
                               double pol,
                               const std::optional<std::string>& project_n,
-                              const std::string& tokens, double now) {
+                              const std::string& tokens, double now,
+                              bool neural_dark) {
     const std::string uid = new_entry_uid(options.reg, key_s);
     const double base_importance =
         pol != 0.0 ? clamp_importance(std::fabs(pol)) : 0.05;
@@ -556,7 +577,7 @@ void bump_episode_counter(Database& db) {
     // a model-space home reaches ingest with hash blobs attached; storing
     // them would mix two vector spaces in one bank, so they drop to NULL
     // while the text half of the row is stored unchanged.
-    const bool space_writable = vector_space_writable(db);
+    const bool space_writable = !neural_dark && vector_space_writable(db);
     const std::optional<Blob> key_vec =
         space_writable ? checked_vector(options.key_vec, "key_vec")
                        : std::nullopt;
@@ -732,10 +753,38 @@ json Database::ingest(const IngestOptions& options) {
     // One short write transaction for the whole accepted ingest.
     Transaction txn(*this);
 
+    // R6-02/R7-03: the shared token ledger decides what the stored bytes
+    // mean for every path below, so it is classified once up front, from the
+    // single authority in crow_migrate.hpp (the same verdict the migration
+    // and recall reach). On a Foreign home the ingest is dark end to end:
+    // an exact-key hit is refused without touching the incumbent row
+    // (R7-03 - the UNIQUE(register, key_text) schema makes the literal
+    // fall-through insert impossible, so the dark arm writes nothing), and
+    // the semantic scan below is skipped (R6-02), so this build never
+    // merges into foreign bytes. A fresh insert for a key the foreign bank
+    // does not hold stays available, with no neural payload.
+    const TokenLedger token_ledger = read_token_ledger(*this);
+
     const std::optional<SqlRow> existing = query_one(
         "SELECT " + std::string(kMergeColumns) +
             " FROM memories WHERE register = ? AND key_text = ? LIMIT 1",
         {SqlValue(options.reg), SqlValue(key_s)});
+    if (existing.has_value() && token_ledger == TokenLedger::Foreign) {
+        // R7-03: on a Foreign ledger the exact-key arm must not rewrite the
+        // incumbent row. A literal fall-through insert is impossible - the
+        // v2.1 schema's UNIQUE(register, key_text) (crow_db.cpp) rejects the
+        // second row, surfacing an IntegrityError to the caller - so the
+        // dark arm is the remediation's "skip the rewrite" branch: nothing
+        // is written at all, the incumbent keeps every byte (tokens, value,
+        // polarity_net, importance, ingest_count, timestamps, vectors), and
+        // the rejection is a normal exit-0 outcome, never a user-facing
+        // error. The fresh-row dark insert still exists for keys the foreign
+        // bank does not hold (the semantic arm above stays skipped).
+        json out;
+        out["status"] = "rejected";
+        out["reason"] = "foreign_token_ledger";
+        return out;  // read-only transaction: destructor rolls back
+    }
     if (existing.has_value()) {
         const MemoryRow row = read_memory_row(*existing);
         json out = merge_row(*this, row, row.key_text, value_s, pol, now,
@@ -750,24 +799,37 @@ json Database::ingest(const IngestOptions& options) {
     // Lesson and merges into it instead of piling up duplicate rows. An archived
     // row is never a candidate here at all (an exact-key merge still reaches it,
     // but merge_row refuses to change its status).
+    //
+    // R6-02: candidate scoring routes through the shared token ledger. Absent
+    // (including a contended migration pending window) and Migratable ("2")
+    // re-derive every candidate's vector from its text; Canonical serves the
+    // stored bytes. On a Foreign home this scan is skipped entirely (the
+    // exact-key arm above is refused without a write, R7-03), because
+    // merging on a cosine between this build's query tokens and a blob of an
+    // uninterpretable generation is exactly the mixed-version read the
+    // matrix forbids. An ingest whose key the foreign bank does not hold
+    // then stores a fresh row with no neural payload, and every incumbent
+    // byte stays untouched.
     const std::string new_tokens = text::tokens_blob(key_s, value_s);
     const text::TokenVector new_vector = text::token_vector_from_blob(new_tokens);
     const bool new_negative = pol < 0.0;
     std::optional<MemoryRow> best_row;
     double best_sim = 0.0;
-    const std::vector<SqlRow> candidates = query(
-        "SELECT " + std::string(kCandidateColumns) +
+    if (token_ledger != TokenLedger::Foreign) {
+        const std::vector<SqlRow> candidates = query(
+            "SELECT " + std::string(kCandidateColumns) +
             " FROM memories WHERE register = ? AND status = 'active' ORDER BY id",
-        {SqlValue(options.reg)});
-    for (const SqlRow& raw : candidates) {
-        const MemoryRow candidate = read_memory_row(raw);
-        if ((candidate.polarity_net < 0.0) != new_negative) {
-            continue;
-        }
-        const double sim = text::cosine(new_vector, row_vector(candidate));
-        if (sim > best_sim) {
-            best_sim = sim;
-            best_row = candidate;
+            {SqlValue(options.reg)});
+        for (const SqlRow& raw : candidates) {
+            const MemoryRow candidate = read_memory_row(raw);
+            if ((candidate.polarity_net < 0.0) != new_negative) {
+                continue;
+            }
+            const double sim = text::cosine(new_vector, row_vector(candidate, token_ledger));
+            if (sim > best_sim) {
+                best_sim = sim;
+                best_row = candidate;
+            }
         }
     }
     if (best_row.has_value() && best_sim >= kUpsertCosine) {
@@ -777,22 +839,32 @@ json Database::ingest(const IngestOptions& options) {
         return out;
     }
 
+    const bool neural_dark = token_ledger == TokenLedger::Foreign;
     json out = insert_row(*this, options, key_s, value_s, pol, project_n,
-                          new_tokens, now);
+                          new_tokens, now, neural_dark);
     // Fold this insert's vectors into the register's persisted EMA so online
     // centering is live on the write path (brain F-1). It runs inside the
     // same BEGIN IMMEDIATE as the row: a failed commit rolls the observation
     // back with it, and rejected / merged / raised ingests never reach this
     // line. observe_ingest is a no-op when the insert carried no usable
     // vector, so a NULL-vector row leaves register_state untouched.
-    brain::observe_ingest(*this, options.reg, observed_vector(options.key_vec),
-                          observed_vector(options.val_vec));
-    // The salient row's incoming synapses were wired by observe_ingest above,
-    // so the Titans eligibility delta lands in the same transaction. Insert
-    // path only: a merge creates no new row and rewrites no neural columns.
-    if (options.eligibility_delta.has_value() && brain::brain_enabled()) {
-        apply_eligibility_to_incoming(*this, out.at("entry_uid").get<std::string>(),
-                                      *options.eligibility_delta);
+    //
+    // R7-03: a foreign-token-ledger home keeps its neural channel dark on the
+    // write path too - no EMA observation and no Titans eligibility delta,
+    // symmetric with the fresh row carrying no vector payload.
+    if (!neural_dark) {
+        brain::observe_ingest(*this, options.reg,
+                              observed_vector(options.key_vec),
+                              observed_vector(options.val_vec));
+        // The salient row's incoming synapses were wired by observe_ingest
+        // above, so the Titans eligibility delta lands in the same
+        // transaction. Insert path only: a merge creates no new row and
+        // rewrites no neural columns.
+        if (options.eligibility_delta.has_value() && brain::brain_enabled()) {
+            apply_eligibility_to_incoming(
+                *this, out.at("entry_uid").get<std::string>(),
+                *options.eligibility_delta);
+        }
     }
     evict_if_needed(*this, now);
     txn.commit();

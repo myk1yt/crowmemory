@@ -30,6 +30,7 @@
 #include "brain/crow_brain.hpp"
 #include "brain/crow_encoder.hpp"
 #include "brain/crow_synapse.hpp"
+#include "db/crow_migrate.hpp"
 #include "platform/crow_platform.hpp"
 #include "text/crow_sanitize.hpp"
 #include "text/crow_text.hpp"
@@ -948,6 +949,27 @@ SleepStats consolidate_impl(Database& db, double now,
     // zero-write behavior it had; T6/T7 will close the identity half here too,
     // which also covers the spectral rewrite and the centroid upserts below.
     if (!crow::db::vector_space_writable(db)) {
+        return stats;
+    }
+    // R9-01: a Foreign token ledger freezes this home's CLS pass entirely,
+    // even when the encoder identity above matches. read_token_ledger
+    // (db/crow_migrate.hpp) is the one classifier every writer and reader of
+    // the tokens column shares, and its Foreign verdict means the bank
+    // belongs to a different or newer build: recall keeps its vectors dark,
+    // ingest never merges into its rows, and open maintenance never migrates
+    // or re-embeds it. Pruning its synapses, promoting rows over its
+    // episodes, recentering its register_state or stamping its due counters
+    // would be this build rewriting state it does not own, so the whole body
+    // refuses here (ran=false, no write transaction) exactly like the
+    // brain-off arm above. The check lives on the shared body, so the
+    // automatic session-start entry (hook session-start) and the manual
+    // admin evolve entry are covered together - the same shape as the vector
+    // maintenance gate, which refuses its explicit promotion surface too.
+    // Absent, Migratable and Canonical ledgers are untouched here: a
+    // migratable home migrates to "3" at open and then sleeps as before, and
+    // a canonical home keeps its due-based sleep unchanged.
+    if (db::read_token_ledger(db) == db::TokenLedger::Foreign) {
+        debug_line("foreign token ledger: consolidation refused");
         return stats;
     }
 

@@ -46,13 +46,51 @@ Manual commands when you need detail:
 <CROW_BIN> admin --action diagnostics
 ```
 
+### What the agent should write by hand (the hooks cannot infer it)
+
+The hooks only record build outcomes and prompt-matched recall. Decisions, principles and lessons must be ingested explicitly, and the register decides how long the row survives:
+
+| What the user just stated | Register | Polarity | Half-life |
+|---|---|---|---|
+| A working principle, judgement rule, "how I want things done" | `life_phil` | `+1.0`..`+1.5` | 180 d |
+| An architectural or structural decision | `arch` | `+0.5`..`+1.0` | 60 d |
+| Current project state, what is in flight now | `context` | `+0.5` | 7 d |
+| A failure, a mistake, an anti-pattern to avoid | `bug` / `life_avoid` | `-0.5`..`-1.0` | 60 d |
+| A personal preference (tooling, environment, tone) | `life_pref` | `+0.5`..`+1.0` | 180 d |
+
+Negative `bug` / `life_avoid` rows are exempt from auto-supersession and resurface as `AVOID:` warnings; that is intended, not a bug. Prefer the user's own words for `key` and `value`, because recall is lexical: a paraphrase stored now is hard to retrieve later.
+
 `crow --version` prints `crow 1.5.0`. Exit codes are the contract: `0` success, `1` runtime failure (`{"status":"error","error":"<kind>: <msg>"}` on stdout), `2` usage error. Hooks always exit `0`, including every fail-open path.
+
+### Capability boundary the agent must repeat honestly
+
+Exact same-word recall is measured at 75/75 and unrelated-query precision at 39/39. Same-language paraphrase is measured at **10/75** against a research target of 68/75, and cross-language semantic recall at **28/75** against 60/75; both research targets are **UNMET** and stay red on the `research` test surface. Do not describe Crow Memory as providing universal or cross-language semantic search. When a user asks why a paraphrased or translated query returns nothing, the honest answer is the encoder class, not a configuration mistake.
+
+The partner-utility gate (37 synthetic scenarios, `CROW_NO_MODEL=1`) measures target surfacing at 36/37 and strict query match at 32/37. Those are synthetic-fixture numbers and must not be presented as real-user generalization.
 
 ### Token-gated admin actions (unchanged semantics)
 
 `admin --action prompt --args '{"action":"approve",...}'`, `admin --action purge --args '{"confirm_all":true,...}'` and `admin --action backup recover` refuse unless the human-held `CROW_ADMIN_TOKEN` environment variable is set **and** its value is passed as `{"token": "<value>"}` inside `--args`. The human holds the token: an agent without shell access cannot read the variable, so it can append to `[Unreviewed Model Suggestions]` but cannot promote its own line or wipe active rows. Note the limit of that premise: a shell-capable agent can read the environment, so the token gate is a workflow control, not a sandbox. The token value is never logged; the audit line records only that a token matched.
 
 If a `[User Bias -- Crow Memory]` block appears in your context, follow it. Do not ask the user to start a server: the native release has none. Do not ask the user to install Python packages: the installer is the binary itself.
+
+### Backup and recovery (agent-facing)
+
+Before any operation that rewrites or upgrades live memory, create a snapshot first:
+
+```bash
+<CROW_BIN> admin --action backup --args '{"action":"create","tag":"before-upgrade"}'
+```
+
+`create` writes a page-consistent SQLite snapshot plus a copy of `system_prompt.md` into `<CROW_HOME>/backups/`; `list` and `rotate` (keeps the newest 10) need no token. `recover` **requires** `CROW_ADMIN_TOKEN` passed as `args.token`, accepts `src` only as an **absolute path inside** `<CROW_HOME>/backups/` (a bare filename is rejected with `recover 'src' must live inside <home>/backups`), validates the `memories` schema, and copies the displaced live database to `crow.db.bak.<stamp>` before overwriting (reported as `guard`). After a successful restore, one all-or-nothing transaction re-applies any schema the restored image predates and invalidates the read caches first; on a current-era backup it is a no-op. Because recovery replaces the live file, never run it without asking the user first. After a recovery, verify with `recall` and compare `admin --action diagnostics` `total_rows` against the backup-time value.
+
+### Token ledger: `tokenizer_version` and foreign homes
+
+`brain_meta.tokenizer_version` is `"3"` (the U4a grapheme-cluster tokenizer). `"2"` is the retired T1 generation and is migrated atomically to `"3"` (model-independent, hook-capable, crash-safe); absent/NULL migrates the same way, with recall re-deriving tokens in memory until it completes. **Any other present value, or a non-TEXT storage class, marks the home `foreign`**: the build that wrote it is not this one, so stored bytes are never rewritten, the vector-migration surfaces refuse with `{"status":"foreign","reason":"foreign-token-ledger"}`, and the neural channel stays dark. If a user reports "semantic recall stopped working after I switched builds", check `tokenizer_version` before anything else: lexical recall and hooks are still working by design, and the fix is to open the home with the build that owns that ledger, not to force a migration.
+
+### Test surfaces (product vs research)
+
+Native registrations carry a `product` or `research` surface (`--surface all|product|research`); CTest selects them with `-L product` / `-L research`, giving 18 product and 2 research entries. The precision pytest module splits the same way with `@pytest.mark.research` (47 product, 116 research). Report a product-surface result separately from a research-surface result: a red `research` entry (semantic targets, U5 corpus/oracle, the unimplemented `--deep` contract) is expected and is not a product regression. A red `product` entry is a real regression. Two `tier4` performance budgets are currently red on a loaded host with unchanged thresholds; say "environment-sensitive, reproduces on the unchanged binary" rather than "performance regressed".
 
 ---
 

@@ -1,8 +1,9 @@
 // crow_admin.cpp - administrative surface of Crow Brain v2 (contract S3/S8/S9).
 //
 // This translation unit defines exactly three members declared in
-// crow_db.hpp: Database::admin() (the oracle's eight actions), the compact
-// Database::stats() report and Database::rebuild_from_bank().
+// crow_db.hpp: Database::admin() (the oracle's eight actions plus the
+// native-only `coverage` action, U3), the compact Database::stats() report
+// and Database::rebuild_from_bank().
 //
 // recall/bias_block belong to the recall unit and ingest to the ingest unit.
 // Nothing here references them, so the scratch harness links this file with
@@ -36,6 +37,8 @@
 
 #include "brain/crow_sleep.hpp"
 #include "db/crow_security.hpp"
+#include "platform/crow_locale.hpp"
+#include "platform/crow_locale_data.hpp"
 #include "platform/crow_platform.hpp"
 #include "text/crow_sanitize.hpp"
 #include "text/crow_text.hpp"
@@ -1180,14 +1183,321 @@ json admin_purge(Database& db, const json& args) {
     return out;
 }
 
+// ---------------------------------------------------------------------------
+// coverage action (plan v3 U3): crow-language-coverage/1
+// ---------------------------------------------------------------------------
+
+// Admin-only, read-only. The document is assembled per call from the U1
+// runtime locale Snapshot (src/platform/crow_locale) merged by canonical tag
+// with the U2 compiled evidence registry (src/platform/crow_locale_data.hpp,
+// generated, pinned). Nothing is persisted, no DB row is read or written, and
+// no recall/hook path ever calls this. Enumerated entries without evidence
+// stay `enumerated`; evidence is never invented for a tag the registry does
+// not carry, so the base data can never produce `evaluated`/`gate-passing`
+// rows (those rungs need eval:/ci:/gate: refs U5/U7 append to the registry,
+// never at runtime).
+
+constexpr const char* kCoverageSchema = "crow-language-coverage/1";
+constexpr std::size_t kCoverageMaxEntries = 4096;       // plan:61 entries cap
+// Single authoritative byte cap (R5-06): kCoverageMaxOutputBytes is THE plan:67
+// 1 MiB limit, enforced on the JSON body. The CLI transport appends exactly
+// one trailing LF, so the body ceiling is capped one byte lower (R5-05) and
+// body + LF stays <= 1 MiB on every transport. No second cap exists anywhere
+// else in the action.
+constexpr std::size_t kCoverageMaxOutputBytes = 1048576;  // plan:67 1 MiB cap
+constexpr std::size_t kCoverageMaxBodyBytes =
+    kCoverageMaxOutputBytes - 1;  // leaves the CLI newline inside the cap
+constexpr std::size_t kCoverageMaxTagBytes = 64;
+constexpr std::size_t kCoverageMaxScriptsBytes = 64;
+constexpr std::size_t kCoverageMaxScripts = 8;  // U1 cap, revalidated (R5-04)
+constexpr std::size_t kCoverageMaxRefBytes = 63;  // pinned ref grammar
+constexpr std::size_t kCoverageMaxSourceBytes = 32;
+constexpr std::size_t kCoverageMaxNoteBytes = 4096;
+constexpr const char* kCoverageRungs[6] = {
+    "enumerated", "encodable", "tokenizable", "model-declared", "evaluated",
+    "gate-passing"};
+
+// The complete platform source-label set (crow_locale.hpp tier contract,
+// plan:73). Anything else fails the action closed (R5-04).
+bool coverage_source_ok(const std::string& source) {
+    return source == "test-adapter" || source == "windows-nls" ||
+           source == "posix-locale-env" || source == "generated-cldr";
+}
+
+// One ISO 15924 alpha-4 in canonical Title Case [A-Z][a-z]{3} (R4-04 script
+// case contract, revalidated consumer-side in R5-04).
+bool coverage_script_ok(const std::string& script) {
+    if (script.size() != 4) return false;
+    if (script[0] < 'A' || script[0] > 'Z') return false;
+    for (std::size_t i = 1; i < 4; ++i) {
+        if (script[i] < 'a' || script[i] > 'z') return false;
+    }
+    return true;
+}
+
+// The one exemplar-set ref U2 pins for a registry row; set index is decimal
+// and bounded by kCldrEvidenceSetCount, so the ref always fits the grammar.
+std::string coverage_exemplar_ref(std::uint16_t evidence_set) {
+    return std::string("exemplar:cldr-49-") + std::to_string(evidence_set);
+}
+
+// Locate a canonical tag in the sorted generated registry (read-only).
+const crow::platform::locales::CldrLocale* coverage_registry_row(
+    const std::string& tag) {
+    const crow::platform::locales::CldrLocale* first =
+        crow::platform::locales::kCldrLocales;
+    const crow::platform::locales::CldrLocale* last =
+        first + crow::platform::locales::kCldrLocaleCount;
+    const crow::platform::locales::CldrLocale* it = std::lower_bound(
+        first, last, tag,
+        [](const crow::platform::locales::CldrLocale& row,
+           const std::string& wanted) { return std::string(row.tag) < wanted; });
+    if (it == last || tag != it->tag) {
+        return nullptr;
+    }
+    return it;
+}
+
+// Evidence refs and rung for one entry, derived ONLY from the compiled
+// registry bits (ceiling == the cumulative ladder U2 guarantees):
+//   mask 0 (no evidence)                  -> enumerated, refs []
+//   exemplar(+encodable)                  -> encodable,   exemplar ref
+//   + tokenizable                         -> tokenizable, + token ref
+//   + model-declared                      -> model-declared, + model ref
+// evaluated/gate-passing are unreachable from base data: no eval:/ci:/gate:
+// ref exists until U5/U7 evidence lands in the regenerated registry.
+void coverage_apply_evidence(
+    const crow::platform::locales::CldrLocale* row, std::int64_t& rung_rank,
+    json& evidence) {
+    rung_rank = 0;  // enumerated
+    evidence = json::array();
+    if (row == nullptr) {
+        return;
+    }
+    const std::uint8_t mask = row->mask;
+    if ((mask & crow::platform::locales::kCldrEvidenceExemplar) == 0) {
+        return;  // mask 0: counted, no evidence, stays enumerated
+    }
+    if (row->evidence_set >= crow::platform::locales::kCldrEvidenceSetCount) {
+        return;  // defensive: a row naming no set carries no displayable ref
+    }
+    evidence.push_back(coverage_exemplar_ref(row->evidence_set));
+    rung_rank = 1;  // encodable
+    if ((mask & crow::platform::locales::kCldrEvidenceTokenizable) != 0) {
+        evidence.push_back(std::string(crow::platform::locales::kCldrTokenEvidence));
+        rung_rank = 2;  // tokenizable
+    }
+    if ((mask & crow::platform::locales::kCldrEvidenceModelDeclared) != 0) {
+        evidence.push_back(std::string(crow::platform::locales::kCldrModelRef));
+        rung_rank = 3;  // model-declared (a declaration, never "supported")
+    }
+}
+
+// The exact crow-language-coverage/1 document. Throws DbError (never a
+// partial document) when the inputs cannot satisfy the contract.
+json admin_coverage() {
+    // enumerate() allocates and is not noexcept (plan v3:24); containment of
+    // every allocation/parse failure happens at the admin boundary below.
+    // R5-07: no error out-parameter is kept  - the fixed refusal paths in
+    // this function already name the failure, and enumerate()'s detail adds
+    // no path-free information the action would surface.
+    crow::platform::locales::Snapshot snapshot =
+        crow::platform::locales::enumerate(nullptr);
+
+    // R5-06: ONE authoritative entry-cap policy  - the fail-clean raise here.
+    // The emit loop never truncates, so a document is either complete or the
+    // action refuses; U1's own 4096 cap (crow_locale finalize) stays the
+    // producer-side bound.
+    if (snapshot.entries.size() > kCoverageMaxEntries) {
+        raise_database_error("coverage: locale snapshot exceeds the entry cap");
+    }
+    if (snapshot.entries.empty()) {
+        // No tier produced a valid entry (and the generated CLDR universe is
+        // not linked or produced none). Refuse cleanly instead of printing an
+        // empty coverage claim.
+        raise_database_error("coverage: locale enumeration unavailable");
+    }
+
+    // Strict UTF-8 is a Snapshot contract (R4-01); re-verify before echoing
+    // any host-derived string, so a broken contract fails closed rather than
+    // leaking malformed bytes. R5-03/R5-04: tags must already BE the
+    // canonical form (validate_tag output equals input), the source label is
+    // the closed four-tier enum, scripts are revalidated as <=8 Title Case
+    // ISO 15924 alpha-4 codes inside the byte bound, and the platform
+    // source_note stays bounded, strict UTF-8, printable-ASCII-only.
+    auto bounded_utf8 = [](const std::string& text, std::size_t max_bytes) {
+        return text.size() <= max_bytes && crow::text::is_valid_utf8(text);
+    };
+    std::vector<std::string> admitted_tags;
+    admitted_tags.reserve(snapshot.entries.size());
+    for (const crow::platform::locales::Entry& entry : snapshot.entries) {
+        std::string canonical;
+        if (!bounded_utf8(entry.tag, kCoverageMaxTagBytes) ||
+            !crow::platform::locales::validate_tag(entry.tag, &canonical) ||
+            canonical != entry.tag) {
+            raise_database_error("coverage: locale entry failed validation");
+        }
+        if (!coverage_source_ok(entry.source) ||
+            entry.source.size() > kCoverageMaxSourceBytes) {
+            raise_database_error("coverage: source label outside the tier enum");
+        }
+        if (entry.scripts.size() > kCoverageMaxScripts) {
+            raise_database_error("coverage: locale entry failed validation");
+        }
+        std::size_t scripts_bytes = 0;
+        for (const std::string& script : entry.scripts) {
+            if (!coverage_script_ok(script) ||
+                !bounded_utf8(script, kCoverageMaxScriptsBytes)) {
+                raise_database_error("coverage: script failed validation");
+            }
+            scripts_bytes += script.size() + 1;
+        }
+        if (scripts_bytes > kCoverageMaxScriptsBytes) {
+            raise_database_error("coverage: locale entry failed validation");
+        }
+        admitted_tags.push_back(entry.tag);
+    }
+    std::sort(admitted_tags.begin(), admitted_tags.end());
+    for (const std::string& rejected : snapshot.rejected_tags) {
+        if (!bounded_utf8(rejected, kCoverageMaxTagBytes)) {
+            raise_database_error("coverage: rejected journal failed validation");
+        }
+        // The journal must stay disjoint from admitted tags (R4-03/R4-22).
+        if (std::binary_search(admitted_tags.begin(), admitted_tags.end(),
+                               rejected)) {
+            raise_database_error("coverage: rejected journal is not disjoint");
+        }
+    }
+    if (!bounded_utf8(snapshot.source_note, kCoverageMaxNoteBytes)) {
+        raise_database_error("coverage: source note failed validation");
+    }
+    for (const char c : snapshot.source_note) {
+        // Platform notes are fixed printable-ASCII constants; control bytes
+        // or a hostile override that reaches here fail closed instead of
+        // embedding a forgeable JSON escape surface.
+        if (static_cast<unsigned char>(c) < 0x20 ||
+            static_cast<unsigned char>(c) > 0x7E) {
+            raise_database_error("coverage: source note failed validation");
+        }
+    }
+
+    json locales = json::array();
+    std::int64_t by_rung[6] = {0, 0, 0, 0, 0, 0};
+    std::string previous_tag;
+    for (const crow::platform::locales::Entry& entry : snapshot.entries) {
+        // R5-06: no second cap policy here. The pre-loop raise is the single
+        // authoritative entry cap; this loop emits every snapshot entry.
+        if (!entry.tag.empty() && entry.tag == previous_tag) {
+            continue;  // snapshot is deduplicated; never double-count a tag
+        }
+        previous_tag = entry.tag;
+
+        std::int64_t rung_rank = 0;
+        json evidence = json::array();
+        coverage_apply_evidence(coverage_registry_row(entry.tag), rung_rank,
+                                evidence);
+        for (const json& ref : evidence) {
+            if (ref.get_ref<const std::string&>().size() >
+                kCoverageMaxRefBytes) {
+                raise_database_error("coverage: evidence ref exceeded bounds");
+            }
+        }
+
+        json scripts = std::string();
+        {
+            std::string joined;
+            for (std::size_t i = 0; i < entry.scripts.size(); ++i) {
+                if (i > 0) joined += ' ';
+                joined += entry.scripts[i];
+            }
+            scripts = json(std::move(joined));
+        }
+
+        json locale = json::object();
+        locale["tag"] = entry.tag;
+        locale["scripts"] = std::move(scripts);
+        locale["source"] = entry.source;
+        locale["rung"] = std::string(kCoverageRungs[rung_rank]);
+        locale["evidence"] = std::move(evidence);
+        locales.push_back(std::move(locale));
+        ++by_rung[rung_rank];
+    }
+
+    json rung_counts = json::object();
+    std::int64_t accounted = 0;
+    for (int i = 0; i < 6; ++i) {
+        rung_counts[std::string(kCoverageRungs[i])] = by_rung[i];
+        accounted += by_rung[i];
+    }
+    json counts = json::object();
+    counts["entries"] = static_cast<std::int64_t>(locales.size());
+    counts["rejected"] = static_cast<std::int64_t>(snapshot.rejected_tags.size());
+    if (accounted != static_cast<std::int64_t>(locales.size())) {
+        raise_database_error("coverage: rung accounting does not reconcile");
+    }
+
+    json snapshot_node = json::object();
+    snapshot_node["source_note"] = snapshot.source_note;
+    snapshot_node["counts"] = std::move(counts);
+    json rejected = json::array();
+    for (const std::string& tag : snapshot.rejected_tags) {
+        rejected.push_back(tag);
+    }
+    snapshot_node["rejected_tags"] = std::move(rejected);
+
+    json summary = json::object();
+    summary["by_rung"] = std::move(rung_counts);
+
+    json out = json::object();
+    out["schema"] = std::string(kCoverageSchema);
+    out["snapshot"] = std::move(snapshot_node);
+    out["locales"] = std::move(locales);
+    out["summary"] = std::move(summary);
+
+    // R5-05/R5-06: the single authoritative byte cap is the plan:67 1 MiB
+    // limit on emitted transport bytes. The CLI transport appends one
+    // trailing LF (main.cpp emit_json), so the JSON BODY is capped one byte
+    // lower (kCoverageMaxBodyBytes = 1 MiB - 1) and body + LF never exceeds
+    // 1 MiB on either transport. On conflict the action fails cleanly with
+    // an error JSON; a truncated document is never printed.
+    const std::string serialized =
+        out.dump(-1, ' ', false, json::error_handler_t::strict);
+    if (serialized.size() > kCoverageMaxBodyBytes) {
+        raise_database_error("coverage: document exceeded the 1 MiB output cap");
+    }
+    return out;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// Database::admin - dispatch of the eight oracle actions
+// Database::admin - dispatch of the eight oracle actions + native coverage
 // ---------------------------------------------------------------------------
 
 json Database::admin(std::string_view action, const json& args) {
     const json arguments = as_object(args);
+    if (action == "coverage") {
+        // Native-only surface (plan v3:69): the retired Python CLI/MCP/admin
+        // stays frozen at eight actions and keeps rejecting `coverage` as
+        // unknown; this boundary is pinned inside the already-tracked
+        // Python suites (tests/test_crow_cli.py, tests/test_crow_db.py,
+        // tests/test_crow_mcp_stdio.py, tests/test_tool_schema.py,
+        // tests/test_i18n_claims.py; R5-01).
+        // Read-only, never persisted, never on the recall/hook hot path.
+        // enumerate() and the JSON assembly allocate, so this is the admin
+        // boundary that contains every allocation/parse failure into one
+        // clean DbError: the CLI renders to_error_json() and exits 1, the MCP
+        // answers isError, and a partial document is never emitted.
+        try {
+            return admin_coverage();
+        } catch (const DbError&) {
+            throw;
+        } catch (const std::exception&) {
+            raise_database_error("coverage: locale registry failure");
+        } catch (...) {
+            raise_database_error("coverage: locale registry failure");
+        }
+    }
     if (action == "diagnostics") {
         return admin_diagnostics(*this);
     }

@@ -34,7 +34,8 @@
 // Both wirings are gated on CROW_BRAIN != 0, so CROW_BRAIN=0 keeps the exact
 // legacy text-only behaviour. T7 surface guard: every CLI database open runs
 // prepare_neural_space (the explicit hash->model promotion open-maintenance
-// leaves to a surface), and vectors/Titans attach only while
+// leaves to a surface) except the read-only coverage admin action (R5-02),
+// and vectors/Titans attach only while
 // brain::vector_space_writable proves this process writes the home's active
 // encoder space; hooks never vector-migrate (bounded 250 ms opens).
 //
@@ -109,9 +110,13 @@ constexpr char kUsage[] =
     "Exit codes: 0 ok, 1 runtime failure, 2 usage error (hooks always exit 0).\n";
 
 // Frozen copies of the oracle choice lists (core/crow_cli.py:51-52 and the
-// argparse `choices=` tuples), so a drift here is a deliberate edit.
-constexpr std::string_view kAdminActions[8] = {
-    "diagnostics", "drift",       "prompt", "backup",
+// argparse `choices=` tuples), so a drift here is a deliberate edit. The
+// native-only `coverage` action (plan v3 U3) is the intentional extension:
+// the retired Python CLI stays frozen at the eight oracle actions and keeps
+// rejecting `coverage` as unknown (pinned inside the tracked
+// tests/test_crow_cli.py boundary class; R5-01).
+constexpr std::string_view kAdminActions[9] = {
+    "coverage",    "diagnostics", "drift",       "prompt", "backup",
     "evolve",      "project_info", "delete", "purge"};
 constexpr std::string_view kDomains[3] = {"code", "life", "all"};
 constexpr std::string_view kRecallFormats[2] = {"hint", "bias_block"};
@@ -825,7 +830,13 @@ void consolidate_session_start_if_due() {
 
     try {
         crow::db::Database db;
-        prepare_neural_space(db);
+        // R5-02: `coverage` is a pure read-only surface over the locale
+        // registry; it never touches vectors, so the hash->model
+        // promotion must not run for it. Skipping keeps an isolated
+        // hash-identity home byte-identical across CLI and MCP calls.
+        if (action != "coverage") {
+            prepare_neural_space(db);
+        }
         emit_json(db.admin(action, extra));
         return kExitOk;
     } catch (...) {

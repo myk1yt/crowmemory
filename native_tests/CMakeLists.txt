@@ -33,6 +33,8 @@ set(CT_SOURCES
     src/multilingual_perf.cpp
     src/multilingual_encoder.cpp
     src/t5_governance.cpp
+    src/language_coverage.cpp
+    src/spaceless_clusters.cpp
 )
 
 # -- locate the subject under test -----------------------------------------
@@ -89,25 +91,31 @@ if(_ct_crow_target)
 endif()
 
 # -- CTest registration ----------------------------------------------------
-# One entry per tier so a failure names the contract area that broke; the
-# individual test ids are printed by the runner and can be selected with
-#   crow_native_tests --binary <crow> --only <id>
-function(ct_add_tier name tier timeout)
+# Product and research contracts share the runner but never the default product
+# selection. Labels are additive to the entries, not skip markers: unfiltered
+# CTest still executes both surfaces and reports research failures.
+function(ct_add_tier name tier timeout surface)
   add_test(NAME ${name}
            COMMAND crow_native_tests
                    --binary "${CROW_TEST_UNDER_TEST}"
+                   --surface "${surface}"
                    --tier "${tier}")
-  set_tests_properties(${name} PROPERTIES TIMEOUT ${timeout})
+  set_tests_properties(${name} PROPERTIES
+      TIMEOUT ${timeout}
+      LABELS "${surface};native_${tier};surface_${surface}")
 endfunction()
 
-ct_add_tier(native_selftest_harness   selftest 300)
-ct_add_tier(native_tier1_functional   tier1    900)
-ct_add_tier(native_tier2_boundaries   tier2    900)
-ct_add_tier(native_tier3_cross_scenarios tier3 1200)
-ct_add_tier(native_tier4_stress_performance tier4 1800)
+ct_add_tier(native_selftest_harness   selftest 300 product)
+ct_add_tier(native_tier1_functional   tier1    900 product)
+ct_add_tier(native_tier2_boundaries   tier2    900 product)
+ct_add_tier(native_tier3_cross_scenarios tier3 1200 product)
+ct_add_tier(native_tier4_stress_performance tier4 1800 product)
+ct_add_tier(research_tier2_boundaries tier2 900 research)
+ct_add_tier(research_tier3_cross_scenarios tier3 1200 research)
 
 # Wall-clock measurements and shared temp dirs must not race: run these alone.
 set_tests_properties(native_selftest_harness native_tier4_stress_performance
+    research_tier2_boundaries research_tier3_cross_scenarios
     PROPERTIES RUN_SERIAL TRUE)
 
 # R4-C4: forced-scalar execution/parity evidence. The plan requires
@@ -145,22 +153,23 @@ if(UNIX)
 endif()
 add_test(NAME native_simd_parity
          COMMAND crow_parity_simd --compare $<TARGET_FILE:crow_parity_scalar>)
-set_tests_properties(native_simd_parity PROPERTIES TIMEOUT 120)
+set_tests_properties(native_simd_parity PROPERTIES
+    TIMEOUT 120 LABELS "product;native_parity;surface_product")
 
 if(TARGET crow_sqlite)
   target_sources(crow_native_tests PRIVATE src/titans_cli.cpp src/sleep_wiring.cpp)
   target_link_libraries(crow_native_tests PRIVATE crow_sqlite)
-  ct_add_tier(native_titans_cli titans_cli 60)
+  ct_add_tier(native_titans_cli titans_cli 60 product)
   target_sources(crow_native_tests PRIVATE src/posttool_brain.cpp)
-  ct_add_tier(native_posttool_brain posttool_brain 300)
-  ct_add_tier(native_sleep_wiring sleep_wiring 180)
+  ct_add_tier(native_posttool_brain posttool_brain 300 product)
+  ct_add_tier(native_sleep_wiring sleep_wiring 180 product)
 
   # TU-E (owner T3): negative-lesson lifecycle in the multilingual bank. Reads
   # the stored status / vector columns of the test's own crow.db, so it lives in
   # the sqlite-linked runner. docs/261127_0001_session_multilingual-recall/
   # IMPLEMENTATION_PLAN.md (T3), coder-report-t0 (TU-E).
   target_sources(crow_native_tests PRIVATE src/multilingual_lifecycle.cpp)
-  ct_add_tier(native_lifecycle lifecycle 900)
+  ct_add_tier(native_lifecycle lifecycle 900 product)
 
   # R4-C9: cross-surface ingest parity pin (fix-list-4.md). CLI/MCP
   # explicit ingest must stay byte-equivalent in scrubbed vectors,
@@ -169,7 +178,7 @@ if(TARGET crow_sqlite)
   # docs/261125_0001_session_crow-brain-v2-native/
   # coder-report-fix-r4-ingest-parity.md
   target_sources(crow_native_tests PRIVATE src/ingest_parity.cpp)
-  ct_add_tier(native_ingest_parity ingest_parity 300)
+  ct_add_tier(native_ingest_parity ingest_parity 300 product)
 
   # Titans white-box tests run separately from the CLI suite.
   add_executable(crow_titans_tests
@@ -191,7 +200,8 @@ if(TARGET crow_sqlite)
       CROW_FORCE_SCALAR=$<BOOL:${CROW_FORCE_SCALAR}>)
   target_link_libraries(crow_titans_tests PRIVATE crow_sqlite)
   add_test(NAME native_titans_core COMMAND crow_titans_tests)
-  set_tests_properties(native_titans_core PROPERTIES TIMEOUT 60)
+  set_tests_properties(native_titans_core PROPERTIES
+      TIMEOUT 60 LABELS "product;native_titans_core;surface_product")
 
   # Co-recall recall-statistics wiring (track_hits -> wire_cofire_synapses).
   # White-box tests: docs/261125_0001_session_crow-brain-v2-native/
@@ -220,7 +230,8 @@ if(TARGET crow_sqlite)
       CROW_FORCE_SCALAR=$<BOOL:${CROW_FORCE_SCALAR}>)
   target_link_libraries(crow_cofire_recall_tests PRIVATE crow_sqlite)
   add_test(NAME native_cofire_recall COMMAND crow_cofire_recall_tests)
-  set_tests_properties(native_cofire_recall PROPERTIES TIMEOUT 120)
+  set_tests_properties(native_cofire_recall PROPERTIES
+      TIMEOUT 120 LABELS "product;native_cofire_recall;surface_product")
 
   # R4-C3: generation-keyed read caches (FTS bm25 + SYNAPSE adjacency).
   # White-box tests: docs/261125_0001_session_crow-brain-v2-native/
@@ -239,10 +250,14 @@ if(TARGET crow_sqlite)
       # The R4-F1 warm-cache -> backup recover -> recall regression exercises
       # Database::admin("backup", recover) in-process, so this standalone
       # runner links the admin/security units in addition to the recall stack.
+      # U3: the admin unit now also carries the native coverage action, whose
+      # locale registry lives in src/platform/crow_locale.cpp, so that TU is
+      # linked here with the same generated-CLDR gate as the crow target.
       ${CROW_SOURCE_ROOT}/src/db/crow_admin.cpp
       ${CROW_SOURCE_ROOT}/src/db/crow_security.cpp
       ${CROW_SOURCE_ROOT}/src/brain/crow_sleep.cpp
       ${CROW_SOURCE_ROOT}/src/brain/crow_titans.cpp
+      ${CROW_SOURCE_ROOT}/src/platform/crow_locale.cpp
       ${CROW_SOURCE_ROOT}/src/platform/crow_platform.cpp
       ${CROW_SOURCE_ROOT}/src/text/crow_text.cpp
       ${CROW_SOURCE_ROOT}/src/text/crow_sanitize.cpp)
@@ -253,10 +268,12 @@ if(TARGET crow_sqlite)
   target_compile_features(crow_read_cache_tests PRIVATE cxx_std_20)
   target_compile_definitions(crow_read_cache_tests PRIVATE
       CROW_ENABLE_AVX2=$<BOOL:${CROW_ENABLE_AVX2}>
-      CROW_FORCE_SCALAR=$<BOOL:${CROW_FORCE_SCALAR}>)
+      CROW_FORCE_SCALAR=$<BOOL:${CROW_FORCE_SCALAR}>
+      CROW_HAVE_CLDR_UNIVERSE=$<BOOL:${CROW_HAVE_CLDR_UNIVERSE}>)
   target_link_libraries(crow_read_cache_tests PRIVATE crow_sqlite)
   add_test(NAME native_read_cache COMMAND crow_read_cache_tests)
-  set_tests_properties(native_read_cache PROPERTIES TIMEOUT 120)
+  set_tests_properties(native_read_cache PROPERTIES
+      TIMEOUT 120 LABELS "product;native_read_cache;surface_product")
 
   # T4 blink encoder parity: the native WordPiece stream and the 256-float
   # readout are compared against the pinned reference goldens, which is only
@@ -285,7 +302,8 @@ if(TARGET crow_sqlite)
     target_link_libraries(crow_blink_tests PRIVATE Threads::Threads)
   endif()
   add_test(NAME native_blink_parity COMMAND crow_blink_tests)
-  set_tests_properties(native_blink_parity PROPERTIES TIMEOUT 300)
+  set_tests_properties(native_blink_parity PROPERTIES
+      TIMEOUT 300 LABELS "product;native_blink_parity;surface_product")
 
   # Schema-open white-box tests for the one-shot snapshot inventory: exact
   # upgrade report on fresh/v2.0/reopen shapes. See
@@ -310,7 +328,52 @@ if(TARGET crow_sqlite)
     target_link_libraries(crow_db_open_tests PRIVATE Threads::Threads)
   endif()
   add_test(NAME native_db_open COMMAND crow_db_open_tests)
-  set_tests_properties(native_db_open PROPERTIES TIMEOUT 120)
+  set_tests_properties(native_db_open PROPERTIES
+      TIMEOUT 120 LABELS "product;native_db_open;surface_product")
+
+  # U1: runtime locale registry white-box tests (plan v3, unit U1). The
+  # focused unit covers the BCP-47 subset validator, the LOCALE_SSCRIPTS
+  # parser and the CROW_TEST_LOCALES adapter in-process; the spec-blind U0
+  # language_coverage.cpp suite remains the black-box contract.
+  add_executable(crow_platform_locales_tests
+      src/platform_locales.cpp
+      src/support.cpp
+      src/test_framework.cpp
+      ${CROW_SOURCE_ROOT}/src/platform/crow_locale.cpp
+      ${CROW_SOURCE_ROOT}/src/platform/crow_platform.cpp)
+  crow_apply_compile_options(crow_platform_locales_tests)
+  crow_apply_platform_definitions(crow_platform_locales_tests)
+  target_include_directories(crow_platform_locales_tests PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CROW_SOURCE_ROOT}/src")
+  target_compile_features(crow_platform_locales_tests PRIVATE cxx_std_20)
+  # Same generated-CLDR tier wiring as the crow target (variable set in the
+  # root CMakeLists before add_subdirectory).
+  target_compile_definitions(crow_platform_locales_tests PRIVATE
+      CROW_LOCALE_TEST_TIERS=1
+      CROW_HAVE_CLDR_UNIVERSE=$<BOOL:${CROW_HAVE_CLDR_UNIVERSE}>)
+  add_test(NAME native_platform_locales COMMAND crow_platform_locales_tests)
+  set_tests_properties(native_platform_locales PROPERTIES
+      TIMEOUT 60 LABELS "product;native_platform_locales;surface_product")
+
+  # R7-06: U4a maximal-subpart UTF-8 decode twins. White-box unit over
+  # src/text/crow_text.cpp: the malformed-family decode table (x F0 90 A,
+  # E0 A0 41, ED A0 80, overlong C0 AF, F4 90 80 80, truncated tails, lead
+  # bytes) is pinned to the CPython 3.11.9 replace-decode vectors recorded
+  # in coder-report-u4a-qwen38flash.md section 5.5, so the native and the
+  # committed native<->Python differential share one twin table.
+  add_executable(crow_text_malformed_tests
+      src/text_malformed.cpp
+      src/support.cpp
+      src/test_framework.cpp
+      ${CROW_SOURCE_ROOT}/src/text/crow_text.cpp)
+  crow_apply_compile_options(crow_text_malformed_tests)
+  crow_apply_platform_definitions(crow_text_malformed_tests)
+  target_include_directories(crow_text_malformed_tests PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CROW_SOURCE_ROOT}/src")
+  target_compile_features(crow_text_malformed_tests PRIVATE cxx_std_20)
+  add_test(NAME native_text_malformed COMMAND crow_text_malformed_tests)
+  set_tests_properties(native_text_malformed PROPERTIES
+      TIMEOUT 60 LABELS "product;native_text_malformed;surface_product")
 endif()
 
 message(STATUS "native_tests: crow under test = ${CROW_TEST_UNDER_TEST}")

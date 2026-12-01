@@ -399,5 +399,41 @@ class ExitCodeTests(CLITestBase):
         self.assertEqual(out["status"], "error")
 
 
+# ---------------------------------------------------------------------------
+# U3 coverage boundary (R3-05 / R5-01): the retired Python CLI is frozen at
+# the eight oracle admin actions and must reject the native-only `coverage`
+# action as unknown. IMPLEMENTATION_PLAN v3:69; relocated into this tracked
+# file under R5-01 (the tests/ tree is git-ignored for NEW files, so a new
+# test module would never reach a clean checkout).
+# ---------------------------------------------------------------------------
+
+FROZEN_ADMIN_ACTIONS = ["diagnostics", "drift", "prompt", "backup",
+                        "evolve", "project_info", "delete", "purge"]
+COVERAGE_SCHEMA = "crow-language-coverage/1"
+
+
+class CoverageBoundaryCliTests(CLITestBase):
+    def test_admin_actions_tuple_frozen(self):
+        sys.path.insert(0, CORE_DIR)
+        try:
+            import crow_cli
+            self.assertEqual(list(crow_cli.ADMIN_ACTIONS),
+                             FROZEN_ADMIN_ACTIONS)
+        finally:
+            sys.path.remove(CORE_DIR)
+            sys.modules.pop("crow_cli", None)
+
+    def test_cli_rejects_coverage_as_unknown_choice(self):
+        r = self.run_cli(["admin", "--action", "coverage"])
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn(COVERAGE_SCHEMA, r.stdout)
+
+    def test_cli_rejects_coverage_with_args(self):
+        r = self.run_cli(["admin", "--action", "coverage",
+                          "--args", "{}"])
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn(COVERAGE_SCHEMA, r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

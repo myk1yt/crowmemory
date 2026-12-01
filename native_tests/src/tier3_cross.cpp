@@ -93,6 +93,617 @@ CT_TEST("tier3.fixtures.manifest_matches", "tier3", "1",
           }
         })
 
+// -- generated C++ coverage artifacts (U2, R4-07 / R4-23) ------------------
+//
+// MANIFEST.sha256 can only reach files under native_tests/fixtures/, so the two
+// generated C++ artifacts that live in src/platform carry their digests in the
+// fixture-side record coverage_inputs/generated-artifacts.json. This test closes
+// that gap natively: no Python and no network, only the suite's own SHA-256.
+//
+// R4-23: the record is trusted with a repository path, so the path is matched
+// against the two exact expected repo-relative strings and every other spelling
+// - traversal, absolute (POSIX, drive-letter, UNC), backslash, `.`/`//`/trailing
+// segment variants, control characters, and substitution to another real
+// repository file - is refused BEFORE the repo root is joined. Substring
+// filename checks are not sufficient: they let `../../src/...`,
+// `src/platform/../platform/...` and `C:\...` all "contain" the expected name.
+// The tamper legs prove the comparison and the path gate are both live, which is
+// the part a generator cannot certify about its own output.
+
+namespace {
+
+// Repo root, derived the same way multilingual_migration.cpp derives it.
+ct::fs::path u2_repo_root() {
+  return ct::path_from_utf8(CT_FIXTURE_DIR).parent_path().parent_path();
+}
+
+// The only paths the record may name, exactly and in this order. The first two
+// are this unit's own generated coverage artifacts; the last two are the U4a-data
+// Unicode authority pair that the coverage evidence is now measured against
+// (R4-10), recorded in coder-report-u4a-data-mimov26pro.md section 15. They live
+// outside native_tests/fixtures/, so MANIFEST.sha256 cannot reach them and this
+// fixture-side record is their established home.
+constexpr std::size_t kU2PinCount = 4;
+constexpr const char* kU2ExpectedPins[kU2PinCount] = {
+    "src/platform/crow_locale_data.hpp",
+    "src/platform/generated/crow_cldr_locales.inc",
+    "src/text/crow_unicode_data.hpp",
+    "core/crow_unicode_data.py"};
+
+bool u2_is_hex64(const std::string& s) {
+  if (s.size() != 64) return false;
+  for (char c : s) {
+    const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    if (!ok) return false;
+  }
+  return true;
+}
+
+// Exact repo-relative path gate. Returns nullptr only for one of the two
+// expected strings; otherwise a reason carrying a "path/" prefix. Every check
+// here is pure string work: nothing touches the filesystem, which is what
+// "reject absolute paths and `..` before joining to repo root" means.
+const char* u2_pin_path_reject(const std::string& p) {
+  if (p.empty()) return "path/empty";
+  for (const char c : p) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (u < 0x21 || u == 0x7f) return "path/control-or-space";
+  }
+  if (p.find('\\') != std::string::npos) return "path/backslash";
+  if (p.front() == '/') return "path/absolute-posix";
+  if (p.size() >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') ||
+                                       (p[0] >= 'a' && p[0] <= 'z')))
+    return "path/drive-letter";
+  if (p.find(':') != std::string::npos) return "path/colon";
+  std::size_t start = 0;
+  while (start <= p.size()) {
+    const std::size_t slash = p.find('/', start);
+    const std::size_t end = slash == std::string::npos ? p.size() : slash;
+    const std::size_t len = end - start;
+    if (len == 0) return "path/empty-segment";
+    if (len == 1 && p[start] == '.') return "path/dot-segment";
+    if (len == 2 && p[start] == '.' && p[start + 1] == '.')
+      return "path/dotdot-segment";
+    if (slash == std::string::npos) break;
+    start = slash + 1;
+  }
+  for (const char* want : kU2ExpectedPins)
+    if (p == want) return nullptr;
+  return "path/unexpected-path";
+}
+
+struct U2ArtifactPin {
+  std::string path;
+  std::string sha256;
+  long long bytes = -1;
+};
+
+// Defined below with the other string helpers; declared here so the record
+// builder can use it.
+std::string u2_json_escape(const std::string& s);
+
+// Build a record naming exactly kU2PinCount entries, taking each entry's path
+// from `paths` (a null or short vector falls back to the expected path for
+// that slot) and its digest and size from the accepted gate. Controls use
+// this so the pin-count shape check is always satisfied and an assertion
+// really exercises the path gate rather than the shape check.
+std::string u2_build_record(const std::string& registry_sha,
+                            const std::vector<U2ArtifactPin>& pins,
+                            const std::vector<std::string>* paths = nullptr);
+
+struct U2Gate {
+  bool ok = false;
+  std::string reason;
+  std::vector<U2ArtifactPin> pins;
+  std::vector<std::string> bodies;
+  std::string registry_sha;
+};
+
+// The single gate used by the production assertions and by the R4-23 negative
+// controls, so a control can never pass by testing a weaker copy of the logic.
+// All path validation happens in the first loop; the repo-root join only occurs
+// once every pin path is accepted.
+std::string u2_build_record(const std::string& registry_sha,
+                            const std::vector<U2ArtifactPin>& pins,
+                            const std::vector<std::string>* paths) {
+  std::string rec = "{\n";
+  rec += "  \"schema\": \"crow-coverage-input/1\",\n";
+  rec += "  \"generator\": \"scripts/gen_language_coverage.py\",\n";
+  rec += "  \"registry_sha256\": \"" + registry_sha + "\",\n";
+  rec += "  \"artifacts\": [\n";
+  for (std::size_t i = 0; i < kU2PinCount; ++i) {
+    const std::string path = (paths != nullptr && i < paths->size())
+                                 ? (*paths)[i]
+                                 : (i < pins.size() ? pins[i].path
+                                                    : kU2ExpectedPins[i]);
+    const std::string sha = i < pins.size() ? pins[i].sha256
+                                            : std::string(64, 'a');
+    const long long bytes = i < pins.size() ? pins[i].bytes : 1;
+    rec += "    {\"path\": \"" + u2_json_escape(path) + "\", \"sha256\": \"" +
+           sha + "\", \"bytes\": " + std::to_string(bytes) + "}";
+    rec += (i + 1 < kU2PinCount) ? ",\n" : "\n";
+  }
+  return rec + "  ]\n}";
+}
+
+U2Gate u2_gate_record(const std::string& json_text, const std::string& root_str,
+                      bool read_bodies) {
+  U2Gate g;
+  Value doc;
+  try {
+    doc = ct::json::parse(json_text);
+  } catch (const std::exception& e) {
+    g.reason = std::string("record/unparseable: ") + e.what();
+    return g;
+  }
+  if (!doc.is_object()) {
+    g.reason = "record/not-an-object";
+    return g;
+  }
+  if (!doc.has("schema") || !doc.at("schema").is_string() ||
+      doc.at("schema").as_string() != "crow-coverage-input/1") {
+    g.reason = "record/schema";
+    return g;
+  }
+  if (!doc.has("generator") || !doc.at("generator").is_string() ||
+      doc.at("generator").as_string() != "scripts/gen_language_coverage.py") {
+    g.reason = "record/generator";
+    return g;
+  }
+  if (!doc.has("registry_sha256") ||
+      !doc.at("registry_sha256").is_string() ||
+      !u2_is_hex64(doc.at("registry_sha256").as_string())) {
+    g.reason = "record/registry_sha256";
+    return g;
+  }
+  g.registry_sha = doc.at("registry_sha256").as_string();
+  if (!doc.has("artifacts") || !doc.at("artifacts").is_array()) {
+    g.reason = "record/artifacts";
+    return g;
+  }
+  const Value& arr = doc.at("artifacts");
+  if (arr.size() != kU2PinCount) {
+    g.reason = "record/pin-count";
+    return g;
+  }
+
+  for (std::size_t i = 0; i < kU2PinCount; ++i) {
+    const Value& entry = arr[i];
+    if (!entry.is_object() || !entry.has("path") ||
+        !entry.at("path").is_string()) {
+      g.reason = "record/entry-shape";
+      return g;
+    }
+    const std::string path = entry.at("path").as_string();
+    const char* why = u2_pin_path_reject(path);
+    if (why != nullptr) {
+      g.reason = why;  // path reason wins, and no file has been touched yet
+      return g;
+    }
+    if (path != kU2ExpectedPins[i]) {
+      g.reason = "path/pin-order";
+      return g;
+    }
+    if (!entry.has("sha256") || !entry.at("sha256").is_string() ||
+        !u2_is_hex64(entry.at("sha256").as_string())) {
+      g.reason = "record/sha256";
+      return g;
+    }
+    if (!entry.has("bytes") || !entry.at("bytes").is_number() ||
+        entry.at("bytes").as_int() <= 0) {
+      g.reason = "record/bytes";
+      return g;
+    }
+    g.pins.push_back({path, entry.at("sha256").as_string(),
+                      entry.at("bytes").as_int()});
+  }
+
+  const ct::fs::path root = ct::path_from_utf8(root_str);
+  for (std::size_t i = 0; i < g.pins.size(); ++i) {
+    const ct::fs::path file = root / ct::path_from_utf8(g.pins[i].path);
+    if (!ct::file_exists(file)) {
+      g.reason = "file/missing:" + g.pins[i].path;
+      g.pins.clear();
+      return g;
+    }
+    if (!read_bodies) continue;
+    std::string body;
+    try {
+      body = ct::read_file(file);
+    } catch (const std::exception& e) {
+      g.reason = std::string("file/read: ") + e.what();
+      g.pins.clear();
+      return g;
+    }
+    if (ct::sha256_hex(body) != g.pins[i].sha256) {
+      g.reason = "digest/mismatch:" + g.pins[i].path;
+      g.pins.clear();
+      return g;
+    }
+    if (static_cast<long long>(body.size()) != g.pins[i].bytes) {
+      g.reason = "digest/size:" + g.pins[i].path;
+      g.pins.clear();
+      return g;
+    }
+    // R4-11: the -text pin makes the checkout form byte-exact LF.
+    if (body.find('\r') != std::string::npos) {
+      g.reason = "digest/crlf:" + g.pins[i].path;
+      g.pins.clear();
+      return g;
+    }
+    g.bodies.push_back(std::move(body));
+  }
+  g.ok = true;
+  return g;
+}
+
+// JSON string escaping, so a backslash case survives re-parsing of the tampered
+// record and reaches the path gate instead of failing the JSON parser.
+std::string u2_json_escape(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() + 4);
+  for (char c : s) {
+    if (c == '\\') out += "\\\\";
+    else if (c == '"') out += "\\\"";
+    else out += c;
+  }
+  return out;
+}
+
+}  // namespace
+
+CT_TEST("tier3.u2.generated_artifact_hashes_match", "tier3", "U2",
+        "the generated C++ coverage artifacts re-hash to the digests recorded "
+        "in coverage_inputs/generated-artifacts.json, the record itself is "
+        "manifest-pinned, and a tampered byte is detected", {
+          const ct::fs::path fixtures = ct::path_from_utf8(CT_FIXTURE_DIR);
+          const ct::fs::path record =
+              fixtures / "universal" / "coverage_inputs" /
+              "generated-artifacts.json";
+          CT_TRUE(ct::file_exists(record));
+
+          // The record must be one of the manifest's own pins, or a swapped
+          // record could vouch for tampered artifacts.
+          {
+            const std::vector<std::string> lines =
+                ct::split_lines(ct::read_file(fixtures / "MANIFEST.sha256"));
+            const std::string rel = "universal/coverage_inputs/generated-"
+                                    "artifacts.json";
+            bool pinned = false;
+            for (const auto& line : lines) {
+              if (ct::starts_with(ct::trim(line), "#") ||
+                  ct::trim(line).empty())
+                continue;
+              const std::vector<std::string> parts = ct::split_whitespace(line);
+              CT_EQ(parts.size(), std::size_t(2));
+              if (parts[1] == rel) {
+                pinned = true;
+                CT_EQ(ct::sha256_file(record), parts[0]);
+              }
+            }
+            CT_TRUE(pinned);
+          }
+
+          {
+            std::string listed;
+            for (const char* pin : kU2ExpectedPins)
+              listed += (listed.empty() ? "" : " | ") + std::string(pin);
+            ctx.report("u2 expected pins (" +
+                       std::to_string(kU2PinCount) + "): " + listed);
+          }
+
+          // ---- production gate on the shipped record ----
+          const std::string record_text = ct::read_file(record);
+          const std::string root_str = ct::path_to_utf8(u2_repo_root());
+          const U2Gate gate = u2_gate_record(record_text, root_str, true);
+          if (!gate.ok) CT_FAIL("record rejected: " + gate.reason);
+          CT_EQ(gate.pins.size(), kU2PinCount);
+          // Exact expected repo-relative paths, in order, not substrings.
+          for (std::size_t i = 0; i < gate.pins.size(); ++i)
+            CT_EQ(gate.pins[i].path, std::string(kU2ExpectedPins[i]));
+
+          // The bound registry digest must equal the fixture registry's own
+          // hash, so a header cannot be pinned while the JSON is swapped.
+          CT_EQ(ct::sha256_file(fixtures / "universal" /
+                                "coverage_evidence.json"),
+                gate.registry_sha);
+
+          // R4-10/R7-01: the authority pair must be in the record, in order,
+          // with the digests U4a-data's current emission produces. R7-01
+          // rotated both (singleton canonical decompositions became real
+          // tuples), so these literals are the post-rotation values re-read by
+          // `python scripts/gen_language_coverage.py --record-authority-pins`
+          // and printed by `python scripts/gen_crow_unicode_data.py --verify`.
+          // The header is the classifier the coverage evidence is measured
+          // against, so a silent swap here would change what "shipped" means
+          // without any other file moving; a stale literal here fails this
+          // CT_EQ rather than passing on a self-consistent but wrong pair.
+          {
+            CT_EQ(gate.pins[2].path,
+                  std::string("src/text/crow_unicode_data.hpp"));
+            CT_EQ(gate.pins[3].path, std::string("core/crow_unicode_data.py"));
+            CT_EQ(gate.pins[2].sha256,
+                  std::string("40b707cd8be10443b976ecaee675c09bc13db727017f38"
+                              "d87f89a03de2ffc01c"));
+            CT_EQ(gate.pins[3].sha256,
+                  std::string("3d4778eef93173840e5951b94563e8fde21c79deb08a4c"
+                              "b1ab1da6a02d9919fb"));
+            CT_EQ(gate.pins[2].bytes, 225973LL);
+            CT_EQ(gate.pins[3].bytes, 192194LL);
+            // The authority header must actually be the one the tokenizer
+            // reads: it declares its Unicode version and its R4-10 anchor.
+            const std::string authority = gate.bodies[2];
+            CT_TRUE(ct::contains(authority, "// unicode-version: 18.0.0"));
+            CT_TRUE(ct::contains(authority, "crow-unicode-data/1"));
+            CT_TRUE(ct::contains(authority, "sunuwar_letters_assigned"));
+            CT_TRUE(ct::contains(authority,
+                                 "static_assert(sunuwar_letters_assigned())"));
+            // and the python twin carries the same version marker
+            CT_TRUE(ct::contains(gate.bodies[3], "18.0.0"));
+            // R7-01 signature: the twin emits real tuple bodies, so a singleton
+            // canonical decomposition reads as `(0xCP, (0xSEQ,))` with the inner
+            // trailing comma. A regression to `(0x02B9)` (a parenthesised int)
+            // breaks the Python NFC path with a TypeError, and is caught here as
+            // well as by the generator's parity gate.
+            CT_TRUE(ct::contains(gate.bodies[3], "(0x0374, (0x02B9,))"));
+            CT_TRUE(ct::contains(gate.bodies[3], "(0x2126, (0x03A9,))"));
+          }
+
+          // ---- digest tamper controls (unchanged intent, now via the gate) ----
+          for (std::size_t i = 0; i < gate.pins.size(); ++i) {
+            std::string tampered = gate.bodies[i];
+            CT_TRUE(!tampered.empty());
+            tampered[tampered.size() / 2] =
+                static_cast<char>(tampered[tampered.size() / 2] ^ 0x20);
+            CT_NE(ct::sha256_hex(tampered), gate.pins[i].sha256);
+            const ct::fs::path tmp =
+                ctx.scratch_file("u2_artifact_tampered_" + std::to_string(i));
+            ct::write_file(tmp, tampered);
+            CT_EQ(ct::file_size(tmp), tampered.size());
+            CT_NE(ct::sha256_file(tmp), gate.pins[i].sha256);
+            std::string crlf = ct::replace_all(gate.bodies[i], "\n", "\r\n");
+            if (crlf != gate.bodies[i])
+              CT_NE(ct::sha256_hex(crlf), gate.pins[i].sha256);
+            // The gate must also refuse a record that vouches for tampered
+            // bytes, not merely expose the mismatch to the caller.
+            std::string bogus = ct::replace_all(
+                record_text, gate.pins[i].sha256,
+                std::string(64, 'a'));
+            const U2Gate bad = u2_gate_record(bogus, root_str, true);
+            CT_FALSE(bad.ok);
+            CT_TRUE(ct::starts_with(bad.reason, "digest/"));
+          }
+
+          // ---- R4-23: path negative controls, asserted on the reason ----
+          struct PathCase {
+            const char* path;
+            const char* reason;
+          };
+          std::vector<PathCase> cases;
+          cases.push_back({"../src/platform/crow_locale_data.hpp",
+                           "path/dotdot-segment"});
+          cases.push_back({"src/platform/../../evil.hpp",
+                           "path/dotdot-segment"});
+          cases.push_back({"src/platform/../platform/crow_locale_data.hpp",
+                           "path/dotdot-segment"});
+          cases.push_back({"src/platform/generated/../crow_cldr_locales.inc",
+                           "path/dotdot-segment"});
+          cases.push_back({"../crow_locale_data.hpp", "path/dotdot-segment"});
+          cases.push_back({"/src/platform/crow_locale_data.hpp",
+                           "path/absolute-posix"});
+          cases.push_back({"//src/platform/crow_locale_data.hpp",
+                           "path/absolute-posix"});
+          cases.push_back({"src:platform/crow_locale_data.hpp",
+                           "path/colon"});
+          cases.push_back({"C:/other/repo/src/platform/crow_locale_data.hpp",
+                           "path/drive-letter"});
+          cases.push_back({"c:\\repo\\src\\platform\\crow_locale_data.hpp",
+                           "path/backslash"});
+          cases.push_back({"src\\platform\\crow_locale_data.hpp",
+                           "path/backslash"});
+          cases.push_back({"\\\\server\\share\\crow_locale_data.hpp",
+                           "path/backslash"});
+          cases.push_back({"src/platform/./crow_locale_data.hpp",
+                           "path/dot-segment"});
+          cases.push_back({"src//platform/crow_locale_data.hpp",
+                           "path/empty-segment"});
+          cases.push_back({"src/platform/crow_locale_data.hpp/",
+                           "path/empty-segment"});
+          cases.push_back({"", "path/empty"});
+          // Alternate spellings and substitutions, including real repository
+          // files that a substring check would happily wave through.
+          cases.push_back({"SRC/platform/crow_locale_data.hpp",
+                           "path/unexpected-path"});
+          cases.push_back({"src/Platform/crow_locale_data.hpp",
+                           "path/unexpected-path"});
+          cases.push_back({"./src/platform/crow_locale_data.hpp",
+                           "path/dot-segment"});
+          cases.push_back({"xsrc/platform/crow_locale_data.hpp",
+                           "path/unexpected-path"});
+          cases.push_back({"src/platform/crow_locale_data.hpp.bak",
+                           "path/unexpected-path"});
+          cases.push_back({"../src/platform/crow_locale_data.hpp ",
+                           "path/control-or-space"});
+          cases.push_back({"src/platform/crow_locale.cpp",
+                           "path/unexpected-path"});
+          cases.push_back({"src/db/crow_db.cpp", "path/unexpected-path"});
+          cases.push_back({"CMakeLists.txt", "path/unexpected-path"});
+          cases.push_back({"native_tests/fixtures/universal/coverage_evidence.json",
+                           "path/unexpected-path"});
+          cases.push_back({"src/platform/generated/crow_cldr_locales.inc",
+                           nullptr} /* valid, position 1 */);
+          // The U4a-data authority pair (positions 2 and 3) are equally exact.
+          cases.push_back({"src/text/crow_unicode_data.hpp",
+                           nullptr} /* valid, position 2 */);
+          cases.push_back({"core/crow_unicode_data.py",
+                           nullptr} /* valid, position 3 */);
+          cases.push_back({"src/text/crow_unicode_data.hpp.bak",
+                           "path/unexpected-path"});
+          cases.push_back({"../core/crow_unicode_data.py",
+                           "path/dotdot-segment"});
+          cases.push_back({"/core/crow_unicode_data.py",
+                           "path/absolute-posix"});
+          cases.push_back({"core\\crow_unicode_data.py",
+                           "path/backslash"});
+          ctx.report("u2 r4-23 path controls: " + std::to_string(cases.size()) +
+                     " cases (traversal/absolute/drive/unc/backslash/dot/"
+                     "empty/control/substitution + 3 valid)");
+          for (const PathCase& c : cases) {
+            const char* why = u2_pin_path_reject(c.path);
+            if (c.reason == nullptr) {
+              if (why != nullptr) CT_FAIL(std::string("valid path rejected: ") +
+                                          c.path + " -> " + why);
+              continue;
+            }
+            if (why == nullptr)
+              CT_FAIL(std::string("path accepted: ") + c.path);
+            CT_EQ(std::string(why), std::string(c.reason));
+            // And the whole-record gate refuses with the same reason in every
+            // slot, proving the rejection happens inside the path check rather
+            // than by accident later (the file behind the substituted path
+            // exists for the authority pair and the coverage artifacts).
+            for (std::size_t slot = 0; slot < kU2PinCount; ++slot) {
+              std::vector<std::string> paths;
+              for (std::size_t k = 0; k < kU2PinCount; ++k)
+                paths.push_back(k == slot ? c.path
+                                          : kU2ExpectedPins[k]);
+              const std::string swapped =
+                  u2_build_record(gate.registry_sha, gate.pins, &paths);
+              const U2Gate g2 = u2_gate_record(swapped, root_str, true);
+              CT_FALSE(g2.ok);
+              // A case that names another valid pin's path is an ordering
+              // refusal rather than an unexpected-path one; both are path/.
+              if (u2_pin_path_reject(c.path) != nullptr)
+                CT_EQ(g2.reason, std::string(c.reason));
+              else
+                CT_TRUE(ct::starts_with(g2.reason, "path/"));
+            }
+          }
+
+          // Pin order is enforced: the two valid paths swapped are refused.
+          {
+            std::string swapped = record_text;
+            const std::string a = kU2ExpectedPins[0];
+            const std::string b = kU2ExpectedPins[1];
+            CT_TRUE(swapped.find("\"" + a + "\"") != std::string::npos);
+            CT_TRUE(swapped.find("\"" + b + "\"") != std::string::npos);
+            swapped = ct::replace_all(swapped, a, "@@A@@");
+            swapped = ct::replace_all(swapped, b, a);
+            swapped = ct::replace_all(swapped, "@@A@@", b);
+            const U2Gate g3 = u2_gate_record(swapped, root_str, true);
+            CT_FALSE(g3.ok);
+            CT_EQ(g3.reason, std::string("path/pin-order"));
+          }
+
+          // A reordered record that stays fully self-consistent - each entry
+          // names one of the two valid paths together with that path's own
+          // correct digest and size - must still be refused, and refused by the
+          // path gate. This is what makes "the two exact paths in this order"
+          // stronger than a membership test: the refusal cannot be an accident of
+          // a mismatched digest or a missing file.
+          {
+            std::string rec = std::string("{\n") +
+                "  \"schema\": \"crow-coverage-input/1\",\n" +
+                "  \"generator\": \"scripts/gen_language_coverage.py\",\n" +
+                "  \"registry_sha256\": \"" + gate.registry_sha + "\",\n" +
+                "  \"artifacts\": [\n";
+            for (std::size_t k = 0; k < kU2PinCount; ++k) {
+              const U2ArtifactPin& src = gate.pins[kU2PinCount - 1 - k];
+              rec += "    {\"path\": \"" + src.path + "\", \"sha256\": \"" +
+                     src.sha256 + "\", \"bytes\": " +
+                     std::to_string(src.bytes) + "}";
+              rec += (k + 1 < kU2PinCount) ? ",\n" : "\n";
+            }
+            rec += "  ]\n}";
+            const U2Gate reordered = u2_gate_record(rec, root_str, true);
+            CT_FALSE(reordered.ok);
+            CT_EQ(reordered.reason, std::string("path/pin-order"));
+          }
+
+          // Same real file, hostile spelling. For every spelling below the target
+          // exists under the repo root and hashes to the pinned digest, so a
+          // refusal proves the path gate - not file existence and not the digest
+          // comparison - is doing the work, and that it runs before the join.
+          {
+            const std::string real0(kU2ExpectedPins[0]);
+            const std::string root_fwd =
+                ct::replace_all(root_str, "\\", "/");
+            std::vector<std::string> spellings;
+            spellings.push_back("./" + real0);
+            spellings.push_back("src/./platform/crow_locale_data.hpp");
+            spellings.push_back(
+                "src/platform/generated/../crow_locale_data.hpp");
+            spellings.push_back(root_str + "/" + real0);
+            spellings.push_back(root_fwd + "/" + real0);
+            spellings.push_back(std::string("/") + real0);
+            spellings.push_back(ct::replace_all(real0, "/", "\\"));
+            spellings.push_back(root_str + "\\" +
+                                ct::replace_all(real0, "/", "\\"));
+            // Positive control: the plain relative path resolves and matches, so
+            // the refusals below cannot be blamed on a broken root.
+            {
+              const ct::fs::path joined =
+                  u2_repo_root() / ct::path_from_utf8(real0);
+              CT_TRUE(ct::file_exists(joined));
+              CT_EQ(ct::sha256_file(joined), gate.pins[0].sha256);
+            }
+            for (const std::string& spelling : spellings) {
+              const char* why = u2_pin_path_reject(spelling);
+              if (why == nullptr) CT_FAIL("spelling accepted: " + spelling);
+              CT_TRUE(ct::starts_with(std::string(why), "path/"));
+              // Only slot 0 changes; every other entry stays the expected
+              // path with its own correct digest, so the refusal can only
+              // come from the path gate.
+              std::vector<std::string> paths;
+              paths.push_back(spelling);
+              for (std::size_t k = 1; k < kU2PinCount; ++k)
+                paths.push_back(kU2ExpectedPins[k]);
+              const std::string rec =
+                  u2_build_record(gate.registry_sha, gate.pins, &paths);
+              const U2Gate g = u2_gate_record(rec, root_str, true);
+              CT_FALSE(g.ok);
+              CT_EQ(g.reason, std::string(why));
+            }
+          }
+
+          // Record-shape controls: a trimmed or padded pin list is refused.
+          {
+            const std::size_t cut =
+                record_text.rfind("},", record_text.find(kU2ExpectedPins[1]));
+            CT_TRUE(cut != std::string::npos);
+            std::string one = record_text.substr(0, cut + 1) + "]}";
+            const U2Gate g4 = u2_gate_record(one, root_str, true);
+            CT_FALSE(g4.ok);
+            CT_EQ(g4.reason, std::string("record/pin-count"));
+
+            std::string three = record_text;
+            const std::string tail = std::string("    {\"path\": \"") +
+                                     kU2ExpectedPins[0] + "\", \"sha256\": \"" +
+                                     gate.pins[0].sha256 + "\", \"bytes\": " +
+                                     std::to_string(gate.pins[0].bytes) +
+                                     ", \"line_endings\": \"LF\"}";
+            const std::size_t close = three.rfind("]");
+            CT_TRUE(close != std::string::npos);
+            three = three.substr(0, close) + ",\n" + tail + "\n" +
+                    three.substr(close);
+            const U2Gate g5 = u2_gate_record(three, root_str, true);
+            CT_FALSE(g5.ok);
+            CT_EQ(g5.reason, std::string("record/pin-count"));
+          }
+
+          // The path gate is not a blanket refusal: with valid paths and a root
+          // that lacks the files, the join really happens and the reason is a
+          // file lookup, not a path rejection.
+          {
+            const ct::fs::path empty_root =
+                ctx.scratch_dir("u2_missing_root");
+            const U2Gate g6 =
+                u2_gate_record(record_text, ct::path_to_utf8(empty_root), true);
+            CT_FALSE(g6.ok);
+            CT_TRUE(ct::starts_with(g6.reason, "file/missing:"));
+          }
+        })
+
 // -- legacy database -------------------------------------------------------
 
 CT_TEST("tier3.legacy_db.reads_v2_0_and_stops_writing", "tier3", "1",

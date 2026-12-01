@@ -5,6 +5,36 @@ All notable changes to Crow Memory will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — product-first completion closure (2026-12-01)
+
+Product completion is now gated on durable partner utility, exact recall, no fabrication, performance, install, migration and recovery. The infeasible universal-semantic benchmark is preserved as a separate research track instead of blocking delivery. **No semantic quality is claimed:** the pre-registered floors remain unmet and both frozen floor tests stay red.
+
+### Added
+- **Inflectional bridging channel** (`src/db/crow_recall.cpp`): a deterministic ASCII suffix fold (`ies->y`, `es->e`, `ing`/`ed` with doubled-consonant collapse, trailing `s`) is applied only to rows with **zero exact word overlap** with the query, scored `0.5 * stem_cosine + 0.5 * in-process BM25 rank`. Content-term policy holds on both sides (>= 4 code points, not a pure digit run), folded stems are cached per row blob, and a bridged row below the 0.35 cutoff keeps its zero-overlap 0.0 candidate value. No dictionary, no stemming library, no cross-language bridging, no threshold change, no scenario special-casing.
+- **Partner-utility measurement harness** (`scripts/partner_utility/scenarios.json` 37 synthetic scenarios, `scripts/partner_utility/eval_partner_utility.py` black-box driver, `PartnerUtilityGateTests` in `tests/test_recall_precision.py`): real binary, isolated temp `CROW_HOME` per scenario, no real memory, no network. Covers all 8 registers, 6 fresh-process continuity chains, 2 no-fabrication negative controls and AVOID rendering on negative rows.
+- **Product/research test surfaces** (`native_tests/src/test_framework.hpp`, `native_tests/src/main.cpp`, `native_tests/CMakeLists.txt`): every native registration carries a `product` or `research` surface, `--surface all|product|research` selects them, 18 product and 2 research CTest entries with `product`/`research` labels, and the U5 pytest classes carry `@pytest.mark.research`. No test was deleted, skipped or weakened, and the performance thresholds are unchanged.
+
+### Changed
+- **Partner utility (synthetic, `CROW_NO_MODEL=1`):** surface rate rose **34/37 (91.9%) -> 36/37 (97.3%)** and strict query-match rose **28/37 (75.7%) -> 32/37 (86.5%)**, with zero scenario regressions, no-fabrication 2/2, AVOID-render 0 failures and deterministic re-runs. The single remaining miss is `bg-04`, a Korean cross-lingual probe, which no lexical rule can bridge. These are synthetic-fixture numbers, not real-user generalization.
+- **Semantic baselines are now measured, not remembered:** the product no-regression checks print the live values **paraphrase 10/75** and **cross-language 28/75** and assert only `>= 8/75` and `>= 28/75`. The research quality floors **68/75 and 60/75 remain UNMET** at the same measured values and their tests stay red. The 10/75 does not become a pass claim for the 68/75 gate; the retained frozen product floor stays 8/75.
+
+### Migration and compatibility disclosure (U4a tokenizer generation)
+- **`tokenizer_version` advanced `"2"` -> `"3"`** for the U4a grapheme-cluster lexical tokenizer. A home stamped `"2"` (the retired T1 multilingual tokenizer) is **migratable**: its token blobs are re-derivable from `key_text` + `value_text`, so they are rewritten to `"3"` atomically, model-independently, with the same bounded retries, crash rollback and `migration_pending` behaviour as any token migration. Hooks may perform it alone; `CROW_BRAIN=0` and missing models do not block it; texts, polarity and importance are untouched.
+- **Foreign token ledgers are left untouched.** Any other present value (`"1"`, `"4"`, `"v9"`, garbage) or a non-TEXT storage class (INTEGER `3`, REAL `2.0`, BLOB) means the home belongs to a different or newer build. Stored bytes are never guessed over, open maintenance returns before reconciliation, the vector-migration surfaces refuse with `{"status":"foreign","reason":"foreign-token-ledger"}`, and **the neural (semantic) channel stays dark while lexical recall and hooks keep working** (exit 0). Re-embedding a foreign home would rewrite every vector and delete `register_state`, `synapses` and `entry_evolve_hits`, which is why it is refused rather than attempted.
+- **Restore self-heal.** After a successful `backup recover` (which replaces every page), one all-or-nothing transaction re-applies any missing columns (`tokens`, `key_vec`, `val_vec`, `surprise`) and objects (`memories_fts`, `entry_evolve_hits`, `synapses`, `register_state`, `brain_meta`, register index), re-indexing FTS only when its table was absent. On a current-era backup every statement is a no-op. Read caches are invalidated before the heal, so a long-lived session cannot serve pre-restore snapshots even when the heal throws.
+
+### Fixed
+- **CMake tier helper label defect:** the helper hard-coded the `product` label, so `ctest -L product` wrongly selected the two research entries. It now uses the entry's own surface; CTest JSON registration verifies 18/2.
+- **Three U5 pytest fixture `AttributeError: no attribute 'oracle'` failures:** the missing `self.oracle` initialization was added. These were test-fixture repairs, not corpus or oracle repairs; the remaining U5 corpus/validator failures are untouched.
+
+### Known product-gate status (not a pass)
+- Two `tier4` performance budgets are red on the current development host under load (cold median 28.71 ms vs <25, warm p95 6.02 ms vs <5). Both reproduce identically on the pre-change binary, and the same binary met the budgets on a quiet host (cold median 15.98 ms / p95 18.52 ms, warm p95 4.446 ms). Thresholds were not widened; the reds are recorded as environmental.
+- Research surface reds are intentional and named: semantic paraphrase 10/75 vs 68/75 and cross-language 28/75 vs 60/75, the two `--deep` unimplemented-contract pins, and the U5 corpus/oracle/validator failures.
+
+### Deferred to the research track (not a completion gate)
+- The U5 30-language x 4-split x n=200 corpus benchmark is frozen, not deleted. Its artifacts stay byte-identical and pinned; its failure remains published.
+- No schema, token or vector migration was performed **by this closure**, and no existing memory row was rewritten. The U4a `tokenizer_version` `"2"` -> `"3"` generation change is a separate, earlier landed migration; it is disclosed above, not introduced here.
+
 ## [1.5.0] — 2026-11-24
 
 > The v1.5.0 git tag points at this serverless release; the 2026-09-02 MCP-server milestone below was never published as a GitHub release.
@@ -176,12 +206,12 @@ Released as work on the 1.5.0 line after the native rewrite. No corpus, threshol
 |---|---|---|---|
 | Exact same-word recall | 75/75 | 5/5 in every language | met |
 | Unrelated/hard-negative precision | 39/39 | >=95%, no fabricated nonempty fallback | met |
-| Same-language paraphrase (Top-3) | 8/75 | >=68/75 aggregate, >=4/5 per language | **unmet** |
+| Same-language paraphrase (Top-3) | 10/75 (was 8/75 at the 2026-11-28 measurement; 8/75 is retained only as the product no-regression floor) | >=68/75 aggregate, >=4/5 per language | **unmet** |
 | Cross-language semantic recall (Top-3) | 28/75 | >=60/75 aggregate, >=3/5 per language | **unmet** |
 | Reference tokenizer IDs | 100% parity within the 1024-piece cap | 100%, zero [UNK] on the corpus | met |
 | Reference vectors | cosine >= 0.9999 | >= 0.9999 | met |
 
-The paraphrase and cross-language floors remain **unmet and unwaived**; the two frozen floor tests stay red and no unconditional completion is claimed. The model class is the binding limit: static mean pooling cannot model word order, negation or contextual sense (Arabic cross-language measured 0/5 under every static signal). Note on superseded numbers: an earlier aggregate of 13/75 paraphrase is inconsistent with its own per-language tables and is superseded by the live-binary 8/75; the previously recorded live-binary 7/75 (paraphrase) / 27/75 (cross-language) is likewise superseded by the 2026-11-28 final blind-QA live measurement of 8/75 and 28/75 (each +1 borderline hit; verdict unchanged). Prior contextual-model "at gate" numbers were derived with an oracle τ from evaluation negatives and are superseded too.
+The paraphrase and cross-language floors remain **unmet and unwaived**; the two frozen floor tests stay red and no unconditional completion is claimed. The model class is the binding limit: static mean pooling cannot model word order, negation or contextual sense (Arabic cross-language measured 0/5 under every static signal). Note on superseded numbers: an earlier aggregate of 13/75 paraphrase is inconsistent with its own per-language tables and is superseded by the live-binary 8/75; the previously recorded live-binary 7/75 (paraphrase) / 27/75 (cross-language) is likewise superseded by the 2026-11-28 final blind-QA live measurement of 8/75 and 28/75 (each +1 borderline hit; verdict unchanged). Those 2026-11-28 values are themselves superseded as *measurements* by the 2026-12-01 run below; 8/75 survives only as the frozen product no-regression floor. Prior contextual-model "at gate" numbers were derived with an oracle τ from evaluation negatives and are superseded too. **Current measured values:** the 2026-12-01 product-first re-run measured paraphrase **10/75** and cross-language **28/75** against the same floors, and both floors remain unmet (see the `[Unreleased]` entry above and `CROW_MEMORY_ARCHITECTURE.md` §2.18).
 
 #### Remedy evidence (contextual encoders measured and rejected)
 

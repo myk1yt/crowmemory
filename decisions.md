@@ -122,3 +122,60 @@ The user set `builder_models = [ "MiMo/mimo-v2.6-pro", "kimi-gw/k3.1-low" ]` for
 ## 2026-11-28 — Final runtime QA PASS accepted; semantic floors remain UNMET (distinct verdicts)
 
 The independent final blind-QA run (`docs/261127_0001_session_multilingual-recall/blind-qa-report-final.md`, 13:05-13:45) was accepted as the completion gate for runtime/build/security quality: clean configure with the fail-closed model-hash gate, Release build 116/116, native 227/229 cases in 16/16 entries (sole red entry `native_tier3_cross_scenarios`, 42/44, failures exactly the two frozen semantic floors), Python 494/494, all nine live scenario groups pass (9/9 exact multilingual recall, 6/6 hard negatives, R5 parity replicas exact, hooks 4/4 fail-open, MCP 5/5, install manifest 11/11 + idempotent, security refusals 4/4, oversized query bounded, audit 8/8 lines, heal rollback exact). Perf on a verified-quiet host (<=25% total CPU): multilingual cold 15.98/18.52 ms, English cold 19.13/23.00 ms, warm p95 4.446/4.018 ms, all within frozen budgets; warm breaches of 5.57-9.29 ms under an external 84-100% CPU load were recorded and explicitly not certified. Two verdicts are kept distinct: runtime QA = PASS (accepted); semantic product quality = UNMET, live-measured paraphrase 8/75 and cross-language 28/75 vs frozen floors 68/75 and 60/75, reported not waived. The live aggregates supersede the previously recorded 7/75 and 27/75 (+1 borderline hit each; verdict unchanged); the two floor tests stay red by design. Documentation was reconciled to these final numbers (README, CHANGELOG, CROW_MEMORY_ARCHITECTURE, docs/PROJECT_CONTEXT, native_tests/TEST_READY, decisions.md); no threshold, floor, corpus or test was weakened. Handed to the orchestrator: a concurrent external process wrote the product's own `memory/` bank at 13:23:51 during QA (foreign OCR-project hints in recall_stats.json; crow.db and system_prompt.md stayed byte-identical); confirm single-agent ownership of `memory/`.
+
+
+## 2026-11-28 — Universal language and semantic completion requested
+
+The user requested continued strengthening until all languages and semantic search quality are addressed. The VP interprets "all languages" as a machine-enumerated Windows locale/script coverage obligation, not a blanket support claim. Each covered locale/script must have black-box lexical evidence, and semantic targets require per-language measurements. Existing floors will not be weakened. Any remaining unverified or capability-bound target must be enumerated explicitly. No push or real-user installation is authorized.
+
+
+## 2026-11-28 — Universal language plan approved after adversarial remediation
+
+Three architecture seats recommended the measured, staged Option B. The first adversarial plan audit rejected missing native surfaces, migration ownership, runtime feasibility and statistical gates. Plan v2 received two approvals and one rejection; v3/v3.1 closed every remaining singleton blocker. Independent dispute verification confirmed all four final blockers were real in earlier text and are now CLOSED. Implementation may begin with spec-blind tests first. Existing default floors remain unchanged; opt-in deep semantics must pass native feasibility and disjoint held-out quality gates. Coverage-only completion is not full semantic completion.
+
+
+## 2026-11-28 — User-requested pause after U0
+
+The user ordered: "이번 에이전트까지만 하고 멈춰줘. 일시정지!!" The U0 spec-blind test-authoring agent completed; no further agent or implementation was started. U0 authored 23 tests (8 green/15 expected red before implementation), build clean, stub falsification 20 failed/3 passed, selftest 7/7, tier1 50/50, six fixtures pinned. Exact resume state is `docs/context/context-handoff-20261128-1633.md`. Resume only on explicit user request.
+
+## 2026-11-28 — Universal task resumed; U0 adjudication and gate
+
+The user explicitly resumed session_ae70d0ab-3885-4fdc-acc4-613a31673fe5 and delegated technical decisions to the VP and specialists. The 2026-11-28 16:33 handoff matched branch main, HEAD 9268679 and the owned working tree exactly; pause lifted. Four blind U0 review seats plus dispute verification confirmed and closed adapter, rung-ladder, U4a-discrimination and foreign-neural-dark test omissions. The retired-Python coverage rejection pin remains assigned to U3/U8 and was not treated as a U0 P1. `CROW_TEST_LOCALES` is accepted as a bounded, non-persisted test/operator adapter with exclusive precedence. Evidence refs are lowercase, cumulative across rungs and lower-evidence-wins. Expected reds were re-derived from 15 to 17 rather than preserved. Qwen stalled twice before edits; MiMo Pro became substitute author. Three rotated re-review seats returned unconditional PASS, P0=0/P1=0. Residual validator/doc nits were closed. U1 and U2 may proceed in parallel on disjoint files. No push, PR, real-user installation or threshold/floor/corpus weakening is authorized.
+
+## 2026-11-28 — Builder rotation updated during universal implementation
+
+The user set `builder_models = [ "alibabacloud/qwen3.8-flash", "MiMo/mimo-v2.6-flash", "kimi-gw/k3.1-low" ]`. Future new builder dispatches restart with qwen3.8-flash. Already-running U1/U2 units resume their existing instances for continuity. MiMo flash is again builder-eligible under the live hint set; reviewer draws still follow live hints, brand exclusions and rotation.
+
+## 2026-11-28 — Builder MiMo Pro restored by user
+
+The user replaced MiMo flash with MiMo pro: `builder_models = [ "alibabacloud/qwen3.8-flash", "MiMo/mimo-v2.6-pro", "kimi-gw/k3.1-low" ]`. Future new builder dispatches restart at qwen, then MiMo pro, then k3.1-low. Existing review seats finish their current units; the failed MiMo-flash R4 security seat is redrawn once on DeepSeek under the shortfall rule. MiMo flash is again excluded by its live `[Don't use]` hint.
+
+## 2026-11-28 — U1/U2 accepted after R4 remediation
+
+U1/U2 blind smoke passed. Review found and fixed strict-UTF-8/privacy journal defects, NLS duplicate pollution, script-case drift, missing Windows POSIX-env fallback, dead dark-build guard, generated-artifact tamper-control and provenance/cache issues. Three final code seats PASS with P0=0/P1=0; three security seats PASS with zero critical/high. The 4096-entry adapter cap test now reaches exactly 4096 using 4200 compact valid tags within the Windows 32767-byte environment limit. The two Sunuwar tokenization gaps remain UNMET and assigned to U4a's shipped-table upgrade; no waiver. U3 may consume the registry read-only.
+
+## 2026-11-28 — U3 accepted; U4a data/tokenizer split and U5 start
+
+Four U3 code seats PASS with P0=0/P1=0 and four security seats PASS with zero critical/high. Coverage now skips neural promotion on both transports and a hash-home remains byte-identical. The nine retired-boundary pins were folded into already-tracked Python files because new tests/ files are ignored; .gitignore was not modified. U4a is split into generated Unicode-data and tokenizer phases to preserve unit bounds; U2 regeneration follows the tokenizer. U5 corpus work starts in parallel and must not reduce the 30-language/n=200 gates if sourcing fails.
+
+## 2026-11-29 — Builder DeepSeek route added by user
+
+The user set `builder_models = [ "alibabacloud/deepseek-v4.1-flash-1017", "MiMo/mimo-v2.6-pro", "kimi-gw/k3.1-low" ]`. Future new builder dispatches restart at this DeepSeek alias, then MiMo Pro, then k3.1-low. Existing U4 remediation instances continue to completion under resume rules. The new alias is reviewer-eligible subject to live brand/author exclusions and rotation.
+
+## 2026-11-29 — U5 corpus re-frozen after review; semantic thresholds unchanged
+
+U5 review proved the original cross panel was language-identification-gameable and global text splits overlapped. The corpus was rebuilt with global text/hub disjointness, English-document cross pools, source-id attribution and opaque sealed case ids; 30 distinct languages and n=200 per cell remain. Nonsemantic language-ID macro R@3 fell from 0.920 to 0.178. Delivered registry now passes a tracked native gate. All previous U6 run files are invalid for selection. The VP retains cross>=0.80, +5pp over bge-m3 and +10pp over production without retuning. Harness integrity must enforce sealed ids, corpus/model identity and the full selection rule before new measurements.
+
+## 2026-11-29 — Builder restriction: qwen excluded by user
+
+The user reiterated the only authorized builder sequence: `alibabacloud/deepseek-v4.1-flash-1017`, `MiMo/mimo-v2.6-pro`, `kimi-gw/k3.1-low`, and explicitly prohibited qwen3.8-flash for future builder work. The already-running qwen foreign-telemetry remediation may finish; no new or resumed qwen builder dispatch follows. Qwen remains eligible for read-only review only when live reviewer rules allow it.
+
+
+## 2026-11-30 — U5 A+C recovery authorized
+
+The user explicitly authorized the VP-recommended A+C path after the exact per-case quota sampler failed 11 consecutive languages. Increase the bounded sampling surplus without weakening oracle/semantic gates, and supplement insufficient languages with additional public corpus sources. The 30-language and n=200-per-cell scope remains fixed. New sources require verified provenance/license, native registry validation, deterministic re-freeze and fresh oracle/model measurements; previous U6 measurements remain invalid.
+
+
+## 2026-12-01 — Product-first completion authorized and selected
+
+The user delegated remaining completion-level and threshold tradeoffs to the VP and asked for end-to-end completion and installation. Three architects independently recommended decoupling the infeasible U5 30x4x200 research benchmark from product completion. Selected Option B: gate on durable cross-session partner utility, exact recall, precision/no-fabrication, performance, easy install, migration and recovery. Keep semantic paraphrase 8/75 and cross-language 28/75 as explicitly UNMET measured capabilities and no-regression baselines, never as claimed passes. U5/U6 deep-encoder work becomes a separate research track. No new schema/vector migration is authorized; preserve all existing memories and create a fresh backup before real installation.

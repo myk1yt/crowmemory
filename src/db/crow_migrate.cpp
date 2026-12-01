@@ -1188,8 +1188,11 @@ struct GenerationSnapshot {
 // fresh writer stores - so a migrated row's blob is byte-identical to a fresh
 // row's blob for the same texts. This alias owns no format of its own and
 // exists only as the migration unit's named call site (the crow_migrate.hpp
-// tokenizer-generation note points here).
-[[nodiscard]] std::string token_blob_v2(std::string_view key_text,
+// tokenizer-generation note points here): the U4a grapheme-cluster tokenizer
+// makes it the v3 blob, and because every fresh ingest, merge and sleep write
+// goes through the same function, the migration can never drift from the
+// writers.
+[[nodiscard]] std::string token_blob_v3(std::string_view key_text,
                                         std::string_view value_text) {
     return text::tokens_blob(key_text, value_text);
 }
@@ -1226,8 +1229,24 @@ void run_open_maintenance(Database& db) {
     //    (bounded hook/install/upgrade paths included) and under
     //    CROW_BRAIN=0 / missing models. Bounded retries, fail-open.
     const json token_report = migrate_token_blobs(db);
-    if (token_report.value("status", std::string()) == "ok") {
+    const std::string token_status =
+        token_report.value("status", std::string());
+    if (token_status == "ok") {
         clear_pending(db);
+    }
+    // R7-05: a Foreign token verdict means the home belongs to a build this
+    // binary does not own (or to a future generation of its own line), so the
+    // ledger says NOTHING about the state stored in it. Neither reconciliation
+    // below is then permitted: re-embedding would rewrite every vector and
+    // wipe the derived neural state (register_state, synapses,
+    // entry_evolve_hits) while stamping this process's encoder identity into
+    // a foreign home, and even the meta-only identity stamps (legacy,
+    // unknown-model) would write an account of a space this build never
+    // verified. Return before any of it, so the bank keeps serving exactly the
+    // bytes its own ledger describes. This is fail-open, not a failure: the
+    // open still answers, the hook still exits 0, and nothing is rewritten.
+    if (token_status == "foreign") {
+        return;
     }
 
     // 2. Vector-space identity reconciliation.
@@ -1326,17 +1345,24 @@ json migrate_token_blobs(Database& db) {
     json report;
     report["kind"] = "token";
 
-    const std::optional<std::string> version =
-        meta_get(db, kBrainMetaTokenizerVersion);
-    if (version.has_value()) {
-        if (*version == kTokenizerVersionCurrent) {
-            report["status"] = "noop";
-            return report;  // second-open no-op: not even a write lock
-        }
-        // A foreign version is never guessed over: it belongs to a newer or
-        // different build. Leave the bank exactly as it is.
+    // The matrix (plan v3 U4b) is decided by the single shared authority in
+    // crow_migrate.hpp: Absent and Migratable ("2") migrate, Canonical ("3")
+    // is a byte-identical no-op, and every other present value is Foreign.
+    // Nothing here parses or tolerates a version, so neither a silent
+    // downgrade to "2" nor a heuristic acceptance of "2.0"/" 2"/"02" exists.
+    const TokenLedger ledger = read_token_ledger(db);
+    if (ledger == TokenLedger::Canonical) {
+        report["status"] = "noop";
+        return report;  // second-open no-op: not even a write lock
+    }
+    if (ledger == TokenLedger::Foreign) {
+        // A foreign version is never guessed over: it belongs to a newer or a
+        // different build. Leave the bank exactly as it is, bytes and marker.
         report["status"] = "foreign";
-        report["version"] = *version;
+        if (const std::optional<std::string> version =
+                meta_get(db, kBrainMetaTokenizerVersion)) {
+            report["version"] = *version;
+        }
         return report;
     }
 
@@ -1365,7 +1391,7 @@ json migrate_token_blobs(Database& db) {
             for (const SqlRow& row : rows) {
                 computed.push_back(
                     {row.get_int("id"),
-                     token_blob_v2(row.get_text("key_text"),
+                     token_blob_v3(row.get_text("key_text"),
                                    row.get_text("value_text"))});
             }
         } catch (...) {
@@ -1423,6 +1449,21 @@ json migrate_token_blobs(Database& db) {
 json migrate_vector_space(Database& db) {
     json report;
     report["kind"] = "vector";
+
+    // R7-05 (defence in depth): open maintenance is gated above, but this
+    // function is also reachable from the explicit promotion surfaces (the CLI
+    // and the stdio server's prepare_neural_space), so the refusal is enforced
+    // here as well. A Foreign token ledger means the home's own account of its
+    // generation is one this build cannot read, and a vector rewrite is the
+    // most destructive operation in the unit: it re-embeds every row and
+    // deletes register_state, synapses and entry_evolve_hits in the same
+    // transaction. Refuse before touching the encoder or a write lock, on the
+    // same single classifier the migration, recall and ingest consult.
+    if (read_token_ledger(db) == TokenLedger::Foreign) {
+        report["status"] = "foreign";
+        report["reason"] = "foreign-token-ledger";
+        return report;
+    }
 
     const brain::Encoder& encoder = brain::shared_encoder();
     if (encoder.backend() == brain::EncoderBackend::Hash) {

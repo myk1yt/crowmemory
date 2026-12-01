@@ -1,0 +1,201 @@
+{
+  "schema": "crow-coverage-evidence-cases/1",
+  "contract": "IMPLEMENTATION_PLAN.md v3: rung is the evidence ceiling; the ladder is cumulative (L(n) implies evidence for all lower rungs); evaluated and gate-passing require n>=200 plus CI evidence refs, otherwise the rung is capped below evaluated; lower rung wins conflicts (competing cells resolve to the lower cell). min_rung is the R3-03 floor: any non-empty evidence proves >= encodable and token: evidence proves >= tokenizable",
+  "ref_grammar": "^[a-z0-9][a-z0-9._:-]{0,62}$",
+  "ref_kinds": {
+    "exemplar": "exemplar:<source-id> main+aux exemplar extraction",
+    "token": "token:<pass-id> bounded nonempty token stream evidence",
+    "model": "model:<artifact-id> pinned model declaration",
+    "eval": "eval:<para|cross>:n<N> evaluation cell with N samples",
+    "ci": "ci:<method> confidence-interval evidence reference",
+    "gate": "gate:pass registered per-language gate pass"
+  },
+  "rung_order": [
+    "enumerated",
+    "encodable",
+    "tokenizable",
+    "model-declared",
+    "evaluated",
+    "gate-passing"
+  ],
+  "cases": [
+    {
+      "id": "no_evidence_enumerated",
+      "evidence": [],
+      "max_rung": "enumerated",
+      "min_rung": "enumerated",
+      "note": "no-evidence locales remain counted and cannot pass"
+    },
+    {
+      "id": "exemplar_only_encodable",
+      "evidence": [
+        "exemplar:cldr-45"
+      ],
+      "max_rung": "encodable",
+      "min_rung": "encodable",
+      "note": "exemplar evidence reaches encodable only (R3-03 floor driver: exemplar: evidence => >= encodable)"
+    },
+    {
+      "id": "token_evidence_tokenizable",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8"
+      ],
+      "max_rung": "tokenizable",
+      "min_rung": "tokenizable",
+      "note": "token stream evidence reaches tokenizable (R3-03 floor driver: token: evidence => >= tokenizable)"
+    },
+    {
+      "id": "model_declared",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "pinned model declaration, no evaluation"
+    },
+    {
+      "id": "eval_n150_caps_below_evaluated",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n150",
+        "eval:cross:n150",
+        "ci:bootstrap95"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "n<200 cells can never claim evaluated"
+    },
+    {
+      "id": "eval_missing_ci_caps_below_evaluated",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n200",
+        "eval:cross:n200"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "n>=200 without CI evidence refs stays capped"
+    },
+    {
+      "id": "eval_single_metric_caps_below_evaluated",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n200",
+        "ci:bootstrap95"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "both para and cross cells are required"
+    },
+    {
+      "id": "eval_without_model_declaration_conflict",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "eval:para:n200",
+        "eval:cross:n200",
+        "ci:bootstrap95"
+      ],
+      "max_rung": "tokenizable",
+      "min_rung": "tokenizable",
+      "note": "lower rung wins conflicts: no model declaration, no evaluated"
+    },
+    {
+      "id": "evaluated_two_metrics_n200_ci",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n200",
+        "eval:cross:n200",
+        "ci:bootstrap95"
+      ],
+      "max_rung": "evaluated",
+      "min_rung": "tokenizable",
+      "note": "n>=200 both cells plus CI evidence refs"
+    },
+    {
+      "id": "gate_passing",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n200",
+        "eval:cross:n200",
+        "ci:bootstrap95",
+        "gate:pass"
+      ],
+      "max_rung": "gate-passing",
+      "min_rung": "tokenizable",
+      "note": "registered gate pass on top of the evaluated evidence"
+    },
+    {
+      "id": "gate_without_eval_caps_below_evaluated",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "gate:pass"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "a gate claim without evaluation evidence is capped"
+    },
+    {
+      "id": "model_without_lower_rungs_caps_at_enumerated",
+      "evidence": [
+        "model:blink-multilingual-64m"
+      ],
+      "max_rung": "enumerated",
+      "min_rung": "encodable",
+      "note": "cumulative ladder: a model declaration without exemplar/token evidence cannot license L3 (floor/ceiling sandwich makes such a list fail loudly in a live document)"
+    },
+    {
+      "id": "token_without_exemplar_caps_at_enumerated",
+      "evidence": [
+        "token:strict-utf8"
+      ],
+      "max_rung": "enumerated",
+      "min_rung": "tokenizable",
+      "note": "cumulative ladder: token evidence without exemplar evidence cannot license L2 (incoherent list fails the live sandwich)"
+    },
+    {
+      "id": "competing_cells_lower_wins",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n300",
+        "eval:para:n150",
+        "eval:cross:n200",
+        "ci:bootstrap95"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "competing para cells resolve to the lower cell (n150), so the n>=200 requirement stays unmet"
+    },
+    {
+      "id": "eval_oversized_n_tail_rejected",
+      "evidence": [
+        "exemplar:cldr-45",
+        "token:strict-utf8",
+        "model:blink-multilingual-64m",
+        "eval:para:n999999999999",
+        "eval:cross:n200",
+        "ci:bootstrap95"
+      ],
+      "max_rung": "model-declared",
+      "min_rung": "tokenizable",
+      "note": "a >9-digit n tail is a rejected ref (bounded parse), never a wrapped integer that fabricates n>=200"
+    }
+  ]
+}

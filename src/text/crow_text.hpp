@@ -106,13 +106,24 @@ struct TwinKey {
 [[nodiscard]] TwinKey twin_key(std::string_view token);
 [[nodiscard]] bool is_near_twin(const TwinKey& key, std::string_view token);
 
-// --- tokenizer (contract S3) ------------------------------------------------
-// Tokenizes the lexical normalization of the text: a maximal run of letters,
-// digits and combining marks is one word, whatever the script, so `café` is a
-// single word and a combining mark joins the word it belongs to; scripts
-// written without inter-word spaces (Hangul, CJK, kana, Thai, Lao, traditional
-// Mongolian, ...) become character unigrams plus adjacent bigrams instead; and
-// punctuation, symbols and whitespace separate tokens. Stopword-free.
+// --- tokenizer (contract S3, U4a grapheme-cluster edition) -------------------
+// Tokenizes the lexical normalization of the text. A maximal run of letters,
+// digits, combining marks and the format-linked Cf policy set (U+200C ZWNJ,
+// U+200D ZWJ) is one word, whatever the script, so `café` is a single word, a
+// combining mark joins the word it belongs to, and a Persian word written with
+// ZWNJ stays one word. A linked Cf inside a word also publishes the cluster
+// sub-runs it splits, the Cf glued to the cluster it terminates, so an intact
+// sub-run of a row word matches while a sub-run torn off inside a
+// base+combining cluster (or a Cf without its left base) is a different token
+// and can never fabricate a match. Every other Cf code point - the Mongolian
+// vowel separator U+180E above all - stays a separator (R4-C6). Scripts
+// written without inter-word spaces (Hangul, CJK, kana, Thai, Lao, Khmer,
+// Myanmar, Tibetan, traditional Mongolian, ...) become grapheme-cluster
+// unigrams plus adjacent cluster bigrams: the unit is one base with the marks
+// and trailing links that join it, so a cluster is never cut in half. The
+// cluster model is base + combining marks + the two linked Cf code points: no
+// dictionary segmentation and no UAX #29 claim. Punctuation, symbols and
+// whitespace separate tokens. Stopword-free.
 [[nodiscard]] std::vector<std::string> tokenize(std::string_view text);
 
 // " ".join(tokenize(key_text + " " + value_text)): the v2.1 `tokens` column.

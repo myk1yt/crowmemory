@@ -243,6 +243,7 @@ endif()
 set(CROW_APP_SOURCES
     src/main.cpp
     src/platform/crow_platform.cpp
+    src/platform/crow_locale.cpp
     src/text/crow_text.cpp
     src/text/crow_sanitize.cpp
     src/db/crow_db.cpp
@@ -274,6 +275,18 @@ target_link_libraries(crow PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,crow_sqlite>")
 target_compile_definitions(crow PRIVATE
     CROW_ENABLE_AVX2=$<BOOL:${CROW_ENABLE_AVX2}>
     CROW_FORCE_SCALAR=$<BOOL:${CROW_FORCE_SCALAR}>)
+
+# --- U2 generated CLDR locale universe (U1 fallback tier 4) --------------------------
+# The generated include is pinned by U2 (scripts/gen_language_coverage.py,
+# manifest-pinned). When present, the generated-cldr fallback tier compiles
+# in; when absent the tier stays dark and Windows/POSIX hosts never reach it.
+set(CROW_CLDR_LOCALES_INC "${CROW_SOURCE_ROOT}/src/platform/generated/crow_cldr_locales.inc")
+if(EXISTS "${CROW_CLDR_LOCALES_INC}")
+    set(CROW_HAVE_CLDR_UNIVERSE ON)
+else()
+    set(CROW_HAVE_CLDR_UNIVERSE OFF)
+endif()
+target_compile_definitions(crow PRIVATE CROW_HAVE_CLDR_UNIVERSE=$<BOOL:${CROW_HAVE_CLDR_UNIVERSE}>)
 
 # --- optional neural backends -------------------------------------------------------
 # Both default OFF, both are compile-time only, and both fail configure with a clear

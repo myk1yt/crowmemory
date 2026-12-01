@@ -3,9 +3,10 @@
 // Modes:
 //   --binary PATH        the crow executable under test (required)
 //   --tier NAME          run every test whose tier matches exactly
-//   --filter TEXT        run every test whose id/tier/phase contains TEXT
+//   --surface NAME       all (default), product, or research
+//   --filter TEXT        run every test whose id/tier/surface/phase contains TEXT
 //   --only ID            run exactly one test id
-//   --list               print "id<TAB>tier<TAB>phase<TAB>summary"
+//   --list               print "id<TAB>tier<TAB>surface<TAB>phase<TAB>summary"
 //   --selftest           prove the harness can fail (deliberate-failure child)
 //   -v/--verbose         print each test as it runs
 //
@@ -52,6 +53,7 @@ fs::path self_exe_path(const char* argv0) {
 struct Options {
   fs::path binary;
   std::string tier;
+  std::string surface;
   std::string filter;
   std::string only;
   bool list = false;
@@ -64,6 +66,7 @@ struct Options {
 void usage() {
   std::printf(
       "usage: crow_native_tests --binary <path/to/crow[.exe]> [--tier NAME]\n"
+      "                         [--surface all|product|research]\n"
       "                         [--filter TEXT] [--only ID] [--list] [-v]\n"
       "                         [--selftest | --selftest-child-fail |\n"
       "                          --selftest-child-pass]\n");
@@ -83,6 +86,13 @@ bool parse_options(int argc, char** argv, Options* opt) {
       opt->binary = ct::path_from_utf8(need("--binary"));
     } else if (a == "--tier") {
       opt->tier = need("--tier");
+    } else if (a == "--surface") {
+      opt->surface = ct::lower(need("--surface"));
+      if (opt->surface != "all" && opt->surface != "product" &&
+          opt->surface != "research") {
+        std::fprintf(stderr, "invalid surface: %s\n", opt->surface.c_str());
+        return false;
+      }
     } else if (a == "--filter") {
       opt->filter = ct::lower(need("--filter"));
     } else if (a == "--only") {
@@ -117,13 +127,17 @@ std::vector<ct::TestCase*> select(const Options& opt) {
       continue;
     }
     if (!opt.tier.empty() && tc.tier != opt.tier) continue;
+    if (!opt.surface.empty() && opt.surface != "all" &&
+        tc.surface != opt.surface) continue;
     if (!opt.filter.empty()) {
-      const std::string hay =
-          ct::lower(tc.id + " " + tc.tier + " " + tc.phase + " " + tc.summary);
+      const std::string hay = ct::lower(tc.id + " " + tc.tier + " " +
+                                        tc.surface + " " + tc.phase + " " +
+                                        tc.summary);
       if (hay.find(opt.filter) == std::string::npos) continue;
     }
     if (opt.tier.empty() && opt.filter.empty()) {
-      // A bare run executes every contract tier plus the harness self-tests.
+      // A bare run executes product and research contracts, so the unfiltered
+      // CTest run keeps every research failure visible.
       out.push_back(&tc);
       continue;
     }
@@ -229,8 +243,8 @@ int main(int argc, char** argv) {
 
   if (opt.list) {
     for (const auto* tc : tests) {
-      std::printf("%s\t%s\t%s\t%s\n", tc->id.c_str(), tc->tier.c_str(),
-                  tc->phase.c_str(), tc->summary.c_str());
+      std::printf("%s\t%s\t%s\t%s\t%s\n", tc->id.c_str(), tc->tier.c_str(),
+                  tc->surface.c_str(), tc->phase.c_str(), tc->summary.c_str());
     }
     if (tests.empty()) {
       std::fprintf(stderr, "no tests matched the selection\n");
@@ -260,9 +274,10 @@ int main(int argc, char** argv) {
 
   std::printf("# crow native black-box suite\n");
   std::printf("# binary  : %s\n", ct::path_to_utf8(opt.binary).c_str());
-  std::printf("# selected: %zu test(s)%s%s\n", tests.size(),
+  std::printf("# selected: %zu test(s)%s%s surface=%s\n", tests.size(),
               opt.tier.empty() ? "" : " tier=",
-              opt.tier.empty() ? "" : opt.tier.c_str());
+              opt.tier.empty() ? "" : opt.tier.c_str(),
+              opt.surface.empty() ? "all" : opt.surface.c_str());
   std::fflush(stdout);
 
   int passed = 0;
@@ -312,8 +327,8 @@ int main(int argc, char** argv) {
     std::printf("# %zu tests, %d passed, 0 failed, 0 skipped\n", tests.size(),
                 passed);
   } else {
-    std::printf("# %zu tests, %d passed, %d failed\n", tests.size(), passed,
-                failed);
+    std::printf("# %zu tests, %d passed, %d failed, 0 skipped\n", tests.size(),
+                passed, failed);
     for (const auto& f : failures) {
       std::printf("#   %s\n", f.c_str());
     }

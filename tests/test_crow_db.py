@@ -3,11 +3,14 @@
 Stdlib unittest only. Every test uses a tempfile home passed explicitly to
 CrowDB(home=...) or migrate(home=...); the real ~/.crow-memory and the repo
 memory/ directory are never written (value_bank.json is read read-only by the
-migrate dry-run test, per its contract).
+migrate dry-run test, per its contract). The trailing U4a-data section tests
+the generated Unicode property data behind the crow_text tokenizer contract
+(placement note in that section).
 
 Run:  python tests/test_crow_db.py -v
 """
 
+import hashlib
 import math
 import os
 import shutil
@@ -1663,6 +1666,38 @@ class NativeBrainRefusalTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_tokenizer_v3_native_home_refused(self):
+        # U4b: a home stamped by the v3 grapheme-cluster tokenizer is a native
+        # brain-space home. The retired Python oracle must refuse it for reads
+        # AND writes even when no vector row exists, so a legacy reader can
+        # never re-tokenize v3 rows with its own v2 rule (U4c extends the
+        # refusal to brain_meta.tokenizer_version itself in
+        # LexicalV3BoundaryTests below; this pins the shape the native side
+        # now produces: identity present, vectorless row possible).
+        path = self._write_raw_db(
+            ["CREATE TABLE brain_meta (key TEXT PRIMARY KEY,"
+             " value TEXT NOT NULL)",
+             "CREATE TABLE memories (id INTEGER PRIMARY KEY,"
+             " entry_uid TEXT NOT NULL, key_vec BLOB, val_vec BLOB)"],
+            [("INSERT INTO brain_meta (key, value)"
+              " VALUES ('tokenizer_version', '3')", ()),
+             ("INSERT INTO brain_meta (key, value)"
+              " VALUES ('encoder_identity', 'hash')", ()),
+             ("INSERT INTO memories (entry_uid, key_vec, val_vec)"
+              " VALUES ('nat0000000001', NULL, NULL)", ())])
+        with open(path, "rb") as fh:
+            before = fh.read()
+        with self.assertRaises(RuntimeError) as ctx:
+            CrowDB(self.home)
+        msg = str(ctx.exception)
+        self.assertIn("refusing to open", msg)
+        self.assertIn("brain_meta.encoder_identity", msg)
+        # refusal ran before any DDL: the file is byte-identical, and no
+        # legacy table was created over the native bank
+        with open(path, "rb") as fh:
+            self.assertEqual(before, fh.read())
+        self.assertNotIn("memories_fts", self._tables(path))
+
     def test_recover_native_source_refused(self):
         # Construction guards every entry point, but backup recover imports
         # a foreign file into the live connection; the same markers must
@@ -1704,6 +1739,867 @@ class NativeBrainRefusalTests(unittest.TestCase):
             db.close()
 
 
+# ---------------------------------------------------------------------------
+# U4c / R6-01 (plan v3:35): one-production-file legacy boundary. The pinned
+# lexical-only v3 home (tokenizer_version=3, zero encoder identity, zero
+# vector rows) is a native brain-space home even without any neural marker,
+# so the retired Python oracle must refuse it for reads AND writes. Unknown
+# future/foreign tokenizer ledgers fail closed; the legacy ledgers (absent,
+# NULL, byte-exact "2") keep their current behavior. Shared artifact:
+# native_tests/fixtures/universal/lexical_v3_home/crow.db (shape-verified,
+# never byte-regenerated; fixtures/MANIFEST.sha256 pin), consumed through a
+# temp-home copy so the pinned fixture is never modified. The proofs run
+# under CROW_BRAIN=0 and CROW_NO_MODEL=1, the fixture's own provenance mode.
+# ---------------------------------------------------------------------------
+
+class LexicalV3BoundaryTests(unittest.TestCase):
+    FIXTURE = os.path.join(REPO_ROOT, "native_tests", "fixtures", "universal",
+                           "lexical_v3_home", "crow.db")
+    FIXTURE_SHA256 = ("e7b220c0973e20f03b5e78dadc30da324af2feb2cbf0115479"
+                      "bf3cc558b02824")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="crow_db_lexical_v3_")
+        self.home = os.path.join(self.tmp, "home")
+        os.makedirs(self.home)
+        self.assertEqual(self._sha256(self.FIXTURE), self.FIXTURE_SHA256)
+        self.copy_path = os.path.join(self.home, "crow.db")
+        shutil.copyfile(self.FIXTURE, self.copy_path)
+        self._env_saved = {}
+        for key, val in (("CROW_BRAIN", "0"), ("CROW_NO_MODEL", "1")):
+            self._env_saved[key] = os.environ.get(key)
+            os.environ[key] = val
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self):
+        for key, val in self._env_saved.items():
+            if val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = val
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # -- helpers -----------------------------------------------------------
+    @staticmethod
+    def _sha256(path):
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+
+    def assert_fixture_untouched(self):
+        """The pinned fixture keeps its hash pin and the copy is byte-equal."""
+        self.assertEqual(self._sha256(self.FIXTURE), self.FIXTURE_SHA256)
+        with open(self.copy_path, "rb") as fh:
+            copied = fh.read()
+        with open(self.FIXTURE, "rb") as fh:
+            self.assertEqual(copied, fh.read())
+
+    def _ledger_home(self, tag, value, present=True):
+        """A minimal home whose only brain_meta state is the tokenizer ledger."""
+        home = os.path.join(self.tmp, tag)
+        os.makedirs(home)
+        conn = sqlite3.connect(os.path.join(home, "crow.db"))
+        try:
+            conn.execute("CREATE TABLE brain_meta (key TEXT PRIMARY KEY,"
+                         " value TEXT)")
+            if present:
+                conn.execute("INSERT INTO brain_meta (key, value)"
+                             " VALUES ('tokenizer_version', ?)", (value,))
+            conn.commit()
+        finally:
+            conn.close()
+        return home
+
+    def test_pinned_fixture_is_lexical_only_v3(self):
+        # Machine-check the shape the refusal must key on: the v3 ledger with
+        # NO encoder identity and NO vector rows (the measured U4b gap).
+        conn = sqlite3.connect(self.copy_path)
+        try:
+            row = conn.execute(
+                "SELECT value FROM brain_meta"
+                " WHERE key = 'tokenizer_version'").fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(row[0], "3")
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM brain_meta"
+                " WHERE key = 'encoder_identity'").fetchone()[0], 0)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM memories WHERE"
+                " COALESCE(key_vec, x'') != x'' OR COALESCE(val_vec, x'')"
+                " != x''").fetchone()[0], 0)
+            self.assertGreaterEqual(conn.execute(
+                "SELECT COUNT(*) FROM memories").fetchone()[0], 3)
+        finally:
+            conn.close()
+        self.assert_fixture_untouched()
+
+    def test_pinned_fixture_reads_refused(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            CrowDB(self.home).recall("lexical probe row", top_k=3)
+        msg = str(ctx.exception)
+        self.assertIn("refusing to open", msg)
+        self.assertIn("brain_meta.tokenizer_version", msg)
+        self.assertIn("native crow binary", msg)
+        self.assert_fixture_untouched()
+
+    def test_pinned_fixture_writes_refused(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            CrowDB(self.home).ingest("u4c write probe", "must not land",
+                                     "context")
+        msg = str(ctx.exception)
+        self.assertIn("refusing to open", msg)
+        self.assertIn("brain_meta.tokenizer_version", msg)
+        self.assertIn("native crow binary", msg)
+        # refusal ran before any DDL or row write: the copy is byte-equal to
+        # the pinned fixture
+        self.assert_fixture_untouched()
+
+    def test_pinned_fixture_recover_write_refused(self):
+        # The one write path that imports foreign state (backup recover) must
+        # refuse the same lexical-only v3 home before the page-level restore.
+        live = os.path.join(self.tmp, "live")
+        db = CrowDB(live)
+        try:
+            src = os.path.join(live, "backups", "lexical-v3-src.db")
+            shutil.copyfile(self.FIXTURE, src)
+            with self.assertRaises(ValueError) as ctx:
+                db.admin("backup", {"action": "recover", "src": src})
+            msg = str(ctx.exception)
+            self.assertIn("native brain-space", msg)
+            self.assertIn("brain_meta.tokenizer_version", msg)
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 0)
+            db.ingest("after refused recover", "live bank still writable",
+                      "context")
+            self.assertEqual(db.admin("diagnostics")["total_rows"], 1)
+        finally:
+            db.close()
+        self.assert_fixture_untouched()
+
+    def test_unknown_future_and_foreign_ledgers_fail_closed(self):
+        # U4c: "3" is refused and unknown future versions fail closed. The
+        # native ledger classifier (src/db/crow_migrate.hpp read_token_ledger)
+        # calls every other present value FOREIGN ("1", "2.0", "4", "v9",
+        # garbage), and a foreign home is never guessed open either.
+        for i, value in enumerate(("3", "4", "99", "v9", "2.0", "1", "02")):
+            with self.subTest(tokenizer_version=value):
+                home = self._ledger_home("closed%d" % i, value)
+                with self.assertRaises(RuntimeError) as ctx:
+                    CrowDB(home)
+                msg = str(ctx.exception)
+                self.assertIn("refusing to open", msg)
+                self.assertIn("brain_meta.tokenizer_version", msg)
+                self.assertIn("native crow binary", msg)
+
+    def test_legacy_ledgers_keep_current_behavior(self):
+        # The two legacy ledgers the native side migrates (Absent: no key or
+        # a NULL value; Migratable: byte-exact "2") must keep opening, and
+        # reads and writes must work exactly as before.
+        cases = (("absent", None, False), ("null", None, True),
+                 ("v2", "2", True))
+        for i, (tag, value, present) in enumerate(cases):
+            with self.subTest(ledger=tag):
+                home = self._ledger_home("legacy%d" % i, value,
+                                         present=present)
+                db = CrowDB(home)
+                try:
+                    key = "u4c legacy " + tag
+                    out = db.ingest(key, "legacy ledger still opens",
+                                    "context")
+                    self.assertEqual(out["status"], "ingested")
+                    hints = db.recall("legacy ledger still opens", top_k=1)
+                    self.assertTrue(hints)
+                    self.assertEqual(hints[0]["key"], key)
+                finally:
+                    db.close()
+
+
+# ---------------------------------------------------------------------------
+# U3 coverage boundary (R3-05 / R5-01): CrowDB.admin is the retired v2.0
+# Python engine: exactly eight oracle actions, `coverage` unknown (plan
+# v3:69). Relocated into this tracked file under R5-01.
+# ---------------------------------------------------------------------------
+
+class CoverageBoundaryDbTests(DBTestBase):
+    def test_admin_coverage_raises_value_error(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.db.admin("coverage")
+        self.assertIn("Unknown admin action: coverage", str(ctx.exception))
+
+    def test_frozen_eight_actions_still_dispatch(self):
+        # The frozen set must keep working unchanged (no regression from
+        # the native-only coverage extension).
+        d = self.db.admin("diagnostics")
+        self.assertIn("total_rows", d)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
+
+
+# ---------------------------------------------------------------------------
+# U4a-data (universal-language-semantic, R4-10): generated Unicode property
+# data for the crow_text tokenizer.
+#
+# Placement note: .gitignore line 51 ignores tests/ for NEW files ("Tests
+# (local only)"), so the originally authored tests/test_gen_crow_unicode_data.py
+# could not be tracked and was recycled; its tests live here per the R5-01
+# relocation precedent.  This module already owns the crow_text contract
+# (TokenColumnTests exercises crow_text._tokenize), and the generated data is
+# the Unicode property source behind that contract.
+#
+# Covered: scripts/gen_crow_unicode_data.py determinism and pins, the two
+# generated outputs (src/text/crow_unicode_data.hpp and
+# core/crow_unicode_data.py), their mechanical invariants, the policy overlays
+# against the authority in src/text/crow_text.cpp, and the --verify gate.
+# ---------------------------------------------------------------------------
+
+import hashlib  # noqa: E402
+import importlib.util  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
+import unicodedata  # noqa: E402
+
+_GEN_SPEC = importlib.util.spec_from_file_location(
+    "gen_crow_unicode_data",
+    os.path.join(REPO_ROOT, "scripts", "gen_crow_unicode_data.py"))
+gen = importlib.util.module_from_spec(_GEN_SPEC)
+_GEN_SPEC.loader.exec_module(gen)
+
+HEADER = os.path.join(REPO_ROOT, "src", "text", "crow_unicode_data.hpp")
+CORE_TWIN = os.path.join(REPO_ROOT, "core", "crow_unicode_data.py")
+SHIPPED = os.path.join(REPO_ROOT, "src", "text", "crow_text.cpp")
+GEN_SCRIPT = os.path.join(REPO_ROOT, "scripts", "gen_crow_unicode_data.py")
+
+
+def regenerate_unicode_data(tmp):
+    """Run the generator into a temp dir; return (header bytes, twin bytes)."""
+    out_hpp = os.path.join(tmp, "run.hpp")
+    out_py = os.path.join(tmp, "run.py")
+    result = subprocess.run(
+        [sys.executable, GEN_SCRIPT, "--out", out_hpp, "--out-py", out_py],
+        capture_output=True, text=True, cwd=REPO_ROOT)
+    if result.returncode != 0:
+        raise AssertionError(f"generator failed: {result.stderr}")
+    with open(out_hpp, "rb") as handle:
+        hpp = handle.read()
+    with open(out_py, "rb") as handle:
+        py = handle.read()
+    return hpp, py
+
+
+class UnicodeDataPinnedInputsTest(unittest.TestCase):
+    """The input versions and hashes are pinned and reproducible."""
+
+    def test_pinned_input_hashes(self):
+        for name, expected in gen.PINNED_INPUTS.items():
+            path = gen.INPUT_DIR / name
+            self.assertTrue(path.is_file(), f"missing pinned input {name}")
+            with open(path, "rb") as handle:
+                actual = hashlib.sha256(handle.read()).hexdigest()
+            self.assertEqual(actual, expected, f"hash drift in {name}")
+
+    def test_generator_pins_match_provenance(self):
+        gen.check_provenance_consistency()
+
+    def test_double_run_byte_identical(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = regenerate_unicode_data(tmp)
+            second = regenerate_unicode_data(tmp)
+        self.assertEqual(first, second,
+                         "generator double run is not byte-identical")
+
+    def test_committed_outputs_are_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fresh_hpp, fresh_py = regenerate_unicode_data(tmp)
+        with open(HEADER, "rb") as handle:
+            self.assertEqual(fresh_hpp, handle.read(),
+                             "src/text/crow_unicode_data.hpp is stale; run "
+                             "scripts/gen_crow_unicode_data.py")
+        with open(CORE_TWIN, "rb") as handle:
+            self.assertEqual(fresh_py, handle.read(),
+                             "core/crow_unicode_data.py is stale; run "
+                             "scripts/gen_crow_unicode_data.py")
+
+
+class UnicodeDataHeaderStructureTest(unittest.TestCase):
+    """Mechanical validation of the emitted C++ text, parsed independently of
+    the generator's own model so the two views can falsify each other."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(HEADER, encoding="utf-8") as handle:
+            cls.text = handle.read()
+
+    def table_rows(self, name, row_re):
+        match = re.search(
+            r"constexpr\s+[\w:<>]+\s+" + name + r"\s*\[\s*\]\s*=\s*\{(.*?)\n\};",
+            self.text, re.S)
+        self.assertIsNotNone(match, f"table {name} missing")
+        return [tuple(m) for m in re.findall(row_re, match.group(1))]
+
+    def test_schema_markers(self):
+        self.assertIn("schema: crow-unicode-data/1", self.text)
+        self.assertIn("unicode-version: 18.0.0", self.text)
+        self.assertIn("#pragma once", self.text)
+        self.assertIn("BEGIN GENERATED CROW UNICODE DATA", self.text)
+
+    def test_word_class_ranges_monotonic_total_coverage(self):
+        rows = self.table_rows(
+            "kWordClassRanges",
+            r"\{(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+),WordClass::(\w+)\}")
+        self.assertGreater(len(rows), 1000)
+        prev_last = None
+        prev_class = None
+        for first_s, last_s, cls in rows:
+            first, last = int(first_s, 16), int(last_s, 16)
+            self.assertLessEqual(first, last)
+            if prev_last is not None:
+                self.assertEqual(prev_last + 1, first,
+                                 "gap or overlap in kWordClassRanges")
+                self.assertNotEqual(prev_class, cls, "unmerged adjacent runs")
+            prev_last, prev_class = last, cls
+        self.assertEqual(int(rows[0][0], 16), 0, "coverage must start at U+0000")
+        self.assertEqual(int(rows[-1][1], 16), 0x10FFFF,
+                         "coverage must end at U+10FFFF")
+
+    def test_pair_tables_sorted_and_disjoint(self):
+        for name in ("kCombiningMarkRanges", "kFormatLinkedRanges",
+                     "kWhitespaceRanges", "kArabicPolicyRemovedRanges",
+                     "kIndicScriptRanges", "kSpacelessScriptRanges"):
+            rows = self.table_rows(name, r"\{(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+)\}")
+            self.assertGreater(len(rows), 0, name)
+            prev_last = None
+            for first_s, last_s in rows:
+                first, last = int(first_s, 16), int(last_s, 16)
+                self.assertLessEqual(first, last, name)
+                if prev_last is not None:
+                    self.assertLess(prev_last, first, name)
+                prev_last = last
+
+    def test_sunuwar_letters_r4_10(self):
+        rows = self.table_rows(
+            "kWordClassRanges",
+            r"\{(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+),WordClass::(\w+)\}")
+        covered = {}
+        for first_s, last_s, cls in rows:
+            first, last = int(first_s, 16), int(last_s, 16)
+            for cp in (0x11BC0, 0x11BE0):
+                if first <= cp <= last:
+                    covered[cp] = cls
+        self.assertEqual(covered.get(0x11BC0), "Letter")
+        self.assertEqual(covered.get(0x11BE0), "Letter")
+
+    def test_ascii_expected_policy_table_present(self):
+        match = re.search(
+            r"constexpr WordClass kAsciiExpectedWordClass\[128\] = \{(.*?)\n\};",
+            self.text, re.S)
+        self.assertIsNotNone(match)
+        values = re.findall(r"WordClass::(\w+)", match.group(1))
+        self.assertEqual(len(values), 128)
+        for cp, cls in enumerate(values):
+            self.assertEqual(cls, gen.ascii_expected_class(cp),
+                             f"ASCII U+{cp:02X} policy row")
+
+    def test_format_linked_policy(self):
+        rows = self.table_rows("kFormatLinkedRanges",
+                               r"\{(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+)\}")
+        self.assertEqual(rows, [("0x200C", "0x200D")])
+        self.assertIn("static_assert(!is_format_linked(0x180Eu));", self.text)
+
+    def test_nfc_tables_sorted(self):
+        decomp = self.table_rows(
+            "kCanonicalDecompositions",
+            r"\{(0x[0-9A-Fa-f]+), \{([^}]*)\}, (\d+)\}")
+        self.assertGreater(len(decomp), 2000)
+        cps = [int(row[0], 16) for row in decomp]
+        self.assertEqual(cps, sorted(cps))
+        self.assertEqual(len(cps), len(set(cps)))
+        composites = self.table_rows(
+            "kPrimaryComposites",
+            r"\{(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+)\}")
+        pairs = [(int(a, 16), int(b, 16)) for a, b, _ in composites]
+        self.assertEqual(pairs, sorted(pairs))
+        self.assertEqual(len(pairs), len(set(pairs)))
+
+
+class UnicodeDataPolicyAuthorityTest(unittest.TestCase):
+    """The policy overlays must equal the authority in src/text/crow_text.cpp;
+    a hand edit on either side must fail here instead of silently drifting."""
+
+    def test_policy_rows_match_shipped_authority(self):
+        with open(HEADER, encoding="utf-8") as handle:
+            text = handle.read()
+        shipped = gen.parse_cpp_tables(open(SHIPPED, encoding="utf-8").read())
+
+        def header_pairs(name):
+            match = re.search(
+                r"constexpr\s+PairRange\s+" + name + r"\s*\[\s*\]\s*=\s*"
+                r"\{(.*?)\n\};", text, re.S)
+            self.assertIsNotNone(match, name)
+            return [(int(a, 16), int(b, 16)) for a, b in re.findall(
+                r"\{(0x[0-9A-Fa-f]+),(0x[0-9A-Fa-f]+)\}", match.group(1))]
+
+        self.assertEqual(header_pairs("kArabicPolicyRemovedRanges"),
+                         [(r[0], r[1]) for r in shipped["kArabicRemovedMarks"]
+                          if len(r) >= 2])
+        self.assertEqual(header_pairs("kSpacelessScriptRanges"),
+                         [(r[0], r[1]) for r in shipped["kSpacelessBlocks"]
+                          if len(r) >= 2])
+        self.assertIn("{0x0130, {0x0069, 0x0307}, 2},", text)
+
+
+class UnicodeDataVerifyModeTest(unittest.TestCase):
+    """--verify is the reproduction gate: pins, byte identity of both outputs,
+    invariants and the drift register must pass on the committed tree."""
+
+    def test_verify_passes(self):
+        result = subprocess.run(
+            [sys.executable, GEN_SCRIPT, "--verify"],
+            capture_output=True, text=True, cwd=REPO_ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("verify PASS", result.stdout)
+        self.assertIn("[ok] ascii-policy", result.stdout)
+        self.assertIn("[ok] regen-py", result.stdout)
+        self.assertIn("R4-10 Sunuwar", result.stdout)
+
+
+class CoreUnicodeDataTests(unittest.TestCase):
+    """core/crow_unicode_data.py: the Python twin is importable data with the
+    same pins, the same invariants and the same policy as the C++ header."""
+
+    @classmethod
+    def setUpClass(cls):
+        import crow_unicode_data
+        cls.data = crow_unicode_data
+
+    def test_pins_and_identity(self):
+        self.assertEqual(self.data.SCHEMA, "crow-unicode-data-py/1")
+        self.assertEqual(self.data.UNICODE_VERSION, "18.0.0")
+        self.assertEqual(self.data.INPUT_SHA256, dict(gen.PINNED_INPUTS))
+
+    def test_word_class_invariants(self):
+        rows = self.data.WORD_CLASS_RANGES
+        self.assertGreater(len(rows), 1000)
+        self.assertEqual(rows[0][0], 0)
+        self.assertEqual(rows[-1][1], 0x10FFFF)
+        prev_last = None
+        prev_class = None
+        for first, last, cls in rows:
+            self.assertLessEqual(first, last)
+            self.assertIn(cls, self.data.WORD_CLASSES)
+            if prev_last is not None:
+                self.assertEqual(prev_last + 1, first,
+                                 "gap or overlap in WORD_CLASS_RANGES")
+                self.assertNotEqual(prev_class, cls, "unmerged adjacent runs")
+            prev_last, prev_class = last, cls
+        self.assertEqual(self.data.word_class(0x11BC0), "Letter")
+        self.assertEqual(self.data.word_class(0x11BE0), "Letter")
+        self.assertEqual(self.data.word_class(0x110000), "Unassigned")
+        for cp in range(128):
+            self.assertEqual(self.data.word_class(cp),
+                             gen.ascii_expected_class(cp),
+                             f"ASCII U+{cp:02X} policy")
+
+    def test_combining_and_format_policy(self):
+        self.assertTrue(self.data.is_format_linked(0x200C))
+        self.assertTrue(self.data.is_format_linked(0x200D))
+        self.assertFalse(self.data.is_format_linked(0x180E))
+        self.assertTrue(self.data.splits_word(0x180E))  # R4-C6
+        self.assertTrue(self.data.is_combining_mark(0x0300))
+        self.assertTrue(self.data.is_combining_mark(0x0903))
+        self.assertFalse(self.data.is_word_forming(0x0300))
+        self.assertTrue(self.data.is_word_forming(0x41))
+        self.assertTrue(self.data.is_whitespace(0x001C))
+        self.assertTrue(self.data.is_arabic_policy_removed(0x0640))
+        self.assertFalse(self.data.is_arabic_policy_removed(0x0651))  # shadda
+        self.assertTrue(self.data.is_spaceless_script(0x0E01))
+        self.assertFalse(self.data.is_indic_script(0x0E01))
+
+    def test_normalization_metadata(self):
+        self.assertEqual(self.data.combining_class(0x0301), 230)
+        self.assertEqual(self.data.combining_class(0x0041), 0)
+        self.assertEqual(self.data.canonical_decomposition(0x00C0),
+                         (0x0041, 0x0300))
+        self.assertIsNone(self.data.canonical_decomposition(0x0301))
+        self.assertEqual(self.data.find_primary_composite(0x0041, 0x0301),
+                         0x00C1)
+        self.assertEqual(self.data.find_primary_composite(0x0041, 0x0300),
+                         0x00C0)
+        self.assertIsNone(self.data.find_primary_composite(0x0051, 0x0300))
+        self.assertTrue(self.data.is_composition_excluded(0x0958))
+        self.assertFalse(self.data.is_composition_excluded(0x00C0))
+        self.assertEqual(self.data.find_turkish_lowering(0x0130),
+                         (0x0069, 0x0307))
+        self.assertEqual(self.data.find_turkish_fold(0x0069, 0x0307), 0x0069)
+        self.assertIsNone(self.data.find_turkish_fold(0x0069, 0x0308))
+
+    def test_tables_sorted_and_cpp_counts_agree(self):
+        self.assertEqual(self.data.CANONICAL_DECOMPOSITIONS,
+                         tuple(sorted(self.data.CANONICAL_DECOMPOSITIONS)))
+        self.assertEqual(self.data.PRIMARY_COMPOSITES,
+                         tuple(sorted(self.data.PRIMARY_COMPOSITES)))
+        self.assertEqual(self.data.COMPOSITION_EXCLUSIONS,
+                         tuple(sorted(set(self.data.COMPOSITION_EXCLUSIONS))))
+        with open(HEADER, encoding="utf-8") as handle:
+            header_text = handle.read()
+        paired = {
+            "kCombiningMarkRanges": "COMBINING_MARK_RANGES",
+            "kWhitespaceRanges": "WHITESPACE_RANGES",
+            "kArabicPolicyRemovedRanges": "ARABIC_POLICY_REMOVED_RANGES",
+            "kSpacelessScriptRanges": "SPACELESS_SCRIPT_RANGES",
+        }
+        for name, py_name in paired.items():
+            rows = re.search(
+                r"constexpr\s+PairRange\s+" + name + r"\s*\[\s*\]\s*=\s*"
+                r"\{(.*?)\n\};", header_text, re.S)
+            cpp_count = len(re.findall(r"\{0x[0-9A-Fa-f]+,0x[0-9A-Fa-f]+\}",
+                                       rows.group(1)))
+            self.assertEqual(cpp_count, len(getattr(self.data, py_name)), name)
+
+
+class U4aClusterTokenizerTests(unittest.TestCase):
+    """U4a integration: crow_text answers every lexical question from the
+    generated UCD 18 data, the cluster tokens satisfy the pinned goldens, and
+    ASCII/spaced-script token bytes stay identical to the v2 shipped rule."""
+
+    @classmethod
+    def setUpClass(cls):
+        import crow_text
+        import crow_unicode_data
+        cls.t = crow_text
+        cls.data = crow_unicode_data
+
+    def test_no_host_unicode_lookup_left(self):
+        # The hand/oracle unicodedata path is gone: the module reads only the
+        # generated tables (str.lower stays by the named C10 limitation).
+        import inspect
+        source = inspect.getsource(self.t)
+        self.assertNotIn("unicodedata", source.split('"""')[2])
+        self.assertIs(self.t.cud, self.data)
+
+    def test_thai_cluster_units_and_bigrams(self):
+        # base+mark merges into one cluster unit; the bigram joins clusters.
+        self.assertEqual(self.t._tokenize("\u0E01\u0E48\u0E32"),
+                         ["\u0E01\u0E48", "\u0E32", "\u0E01\u0E48\u0E32"])
+        self.assertEqual(self.t._tokenize("\u0E01\u0E48\u0E32\u0E01\u0E48\u0E32"),
+                         ["\u0E01\u0E48", "\u0E32", "\u0E01\u0E48\u0E32",
+                          "\u0E01\u0E48", "\u0E32\u0E01\u0E48", "\u0E32",
+                          "\u0E01\u0E48\u0E32"])
+
+    def test_torn_subrun_cannot_admit(self):
+        # Mirror the frozen whole-run admission at cluster granularity: the
+        # torn query ก่าก of the row ก่าก่า has a bigram the row never
+        # publishes (the chain breaks at the merged run's space boundary).
+        row = set(self.t._tokenize("\u0E01\u0E48\u0E32\u0E01\u0E48\u0E32"))
+        grams = [x for x in self.t._tokenize("\u0E01\u0E48\u0E32\u0E01")
+                 if self.t._is_spaceless_token(x) and len(x) == 2]
+        self.assertTrue(grams)
+        self.assertFalse(all(g in row for g in grams))
+        # The intact sub-run ก่า is fully present (positive control).
+        grams_ok = [x for x in self.t._tokenize("\u0E01\u0E48\u0E32")
+                    if self.t._is_spaceless_token(x) and len(x) == 2]
+        self.assertTrue(all(g in row for g in grams_ok))
+
+    def test_format_linked_cf_tokens(self):
+        intact = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"
+        self.assertEqual(self.t._tokenize(intact),
+                         [intact,
+                          "\u0645\u06CC\u200C",
+                          "\u062E\u0648\u0627\u0647\u0645"])
+        torn = "\u200C" + "\u062E\u0648\u0627\u0647\u0645"
+        self.assertEqual(self.t._tokenize(torn), [torn])
+        # The torn token (leading Cf) is not a token an intact row publishes.
+        row_tokens = self.t._tokenize(intact)
+        self.assertNotIn(torn, row_tokens)
+
+    def test_bare_runs_keep_cross_space_adjacency_bigrams(self):
+        # CJK/Hangul/Mongolian clusters are single code points, so the v2
+        # cross-space adjacency (the R4-C3 run-adjacency evidence) survives.
+        toks = self.t._tokenize("\u4E1C\u4EAC \u51AC")
+        self.assertIn("\u4EAC\u51AC", toks)
+
+    def test_mongolian_vowel_separator_still_splits(self):
+        w1 = "\u182E\u1824\u1829\u182D\u1824"
+        w2 = "\u182F\u1820\u1833\u1820\u1832"
+        toks = self.t._tokenize(w1 + "\u180E" + w2)
+        self.assertNotIn("\u180E", toks)
+        for tok in toks:
+            self.assertNotIn("\u180E", tok)
+        # halves stay their own runs: no w1+w2 junction bigram exists
+        self.assertNotIn(w1[-1] + w2[0], toks)
+
+    def test_sunuwar_is_word_forming(self):
+        word = "\U00011BC0\U00011BC1\U00011BC2"
+        self.assertEqual(self.t._tokenize(word + " tail"), [word, "tail"])
+        self.assertTrue(self.data.is_word_forming(0x11BC0))
+
+    def test_ascii_and_spaced_bytes_match_v2_rule(self):
+        # Inline v2 tokenizer (the shipped pre-U4a rule) as the reference for
+        # spaced/ASCII texts only; the cluster delta must not appear here.
+        def v2(text):
+            t = self.t._normalize(text)
+            tokens, word, prev = [], [], ""
+            for ch in t:
+                o = ord(ch)
+                if o < 0x80:
+                    if ch.isalnum():
+                        word.append(ch)
+                        prev = ""
+                        continue
+                    if word:
+                        tokens.append("".join(word))
+                        word = []
+                    continue
+                if ch.isspace():
+                    if word:
+                        tokens.append("".join(word))
+                        word = []
+                    continue
+                if self.data.is_spaceless_script(o):
+                    if word:
+                        tokens.append("".join(word))
+                        word = []
+                    tokens.append(ch)
+                    if prev:
+                        tokens.append(prev + ch)
+                    prev = ch
+                    continue
+                if self.data.splits_word(o) and not self.data.is_format_linked(o):
+                    if word:
+                        tokens.append("".join(word))
+                        word = []
+                    prev = ""
+                    continue
+                if not word and self.data.is_combining_mark(o):
+                    continue
+                word.append(ch)
+                prev = ""
+            if word:
+                tokens.append("".join(word))
+            return tokens
+
+        spaced = [
+            "use snake_case for python names",
+            "naстройка сборки проекта",
+            "İstanbul ı I İ i\u0307",
+            "Straße café résumé",
+            "git commit -m 'fix: bug'",
+            "الكتاب الكريم الكِتاب",
+            "medan\u0001det 1024 MAX_SIZE",
+            "parameter 1024 max_size",
+            "mixed 한글 text mixed",
+            "  leading   spaces   ",
+        ]
+        for text in spaced:
+            self.assertEqual(v2(text), self.t._tokenize(text), text)
+
+    def test_spaceless_token_routing(self):
+        self.assertTrue(self.t._is_spaceless_token("\u0E01\u0E48"))
+        self.assertTrue(self.t._is_spaceless_token(
+            "\u0E01\u0E48" + "\u0E32"))
+        self.assertFalse(self.t._is_spaceless_token("कित"))  # Indic word term
+        self.assertFalse(self.t._is_spaceless_token("tail"))
+        self.assertFalse(self.t._is_spaceless_token(""))
+
+
+class UnicodeDataTupleShapeTests(unittest.TestCase):
+    """R7-01: every NFC decomposition row carries a real tuple body.  A
+    singleton is a one-element tuple, never a bare integer (a bare integer
+    made dict(CANONICAL_DECOMPOSITIONS) map to ints and crashed every
+    decomposition walk with TypeError)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import crow_unicode_data
+        cls.data = crow_unicode_data
+
+    def test_decomposition_bodies_are_tuples(self):
+        for cp, body in self.data.CANONICAL_DECOMPOSITIONS:
+            self.assertIsInstance(body, tuple,
+                                  f"U+{cp:04X} body is {type(body).__name__}")
+            self.assertGreaterEqual(len(body), 1)
+            self.assertLessEqual(len(body), 4)
+            for child in body:
+                self.assertIsInstance(child, int)
+        for cp, body in self.data.CANONICAL_DECOMPOSITIONS:
+            got = self.data.canonical_decomposition(cp)
+            self.assertIsInstance(got, tuple, f"U+{cp:04X}")
+            self.assertEqual(got, body)
+
+    def test_singleton_rows_are_one_element_tuples(self):
+        singletons = [(cp, body) for cp, body in
+                      self.data.CANONICAL_DECOMPOSITIONS if len(body) == 1]
+        self.assertEqual(len(singletons), 1017,
+                         "R7-01 names exactly 1,017 singleton NFC rows")
+        for cp, body in singletons:
+            self.assertIsInstance(body, tuple)
+            self.assertEqual(len(body), 1)
+            self.assertIsInstance(body[0], int)
+
+    def test_emitted_text_tuple_bodies_unconditional(self):
+        with open(CORE_TWIN, encoding="utf-8") as handle:
+            text = handle.read()
+        bare = re.findall(r"\(0x[0-9A-Fa-f]+, \(0x[0-9A-Fa-f]+\)\)", text)
+        self.assertEqual(bare, [],
+                         "emitted singleton rows must be (cp, (x,)), never "
+                         "(cp, (x))")
+        good = re.findall(r"\(0x[0-9A-Fa-f]+, \(0x[0-9A-Fa-f]+,\)\)", text)
+        self.assertEqual(len(good), 1017)
+
+
+class NfcDifferentialTests(unittest.TestCase):
+    """R7-01/R7-07: crow_text._nfc computed from the generated tables must
+    agree with unicodedata.normalize("NFC", ...) over the manifest-pinned
+    corpora (NFC/NFD twins included) and over singleton-decomposition probes.
+
+    The comparison domain is the host interpreter's Unicode database (this
+    suite pins CPython 3.11.9 / Unicode 14.0.0, the R7-09 interpreter
+    condition): normalization is version-stable for assigned code points, so
+    disagreement is a data or engine bug, never a Unicode-version story.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import crow_text
+        import crow_unicode_data
+        cls.text_mod = crow_text
+        cls.data = crow_unicode_data
+        cls.fixtures = os.path.join(REPO_ROOT, "native_tests", "fixtures")
+
+    def corpus_strings(self):
+        """Every string value of the manifest-pinned corpus fixtures."""
+        manifest = os.path.join(self.fixtures, "MANIFEST.sha256")
+        with open(manifest, encoding="utf-8") as handle:
+            listed = {}
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split()
+                listed[parts[1]] = parts[0]
+        wanted = ("multilingual/corpus.json",
+                  "multilingual/goldens_token_ids.json",
+                  "universal/cluster_goldens.json")
+        for name in wanted:
+            self.assertIn(name, listed, f"{name} must stay manifest-pinned")
+        strings = []
+
+        def walk(node):
+            if isinstance(node, str):
+                strings.append(node)
+            elif isinstance(node, dict):
+                for key, value in node.items():
+                    walk(key)
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+
+        for name in wanted:
+            path = os.path.join(self.fixtures, *name.split("/"))
+            with open(path, encoding="utf-8") as handle:
+                walk(json.load(handle))
+        self.assertGreater(len(strings), 100)
+        return strings
+
+    def test_nfc_differential_over_manifest_pinned_corpora(self):
+        for s in self.corpus_strings():
+            self.assertEqual(self.text_mod._nfc(s),
+                             unicodedata.normalize("NFC", s), repr(s))
+
+    def test_nfc_nfd_twins_over_manifest_pinned_corpora(self):
+        for s in self.corpus_strings():
+            nfd = unicodedata.normalize("NFD", s)
+            self.assertEqual(self.text_mod._nfc(nfd),
+                             self.text_mod._nfc(s), repr(s))
+
+    def test_singleton_decomposition_probes(self):
+        singletons = [(cp, body) for cp, body in
+                      self.data.CANONICAL_DECOMPOSITIONS if len(body) == 1]
+        self.assertEqual(len(singletons), 1017)
+        for cp, body in singletons:
+            text = chr(cp)
+            self.assertEqual(self.text_mod._nfc(text),
+                             self.text_mod._nfc(self.text_mod._nfc(text)),
+                             f"U+{cp:04X} must be NFC-idempotent")
+            if unicodedata.category(text) != "Cn":
+                self.assertEqual(self.text_mod._nfc(text),
+                                 unicodedata.normalize("NFC", text),
+                                 f"U+{cp:04X} singleton probe")
+
+
+class DifferentialCorpusTests(unittest.TestCase):
+    """The reusable differential corpus (R7-07/R7-06): NFC/NFD twins,
+    singleton-decomposition probes and the malformed-twin inputs of the
+    native<->Python differential.  The malformed rows are registered with
+    their maximal-subpart expectations and marked u4a-owned: U4a owns the
+    to_code_points fix (fix-list-7 R7-06) and core/crow_text.py is not
+    edited here."""
+
+    @classmethod
+    def setUpClass(cls):
+        import crow_text
+        import crow_unicode_data
+        cls.text_mod = crow_text
+        cls.data = crow_unicode_data
+        path = os.path.join(REPO_ROOT, "native_tests", "fixtures",
+                            "universal", "differential_corpus.json")
+        with open(path, encoding="utf-8") as handle:
+            cls.corpus = json.load(handle)
+
+    @staticmethod
+    def to_text(cps):
+        return "".join(chr(int(item[2:], 16)) for item in cps)
+
+    def test_corpus_schema_and_kinds(self):
+        self.assertEqual(self.corpus["schema"], "crow-differential-corpus/1")
+        kinds = {case["kind"] for case in self.corpus["cases"]}
+        self.assertEqual(kinds, {"nfc_nfd_twin", "singleton_decomposition",
+                                 "malformed_twin"})
+        for case in self.corpus["cases"]:
+            self.assertIn(case["status"], ("pinned", "u4a-owned"), case["id"])
+
+    def test_nfc_nfd_twin_rows(self):
+        rows = [c for c in self.corpus["cases"] if c["kind"] == "nfc_nfd_twin"]
+        self.assertGreaterEqual(len(rows), 5)
+        for case in rows:
+            nfc = self.to_text(case["nfc_cps"])
+            nfd = self.to_text(case["nfd_cps"])
+            self.assertEqual(self.text_mod._nfc(nfc), nfc, case["id"])
+            self.assertEqual(self.text_mod._nfc(nfd), nfc, case["id"])
+            self.assertEqual(unicodedata.normalize("NFC", nfd), nfc,
+                             case["id"])
+
+    def test_singleton_rows_match_twin_data(self):
+        rows = [c for c in self.corpus["cases"]
+                if c["kind"] == "singleton_decomposition"]
+        self.assertGreaterEqual(len(rows), 8)
+        for case in rows:
+            cp = int(case["cp"][2:], 16)
+            body = self.data.canonical_decomposition(cp)
+            self.assertEqual(body,
+                             tuple(int(item[2:], 16)
+                                   for item in case["decomposition_cps"]),
+                             case["id"])
+            self.assertEqual(self.text_mod._nfc(chr(cp)),
+                             self.to_text(case["nfc_cps"]), case["id"])
+
+    def test_malformed_twin_rows_follow_maximal_subpart_rule(self):
+        rows = [c for c in self.corpus["cases"] if c["kind"] == "malformed_twin"]
+        named = {"malformed_truncated_4byte_tail",
+                 "malformed_bad_second_continuation",
+                 "malformed_utf8_encoded_surrogate",
+                 "malformed_overlong_slash"}
+        self.assertEqual({case["id"] for case in rows}, named)
+        for case in rows:
+            raw = bytes.fromhex(case["input_utf8_hex"].replace(" ", ""))
+            expected = self.to_text(case["expected_decode_cps"])
+            self.assertEqual(raw.decode("utf-8", "replace"), expected,
+                             case["id"])
+            self.assertEqual(case["status"], "u4a-owned")
+            self.assertIn("R7-06", case["owner"])
+            if case["native_known_divergence_cps"] is not None:
+                divergence = self.to_text(case["native_known_divergence_cps"])
+                self.assertNotEqual(divergence, expected, case["id"])

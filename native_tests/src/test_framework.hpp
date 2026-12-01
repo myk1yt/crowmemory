@@ -25,6 +25,7 @@ struct Failure : std::runtime_error {
 struct TestCase {
   std::string id;
   std::string tier;    // tier1..tier4, or "selftest"
+  std::string surface;  // product default gate or research contract gate
   std::string phase;   // implementation phase that turns it green
   std::string summary;
   void (*fn)(Context&) = nullptr;
@@ -33,8 +34,8 @@ struct TestCase {
 std::vector<TestCase>& registry();
 
 struct Registrar {
-  Registrar(const char* id, const char* tier, const char* phase,
-            const char* summary, void (*fn)(Context&));
+  Registrar(const char* id, const char* tier, const char* surface,
+            const char* phase, const char* summary, void (*fn)(Context&));
 };
 
 [[noreturn]] void fail_at(const char* file, int line, const std::string& msg);
@@ -136,7 +137,14 @@ void expect_starts_with(std::string_view hay, std::string_view prefix,
 #define CT_TEST(ID, TIER, PHASE, SUMMARY, ...)                              \
   static void CT_CAT(ct_body_, __LINE__)(::ct::Context& ctx);               \
   static ::ct::Registrar CT_CAT(ct_reg_, __LINE__)(                         \
-      ID, TIER, PHASE, SUMMARY, &CT_CAT(ct_body_, __LINE__));               \
+      ID, TIER, "product", PHASE, SUMMARY, &CT_CAT(ct_body_, __LINE__));    \
+  static void CT_CAT(ct_body_, __LINE__)([[maybe_unused]] ::ct::Context& ctx) \
+      __VA_ARGS__
+
+#define CT_RESEARCH_TEST(ID, TIER, PHASE, SUMMARY, ...)                      \
+  static void CT_CAT(ct_body_, __LINE__)(::ct::Context& ctx);               \
+  static ::ct::Registrar CT_CAT(ct_reg_, __LINE__)(                         \
+      ID, TIER, "research", PHASE, SUMMARY, &CT_CAT(ct_body_, __LINE__));    \
   static void CT_CAT(ct_body_, __LINE__)(                                \
       [[maybe_unused]] ::ct::Context& ctx) __VA_ARGS__
 

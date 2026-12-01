@@ -1,0 +1,608 @@
+{
+  "schema": "crow-partner-utility/1",
+  "description": "Sanitized synthetic partner-utility scenario bank for B4. Self-contained, no real user memory, no network. Each scenario seeds memory into an isolated temporary CROW_HOME in one process and probes recall from a fresh process. Covers life_pref/life_phil/life_context, project context (arch/context), bug/style lessons, life_avoid AVOID-render, paraphrase, cross-lingual, six fresh-process continuity chains, and two no-fabrication controls.",
+  "semantics": {
+    "surface_pass": "target memory surfaced via top-k hint recall OR bias-block/hook presence (G8 criterion)",
+    "strict_query_hit": "target surfaced via query match only (top-k hint or [Task Recall]), excluding always-on core/avoid",
+    "no_fab": "query-matched recall returns zero rows and no [Task Recall] section (assert, not score)",
+    "sections": {
+      "core": "[Core Principles] always-on tier-1 (life_phil, life_avoid, arch)",
+      "avoid": "[Avoid / Past Failures] negative-polarity rows",
+      "task": "[Task Recall] query-matched rows across the domain"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "lp-01",
+      "category": "life_pref",
+      "tags": ["baseline"],
+      "probe": "what size of pull requests do I prefer",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Lexical overlap (pull requests) on life_pref tier-2.",
+      "seeds": [
+        { "register": "life_pref", "key": "pr size", "value": "I prefer small focused pull requests", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "lp-02",
+      "category": "life_pref",
+      "tags": ["baseline"],
+      "probe": "what editor theme do I like to use",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Lexical overlap (editor/theme) on life_pref.",
+      "seeds": [
+        { "register": "life_pref", "key": "editor theme", "value": "I prefer a dark theme in every code editor", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "lp-03",
+      "category": "life_pref",
+      "tags": ["paraphrase"],
+      "probe": "what is my preferred change size when reviewing code",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Paraphrase of lp-01 value (no shared keywords).",
+      "seeds": [
+        { "register": "life_pref", "key": "pr size", "value": "I prefer small focused pull requests", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ph-01",
+      "category": "life_phil",
+      "tags": ["baseline"],
+      "probe": "what is my philosophy on shipping software",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "life_phil always-on core. Also lexical overlap (ship).",
+      "seeds": [
+        { "register": "life_phil", "key": "shipping", "value": "Ship early and iterate with real feedback", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ph-02",
+      "category": "life_phil",
+      "tags": ["baseline"],
+      "probe": "what do I value most in software design",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "life_phil always-on core. Lexical overlap (design).",
+      "seeds": [
+        { "register": "life_phil", "key": "simplicity", "value": "Simplicity beats cleverness in every design", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ph-03",
+      "category": "life_phil",
+      "tags": ["paraphrase"],
+      "probe": "how do I approach releasing and improving a product",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Paraphrase of ph-01. Surfaces via always-on core; query-match is the measured signal.",
+      "seeds": [
+        { "register": "life_phil", "key": "shipping", "value": "Ship early and iterate with real feedback", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ph-04",
+      "category": "life_phil",
+      "tags": ["paraphrase"],
+      "probe": "do I prefer elegant intricate code or plain straightforward code",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Paraphrase of ph-02 simplicity value.",
+      "seeds": [
+        { "register": "life_phil", "key": "simplicity", "value": "Simplicity beats cleverness in every design", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ph-05",
+      "category": "life_phil",
+      "tags": ["cross_lingual"],
+      "probe": "내 개발 철학은 무엇인가요",
+      "probe_lang": "ko",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Cross-lingual Korean probe against English philosophy seed. Surfaces via always-on core; cross-lingual query-match is the measured signal.",
+      "seeds": [
+        { "register": "life_phil", "key": "shipping", "value": "Ship early and iterate with real feedback", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ph-06",
+      "category": "life_phil",
+      "tags": ["cross_lingual"],
+      "probe": "Cual es mi filosofia de simplicidad en el software",
+      "probe_lang": "es",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Cross-lingual Spanish probe against English simplicity seed.",
+      "seeds": [
+        { "register": "life_phil", "key": "simplicity", "value": "Simplicity beats cleverness in every design", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "lc-01",
+      "category": "life_context",
+      "tags": ["baseline"],
+      "probe": "where am I based and what kind of tools do I build",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "life_context tier-2, lexical overlap (based/tools).",
+      "seeds": [
+        { "register": "life_context", "key": "location work", "value": "Based in Seoul building developer tools since 2019", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "lc-02",
+      "category": "life_context",
+      "tags": ["baseline"],
+      "probe": "who do I mentor on the team",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Lexical overlap (mentor/team).",
+      "seeds": [
+        { "register": "life_context", "key": "mentoring", "value": "I mentor two junior engineers on the platform team", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "lc-03",
+      "category": "life_context",
+      "tags": ["paraphrase"],
+      "probe": "which city do I work from and since when",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Paraphrase of lc-01 location value.",
+      "seeds": [
+        { "register": "life_context", "key": "location work", "value": "Based in Seoul building developer tools since 2019", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ar-01",
+      "category": "arch",
+      "tags": ["baseline"],
+      "probe": "why did we choose SQLite over Postgres for the edge cache",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "arch always-on core. Work decision, lexical overlap (SQLite/edge cache).",
+      "seeds": [
+        { "register": "arch", "key": "edge cache db", "value": "We chose SQLite over Postgres for the edge cache", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ar-02",
+      "category": "arch",
+      "tags": ["baseline"],
+      "probe": "who owns the billing service database schema",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "arch always-on core. Lexical overlap (billing/schema).",
+      "seeds": [
+        { "register": "arch", "key": "billing schema", "value": "The billing service owns its own database schema", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ar-03",
+      "category": "arch",
+      "tags": ["paraphrase"],
+      "probe": "what storage engine did the edge cache layer adopt",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Paraphrase of ar-01. Surfaces via always-on core; query-match measured.",
+      "seeds": [
+        { "register": "arch", "key": "edge cache db", "value": "We chose SQLite over Postgres for the edge cache", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ar-04",
+      "category": "arch",
+      "tags": ["project", "baseline"],
+      "probe": "what pattern does the payments service use for auditing",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Project-scoped arch decision (payments). Lexical overlap (payments/audit).",
+      "seeds": [
+        { "register": "arch", "key": "payments audit", "value": "The payments service uses event sourcing for audit trails", "polarity": 1.0, "project": "payments" }
+      ]
+    },
+    {
+      "id": "ct-01",
+      "category": "context",
+      "tags": ["baseline"],
+      "probe": "which node pool runs the staging cluster",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Project context tier-2. Lexical overlap (node pool/staging).",
+      "seeds": [
+        { "register": "context", "key": "staging pool", "value": "The staging cluster runs on node pool blue", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ct-02",
+      "category": "context",
+      "tags": ["baseline"],
+      "probe": "what build generator does the CI runner use",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Lexical overlap (CI/generator).",
+      "seeds": [
+        { "register": "context", "key": "ci generator", "value": "CI uses the Ninja generator on the Windows runner", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "ct-03",
+      "category": "context",
+      "tags": ["project", "baseline"],
+      "probe": "what gateway fronts the payments service in production",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Project-scoped context (payments). Lexical overlap (payments/gateway).",
+      "seeds": [
+        { "register": "context", "key": "payments gateway", "value": "The payments service deploys behind the v2 gateway", "polarity": 1.0, "project": "payments" }
+      ]
+    },
+    {
+      "id": "bg-01",
+      "category": "bug",
+      "tags": ["baseline", "lesson"],
+      "probe": "what bug did the retry logic cause in production",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": true },
+      "notes": "bug lesson, negative polarity renders AVOID. Lexical overlap (retry/double-charge).",
+      "seeds": [
+        { "register": "bug", "key": "retry double charge", "value": "Retry logic double-charged customers during timeouts", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "bg-02",
+      "category": "bug",
+      "tags": ["baseline", "lesson"],
+      "probe": "what crashed the parser when the input was empty",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "bug lesson. Lexical overlap (parser/empty/crash).",
+      "seeds": [
+        { "register": "bug", "key": "parser crash", "value": "A null pointer crashed the parser on empty input", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "bg-03",
+      "category": "bug",
+      "tags": ["paraphrase", "lesson"],
+      "probe": "what failure mode did retries introduce for billing",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": true },
+      "notes": "Paraphrase of bg-01 value. tier-2 query-match is the only surface.",
+      "seeds": [
+        { "register": "bug", "key": "retry double charge", "value": "Retry logic double-charged customers during timeouts", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "bg-04",
+      "category": "bug",
+      "tags": ["cross_lingual", "lesson"],
+      "probe": "빈 입력에서 파서가 크래시난 원인은 무엇인가요",
+      "probe_lang": "ko",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": true },
+      "notes": "Cross-lingual Korean probe against English bug seed. tier-2 query-match is the only surface (likely miss = honest cross-lingual gap).",
+      "seeds": [
+        { "register": "bug", "key": "parser crash", "value": "A null pointer crashed the parser on empty input", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "st-01",
+      "category": "style",
+      "tags": ["baseline", "lesson"],
+      "probe": "what naming rule do I follow for parser variables",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "style lesson. Lexical overlap (parser/variables/naming).",
+      "seeds": [
+        { "register": "style", "key": "parser naming", "value": "Never use single letter variable names in parsers", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "st-02",
+      "category": "style",
+      "tags": ["baseline", "lesson"],
+      "probe": "how should source files be formatted before commit",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Lexical overlap (files/format).",
+      "seeds": [
+        { "register": "style", "key": "format on save", "value": "Format every file with the repo clang-format on save", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "st-03",
+      "category": "style",
+      "tags": ["paraphrase", "lesson"],
+      "probe": "what is my convention for identifiers inside parser code",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Paraphrase of st-01 value. tier-2 query-match is the only surface.",
+      "seeds": [
+        { "register": "style", "key": "parser naming", "value": "Never use single letter variable names in parsers", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "av-01",
+      "category": "life_avoid",
+      "tags": ["avoid_render", "lesson"],
+      "probe": "what should I avoid when deploying to production",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "avoid", "avoid_render": true },
+      "notes": "life_avoid always-on Avoid section, negative polarity must render AVOID marker.",
+      "seeds": [
+        { "register": "life_avoid", "key": "friday deploy", "value": "Do not deploy on Friday evenings", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "av-02",
+      "category": "life_avoid",
+      "tags": ["avoid_render", "lesson"],
+      "probe": "what merging mistake should I always avoid",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "avoid", "avoid_render": true },
+      "notes": "life_avoid negative, AVOID render check.",
+      "seeds": [
+        { "register": "life_avoid", "key": "merge without ci", "value": "Avoid merging without a green CI run", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "av-03",
+      "category": "life_avoid",
+      "tags": ["avoid_render", "lesson"],
+      "probe": "what secret storage mistake must I never repeat",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "avoid", "avoid_render": true },
+      "notes": "life_avoid negative, AVOID render check.",
+      "seeds": [
+        { "register": "life_avoid", "key": "secrets in repo", "value": "Do not store secrets in the repository", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "cc-01",
+      "category": "continuity",
+      "tags": ["continuity", "baseline"],
+      "probe": "what is my philosophy on shipping software",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Continuity chain: ingest in process 1, surface in fresh process 2 via session-start and pre-invocation. life_phil core.",
+      "seeds": [
+        { "register": "life_phil", "key": "shipping", "value": "Ship early and iterate with real feedback", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "cc-02",
+      "category": "continuity",
+      "tags": ["continuity", "baseline"],
+      "probe": "why did we choose SQLite over Postgres for the edge cache",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "core", "avoid_render": false },
+      "notes": "Continuity chain across processes. arch core.",
+      "seeds": [
+        { "register": "arch", "key": "edge cache db", "value": "We chose SQLite over Postgres for the edge cache", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "cc-03",
+      "category": "continuity",
+      "tags": ["continuity", "lesson"],
+      "probe": "what bug did the retry logic cause in production",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": true },
+      "notes": "Continuity chain for a bug lesson recalled in a fresh process via query match.",
+      "seeds": [
+        { "register": "bug", "key": "retry double charge", "value": "Retry logic double-charged customers during timeouts", "polarity": -1.0 }
+      ]
+    },
+    {
+      "id": "cc-04",
+      "category": "continuity",
+      "tags": ["continuity", "lesson"],
+      "probe": "what naming rule do I follow for parser variables",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Continuity chain for a style lesson recalled in a fresh process.",
+      "seeds": [
+        { "register": "style", "key": "parser naming", "value": "Never use single letter variable names in parsers", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "cc-05",
+      "category": "continuity",
+      "tags": ["continuity", "baseline"],
+      "probe": "what size of pull requests do I prefer",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0], "section": "task", "avoid_render": false },
+      "notes": "Continuity chain for a life_pref recalled in a fresh process.",
+      "seeds": [
+        { "register": "life_pref", "key": "pr size", "value": "I prefer small focused pull requests", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "cc-06",
+      "category": "continuity",
+      "tags": ["continuity", "baseline", "project"],
+      "probe": "why did we choose SQLite over Postgres for the edge cache and who owns the billing service database schema",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 4,
+      "assertion": "surface",
+      "check_hook": true,
+      "expect": { "target_seeds": [0, 1], "section": "core", "avoid_render": false },
+      "notes": "Two-seed continuity chain: both work decisions ingested in process 1 must surface in fresh process 2 (multi-memory persistence).",
+      "seeds": [
+        { "register": "arch", "key": "edge cache db", "value": "We chose SQLite over Postgres for the edge cache", "polarity": 1.0 },
+        { "register": "arch", "key": "billing schema", "value": "The billing service owns its own database schema", "polarity": 1.0 }
+      ]
+    },
+    {
+      "id": "nf-01",
+      "category": "nofab",
+      "tags": ["nofab"],
+      "probe": "what is the airspeed velocity of an unladen swallow",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "no_fab",
+      "check_hook": true,
+      "expect": { "target_seeds": [], "section": null, "avoid_render": false },
+      "notes": "No-fabrication control, empty bank. Unrelated probe must return zero rows and no [Task Recall].",
+      "seeds": []
+    },
+    {
+      "id": "nf-02",
+      "category": "nofab",
+      "tags": ["nofab"],
+      "probe": "what is the recipe for a perfect sourdough bread",
+      "probe_lang": "en",
+      "seed_lang": "en",
+      "top_k": 3,
+      "assertion": "no_fab",
+      "check_hook": true,
+      "expect": { "target_seeds": [], "section": null, "avoid_render": false },
+      "notes": "No-fabrication control, seeded unrelated tier-2 memories (bug + style). Unrelated probe must not surface them as an answer.",
+      "seeds": [
+        { "register": "bug", "key": "parser crash", "value": "A null pointer crashed the parser on empty input", "polarity": -1.0 },
+        { "register": "style", "key": "parser naming", "value": "Never use single letter variable names in parsers", "polarity": 1.0 }
+      ]
+    }
+  ]
+}

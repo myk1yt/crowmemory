@@ -101,11 +101,17 @@ CT_TEST("selftest.registry_is_complete_and_unique", "selftest", "0",
         "the registry covers every registered tier with unique ids and known phases",
         {
           std::vector<std::string> ids;
+          int product_count = 0;
+          int research_count = 0;
           int tier_counts[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
           for (const auto& tc : ct::registry()) {
             ids.push_back(tc.id);
             CT_FALSE(tc.summary.empty());
+            CT_FALSE(tc.surface.empty());
             CT_FALSE(tc.phase.empty());
+            CT_TRUE(tc.surface == "product" || tc.surface == "research");
+            if (tc.surface == "product") ++product_count;
+            if (tc.surface == "research") ++research_count;
             CT_TRUE(tc.fn != nullptr);
             if (tc.tier == "selftest") ++tier_counts[0];
             else if (tc.tier == "tier1") ++tier_counts[1];
@@ -124,6 +130,8 @@ CT_TEST("selftest.registry_is_complete_and_unique", "selftest", "0",
           std::sort(ids.begin(), ids.end());
           for (std::size_t i = 1; i < ids.size(); ++i) CT_NE(ids[i - 1], ids[i]);
           CT_GE(ids.size(), std::size_t(60));
+          CT_GT(product_count, 0);
+          CT_GT(research_count, 0);
           for (int count : tier_counts) CT_GT(count, 0);
         })
 

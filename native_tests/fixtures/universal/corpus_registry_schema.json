@@ -1,0 +1,54 @@
+{
+  "schema": "crow-universal-corpus/1",
+  "contract": "IMPLEMENTATION_PLAN.md U5 + v3 amendments: >=30 typologically diverse languages, n>=200 per metric cell on selection AND held-out, source/license/provenance, split hashes, leakage audit; no model under evaluation may author or translate expected answers",
+  "status_values": [
+    "template",
+    "delivery"
+  ],
+  "language_entry_required_fields": [
+    "iso_code",
+    "language_name",
+    "typological_family",
+    "script_families",
+    "source",
+    "license",
+    "provenance",
+    "sample_counts",
+    "split_hashes",
+    "leakage_audit",
+    "ci_refs"
+  ],
+  "provenance_required_fields": [
+    "author_kind",
+    "model_under_eval_authored",
+    "translation_author"
+  ],
+  "author_kind_values": [
+    "human",
+    "mixed",
+    "model"
+  ],
+  "sample_counts_shape": {
+    "selection": [
+      "paraphrase",
+      "cross"
+    ],
+    "held_out": [
+      "paraphrase",
+      "cross"
+    ]
+  },
+  "gates": {
+    "min_languages": 30,
+    "min_samples_per_metric_cell": 200,
+    "exact_samples_per_metric_cell": 200,
+    "requires_ci_refs_for_l4": true,
+    "split_hashes_must_differ": true,
+    "max_near_duplicate_pairs": 0,
+    "model_under_eval_authorship_allowed": false,
+    "typological_families_must_be_pairwise_distinct": true,
+    "template_families_must_be_pairwise_distinct": true,
+    "go_min_languages_passing_both_cells": 12,
+    "go_claim_field": "go_claimed"
+  }
+}

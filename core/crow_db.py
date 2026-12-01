@@ -230,11 +230,22 @@ def _native_brain_markers(conn: sqlite3.Connection) -> list[str]:
 
     * ``brain_meta.encoder_identity`` - the recorded encoder space of the
       home, stamped by the first native vector write or by migration;
+    * ``brain_meta.tokenizer_version`` - the persisted tokenizer ledger
+      when it is not a legacy value (U4c / R6-01, plan v3:35). The native
+      classifier (``read_token_ledger`` in src/db/crow_migrate.hpp) reads
+      no row or a NULL value as Absent and the byte-exact ``"2"`` as
+      Migratable: the two legacy ledgers, which keep opening here. ``"3"``
+      is the native v3 grapheme-cluster generation and every other present
+      value (``"1"``, ``"2.0"``, ``"4"``, ``"v9"``, garbage) is FOREIGN,
+      so both fail closed - a lexical-only v3 home carries no encoder
+      identity and no vector row, and unknown future versions must never
+      be guessed open;
     * a non-NULL ``key_vec``/``val_vec`` row in ``memories`` - stored
       vectors, detected even when the identity row was removed.
 
     Fresh homes (no file, or a file with no tables) and legacy v2 homes
-    (no brain_meta identity, no vector columns, or only NULL vectors)
+    (no brain_meta identity, no vector columns, only NULL vectors, and a
+    legacy tokenizer ledger: absent, NULL, or byte-exact ``"2"``)
     return an empty list, so they keep opening exactly as before. The
     probe is SELECT-only: it runs before any PRAGMA, DDL or row write.
     """
@@ -252,6 +263,14 @@ def _native_brain_markers(conn: sqlite3.Connection) -> list[str]:
                 ("encoder_identity",)).fetchone()
             if hit is not None:
                 markers.append("brain_meta.encoder_identity")
+            row = conn.execute(
+                "SELECT value FROM brain_meta WHERE key = ? LIMIT 1",
+                ("tokenizer_version",)).fetchone()
+            # Legacy ledgers only: missing row or NULL (native Absent) and
+            # the byte-exact "2" (native Migratable). Everything else -
+            # "3" and any unknown future or foreign value - fails closed.
+            if row is not None and row[0] is not None and row[0] != "2":
+                markers.append("brain_meta.tokenizer_version")
     if "memories" in tables:
         mem_cols = {row[1] for row in conn.execute(
             "PRAGMA table_info(memories)")}

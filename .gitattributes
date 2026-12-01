@@ -2,3 +2,15 @@ models/potion-base-8M/** -text
 models/blink-multilingual-64M/** -text
 native_tests/fixtures/** -text
 third_party/** -text
+# Generated coverage artifacts are authored LF and must be checked out byte-for-
+# byte: scripts/gen_language_coverage.py proves double-run byte identity and
+# records these digests in coverage_inputs/generated-artifacts.json, so any
+# autocrlf materialization would look like drift (R4-11).
+src/platform/crow_locale_data.hpp -text
+src/platform/generated/** -text
+# U4a-data generated Unicode authority (scripts/gen_crow_unicode_data.py) and
+# its Python twin: hashed by coverage_inputs/generated-artifacts.json and
+# re-checked by tier3.u2.generated_artifact_hashes_match, so the checkout form
+# must be byte-exact LF too.
+src/text/crow_unicode_data.hpp -text
+core/crow_unicode_data.py -text

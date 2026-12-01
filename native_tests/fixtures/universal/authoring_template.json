@@ -1,0 +1,1216 @@
+{
+  "schema": "crow-universal-corpus/1",
+  "status": "template",
+  "authoring_note": "Deterministic 30-slot template. Replace every <PLACEHOLDER> with licensed data and fill texts only from licensed native/parallel sources; structural generated exemplars support encoding/tokenization smoke only. Placeholder values are not language data and must never be scored as evaluation results.",
+  "fill_rules": [
+    "sample_counts must reach >=200 per metric cell on BOTH splits",
+    "exactly n=200 per metric is the frozen selection protocol size",
+    "split_hashes are SHA-256 of the frozen split member lists",
+    "selection and held-out hashes must differ (disjoint data)",
+    "near_duplicate_pairs must be 0 after the leakage audit",
+    "model_under_eval_authored stays false; no candidate-authored or candidate-translated expected answers",
+    "fewer than 30 filled languages blocks completion pending a scope decision; it is never silently reduced"
+  ],
+  "languages": [
+    {
+      "iso_code": "<ISO_639_3_01>",
+      "language_name": "<LANGUAGE_NAME_01>",
+      "typological_family": "<FAMILY_01>",
+      "script_families": [
+        "<SCRIPT_01>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_01>",
+      "license": "<SPDX_ID_01>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_01>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_01>",
+        "held_out": "<SHA256_HELDOUT_01>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_02>",
+      "language_name": "<LANGUAGE_NAME_02>",
+      "typological_family": "<FAMILY_02>",
+      "script_families": [
+        "<SCRIPT_02>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_02>",
+      "license": "<SPDX_ID_02>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_02>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_02>",
+        "held_out": "<SHA256_HELDOUT_02>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_03>",
+      "language_name": "<LANGUAGE_NAME_03>",
+      "typological_family": "<FAMILY_03>",
+      "script_families": [
+        "<SCRIPT_03>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_03>",
+      "license": "<SPDX_ID_03>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_03>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_03>",
+        "held_out": "<SHA256_HELDOUT_03>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_04>",
+      "language_name": "<LANGUAGE_NAME_04>",
+      "typological_family": "<FAMILY_04>",
+      "script_families": [
+        "<SCRIPT_04>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_04>",
+      "license": "<SPDX_ID_04>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_04>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_04>",
+        "held_out": "<SHA256_HELDOUT_04>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_05>",
+      "language_name": "<LANGUAGE_NAME_05>",
+      "typological_family": "<FAMILY_05>",
+      "script_families": [
+        "<SCRIPT_05>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_05>",
+      "license": "<SPDX_ID_05>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_05>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_05>",
+        "held_out": "<SHA256_HELDOUT_05>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_06>",
+      "language_name": "<LANGUAGE_NAME_06>",
+      "typological_family": "<FAMILY_06>",
+      "script_families": [
+        "<SCRIPT_06>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_06>",
+      "license": "<SPDX_ID_06>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_06>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_06>",
+        "held_out": "<SHA256_HELDOUT_06>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_07>",
+      "language_name": "<LANGUAGE_NAME_07>",
+      "typological_family": "<FAMILY_07>",
+      "script_families": [
+        "<SCRIPT_07>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_07>",
+      "license": "<SPDX_ID_07>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_07>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_07>",
+        "held_out": "<SHA256_HELDOUT_07>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_08>",
+      "language_name": "<LANGUAGE_NAME_08>",
+      "typological_family": "<FAMILY_08>",
+      "script_families": [
+        "<SCRIPT_08>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_08>",
+      "license": "<SPDX_ID_08>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_08>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_08>",
+        "held_out": "<SHA256_HELDOUT_08>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_09>",
+      "language_name": "<LANGUAGE_NAME_09>",
+      "typological_family": "<FAMILY_09>",
+      "script_families": [
+        "<SCRIPT_09>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_09>",
+      "license": "<SPDX_ID_09>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_09>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_09>",
+        "held_out": "<SHA256_HELDOUT_09>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_10>",
+      "language_name": "<LANGUAGE_NAME_10>",
+      "typological_family": "<FAMILY_10>",
+      "script_families": [
+        "<SCRIPT_10>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_10>",
+      "license": "<SPDX_ID_10>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_10>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_10>",
+        "held_out": "<SHA256_HELDOUT_10>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_11>",
+      "language_name": "<LANGUAGE_NAME_11>",
+      "typological_family": "<FAMILY_11>",
+      "script_families": [
+        "<SCRIPT_11>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_11>",
+      "license": "<SPDX_ID_11>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_11>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_11>",
+        "held_out": "<SHA256_HELDOUT_11>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_12>",
+      "language_name": "<LANGUAGE_NAME_12>",
+      "typological_family": "<FAMILY_12>",
+      "script_families": [
+        "<SCRIPT_12>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_12>",
+      "license": "<SPDX_ID_12>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_12>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_12>",
+        "held_out": "<SHA256_HELDOUT_12>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_13>",
+      "language_name": "<LANGUAGE_NAME_13>",
+      "typological_family": "<FAMILY_13>",
+      "script_families": [
+        "<SCRIPT_13>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_13>",
+      "license": "<SPDX_ID_13>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_13>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_13>",
+        "held_out": "<SHA256_HELDOUT_13>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_14>",
+      "language_name": "<LANGUAGE_NAME_14>",
+      "typological_family": "<FAMILY_14>",
+      "script_families": [
+        "<SCRIPT_14>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_14>",
+      "license": "<SPDX_ID_14>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_14>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_14>",
+        "held_out": "<SHA256_HELDOUT_14>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_15>",
+      "language_name": "<LANGUAGE_NAME_15>",
+      "typological_family": "<FAMILY_15>",
+      "script_families": [
+        "<SCRIPT_15>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_15>",
+      "license": "<SPDX_ID_15>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_15>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_15>",
+        "held_out": "<SHA256_HELDOUT_15>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_16>",
+      "language_name": "<LANGUAGE_NAME_16>",
+      "typological_family": "<FAMILY_16>",
+      "script_families": [
+        "<SCRIPT_16>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_16>",
+      "license": "<SPDX_ID_16>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_16>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_16>",
+        "held_out": "<SHA256_HELDOUT_16>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_17>",
+      "language_name": "<LANGUAGE_NAME_17>",
+      "typological_family": "<FAMILY_17>",
+      "script_families": [
+        "<SCRIPT_17>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_17>",
+      "license": "<SPDX_ID_17>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_17>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_17>",
+        "held_out": "<SHA256_HELDOUT_17>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_18>",
+      "language_name": "<LANGUAGE_NAME_18>",
+      "typological_family": "<FAMILY_18>",
+      "script_families": [
+        "<SCRIPT_18>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_18>",
+      "license": "<SPDX_ID_18>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_18>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_18>",
+        "held_out": "<SHA256_HELDOUT_18>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_19>",
+      "language_name": "<LANGUAGE_NAME_19>",
+      "typological_family": "<FAMILY_19>",
+      "script_families": [
+        "<SCRIPT_19>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_19>",
+      "license": "<SPDX_ID_19>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_19>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_19>",
+        "held_out": "<SHA256_HELDOUT_19>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_20>",
+      "language_name": "<LANGUAGE_NAME_20>",
+      "typological_family": "<FAMILY_20>",
+      "script_families": [
+        "<SCRIPT_20>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_20>",
+      "license": "<SPDX_ID_20>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_20>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_20>",
+        "held_out": "<SHA256_HELDOUT_20>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_21>",
+      "language_name": "<LANGUAGE_NAME_21>",
+      "typological_family": "<FAMILY_21>",
+      "script_families": [
+        "<SCRIPT_21>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_21>",
+      "license": "<SPDX_ID_21>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_21>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_21>",
+        "held_out": "<SHA256_HELDOUT_21>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_22>",
+      "language_name": "<LANGUAGE_NAME_22>",
+      "typological_family": "<FAMILY_22>",
+      "script_families": [
+        "<SCRIPT_22>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_22>",
+      "license": "<SPDX_ID_22>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_22>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_22>",
+        "held_out": "<SHA256_HELDOUT_22>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_23>",
+      "language_name": "<LANGUAGE_NAME_23>",
+      "typological_family": "<FAMILY_23>",
+      "script_families": [
+        "<SCRIPT_23>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_23>",
+      "license": "<SPDX_ID_23>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_23>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_23>",
+        "held_out": "<SHA256_HELDOUT_23>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_24>",
+      "language_name": "<LANGUAGE_NAME_24>",
+      "typological_family": "<FAMILY_24>",
+      "script_families": [
+        "<SCRIPT_24>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_24>",
+      "license": "<SPDX_ID_24>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_24>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_24>",
+        "held_out": "<SHA256_HELDOUT_24>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_25>",
+      "language_name": "<LANGUAGE_NAME_25>",
+      "typological_family": "<FAMILY_25>",
+      "script_families": [
+        "<SCRIPT_25>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_25>",
+      "license": "<SPDX_ID_25>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_25>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_25>",
+        "held_out": "<SHA256_HELDOUT_25>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_26>",
+      "language_name": "<LANGUAGE_NAME_26>",
+      "typological_family": "<FAMILY_26>",
+      "script_families": [
+        "<SCRIPT_26>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_26>",
+      "license": "<SPDX_ID_26>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_26>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_26>",
+        "held_out": "<SHA256_HELDOUT_26>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_27>",
+      "language_name": "<LANGUAGE_NAME_27>",
+      "typological_family": "<FAMILY_27>",
+      "script_families": [
+        "<SCRIPT_27>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_27>",
+      "license": "<SPDX_ID_27>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_27>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_27>",
+        "held_out": "<SHA256_HELDOUT_27>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_28>",
+      "language_name": "<LANGUAGE_NAME_28>",
+      "typological_family": "<FAMILY_28>",
+      "script_families": [
+        "<SCRIPT_28>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_28>",
+      "license": "<SPDX_ID_28>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_28>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_28>",
+        "held_out": "<SHA256_HELDOUT_28>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_29>",
+      "language_name": "<LANGUAGE_NAME_29>",
+      "typological_family": "<FAMILY_29>",
+      "script_families": [
+        "<SCRIPT_29>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_29>",
+      "license": "<SPDX_ID_29>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_29>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_29>",
+        "held_out": "<SHA256_HELDOUT_29>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    },
+    {
+      "iso_code": "<ISO_639_3_30>",
+      "language_name": "<LANGUAGE_NAME_30>",
+      "typological_family": "<FAMILY_30>",
+      "script_families": [
+        "<SCRIPT_30>"
+      ],
+      "source": "<LICENSED_SOURCE_URL_30>",
+      "license": "<SPDX_ID_30>",
+      "provenance": {
+        "author_kind": "human",
+        "model_under_eval_authored": false,
+        "translation_author": "<PROVENANCE_30>"
+      },
+      "sample_counts": {
+        "selection": {
+          "paraphrase": 0,
+          "cross": 0
+        },
+        "held_out": {
+          "paraphrase": 0,
+          "cross": 0
+        }
+      },
+      "split_hashes": {
+        "selection": "<SHA256_SELECTION_30>",
+        "held_out": "<SHA256_HELDOUT_30>"
+      },
+      "leakage_audit": {
+        "near_duplicate_pairs": 0,
+        "index_template_families": [],
+        "query_template_families": []
+      },
+      "ci_refs": [],
+      "texts": {
+        "index": [],
+        "query_paraphrase": [],
+        "query_cross": []
+      }
+    }
+  ]
+}

@@ -146,9 +146,18 @@ struct MigrateOptions {
 // recovery, so a bank is never observed half-converted.
 //
 // brain_meta keys (separately versioned, plan L18):
-//   tokenizer_version   "2" = the T1 multilingual lexical tokenizer. Absent
-//                       means a legacy/pre-T6 home ("1"); any other value is
-//                       treated as foreign and left untouched (never guess).
+//   tokenizer_version   "3" = the U4a grapheme-cluster lexical tokenizer, the
+//                       generation this build writes. "2" is the retired T1
+//                       multilingual tokenizer and absent means a legacy or
+//                       pre-T6 home (generation "1"): both are MIGRATABLE and
+//                       are rewritten to "3" atomically. Any other present
+//                       value ("1", "2.0", "4", "v9", garbage) is FOREIGN: the
+//                       home belongs to a different or newer build, so its
+//                       stored bytes are never guessed over and its neural
+//                       channel stays dark. A present value of a non-TEXT
+//                       storage class (INTEGER 3, REAL 2.0, a BLOB) is FOREIGN
+//                       too - it says nothing this build can read as a version,
+//                       and the Python oracle refuses the same rows (R7-04).
 //   encoder_identity    "potion-base-8M" | "blink-multilingual-64M" | "hash"
 //                       | "unknown-model" (pre-T6 model space whose artifact
 //                       is missing). Stamped by the first vector write of a
@@ -158,9 +167,110 @@ struct MigrateOptions {
 inline constexpr char kBrainMetaTokenizerVersion[] = "tokenizer_version";
 inline constexpr char kBrainMetaEncoderIdentity[] = "encoder_identity";
 inline constexpr char kBrainMetaMigrationPending[] = "migration_pending";
-// The lexical tokenizer generation that writes the v2 token blob (see
-// token_blob_v2 in crow_migrate.cpp).
-inline constexpr char kTokenizerVersionCurrent[] = "2";
+// The lexical tokenizer generation this build writes (see token_blob_v3 in
+// crow_migrate.cpp, which delegates to the single authority text::tokens_blob).
+inline constexpr char kTokenizerVersionCurrent[] = "3";
+// The last generation that is NOT foreign: a home stamped "2" was written by
+// this product line and its blobs are re-derivable from key_text + value_text,
+// so it migrates rather than being left untouched.
+inline constexpr char kTokenizerVersionPrevious[] = "2";
+
+// The four-way reading of the persisted tokenizer ledger. ONE classifier,
+// shared by every writer and reader of the `tokens` column, so the migration
+// (crow_migrate.cpp) and recall (crow_recall.cpp) can never disagree about
+// what a stored version means; no heuristic parsing and no silent downgrade
+// are possible by construction.
+enum class TokenLedger {
+    // No key at all: a legacy/pre-T6 home, or a v2 home whose bounded
+    // migration is still pending under a contended write lock. Migrate, and
+    // until migrated, recall re-derives the blobs in memory.
+    Absent,
+    // Persisted "2": a known-older generation of this product line. Migrate.
+    Migratable,
+    // Persisted "3": this build's generation. A byte-identical no-op.
+    Canonical,
+    // Any other present value: a foreign home. Bytes untouched, neural dark.
+    Foreign,
+};
+
+// Classify the persisted `tokenizer_version` of an open database. Defined
+// inline in the header because it is THE shared authority: the migration unit
+// (crow_migrate.cpp), the recall unit (crow_recall.cpp), the ingest unit and the
+// open-maintenance reconciliation must reach the SAME verdict from the SAME
+// bytes, and the white-box recall runners link crow_recall.cpp without
+// crow_migrate.cpp, so a definition in the migration TU would fork or break
+// those targets.
+//
+// Fail-open ONLY for a ledger that is not there: no row, or a row whose value
+// is NULL, reads as Absent, exactly as the migration and the recall paths treat
+// it today, so a diagnostic problem never takes a bank offline and never
+// guesses a version. A PRESENT value is classified on its SQLite storage class
+// first (R7-04): only TEXT can say anything about a version, so an INTEGER,
+// REAL or BLOB ledger is Foreign. This mirrors the retired Python oracle, whose
+// refusal probe compares the raw column value against the literal "2" - the
+// storage classes sqlite3 hands back for that comparison are str for TEXT,
+// int for INTEGER, float for REAL and bytes for BLOB, so absent/NULL and the
+// byte-exact "2" keep opening while every other value fails closed. Reading a
+// non-TEXT ledger as Absent instead (the old behaviour: the typed reader threw
+// and the catch-all below swallowed it) would let this build rewrite the
+// foreign home's token bytes and claim its blobs, silently coercing a home it
+// does not own. The comparison is then a byte-exact string match against the
+// two literals above: no numeric parsing, no prefix or substring tolerance, so
+// "2.0", " 2", "02" and "3 " are Foreign rather than a silently accepted or
+// silently downgraded generation.
+[[nodiscard]] inline TokenLedger read_token_ledger(const Database& db) {
+    std::optional<SqlValue> stored;
+    std::string storage_class;
+    try {
+        const std::optional<SqlRow> row = db.query_one(
+            "SELECT typeof(value) AS kind, value FROM brain_meta WHERE key = ?",
+            {SqlValue(std::string(kBrainMetaTokenizerVersion))});
+        if (row.has_value() && !row->is_null("kind")) {
+            storage_class = row->get_text("kind");
+        }
+        // typeof() is 'null' exactly when the value is NULL, and the row is
+        // absent when the key was never written; both keep the legacy policy.
+        if (!storage_class.empty() && storage_class != "null") {
+            if (const SqlValue* value = row->find("value")) {
+                stored = *value;
+            }
+        }
+    } catch (...) {
+        return TokenLedger::Absent;  // unreadable ledger: re-derive, never guess
+    }
+    if (!stored.has_value()) {
+        return TokenLedger::Absent;
+    }
+    // R7-04: a present non-TEXT ledger is a value this build cannot read as a
+    // version, and it is not a legacy ledger the oracle keeps opening either.
+    if (storage_class != "text") {
+        return TokenLedger::Foreign;
+    }
+    const std::string* text = std::get_if<std::string>(&*stored);
+    if (text == nullptr) {
+        return TokenLedger::Foreign;
+    }
+    if (*text == kTokenizerVersionCurrent) {
+        return TokenLedger::Canonical;
+    }
+    if (*text == kTokenizerVersionPrevious) {
+        return TokenLedger::Migratable;
+    }
+    return TokenLedger::Foreign;
+}
+
+// True when the stored `tokens` blobs cannot be trusted for THIS build's
+// tokenizer: a legacy/pending home (Absent) or a known-older one (Migratable).
+// Both readers re-derive the blobs in memory from key_text + value_text with
+// text::tokens_blob, so a current-generation query is never scored against an
+// older-generation blob. A Canonical home serves its stored bytes (already the
+// canonical form by construction), and a Foreign home is deliberately served
+// from its stored bytes too - the migration leaves that bank untouched, so
+// claiming its tokens would score this build's tokenizer against blobs the
+// home does not say this build wrote.
+[[nodiscard]] inline bool stored_tokens_untrusted(TokenLedger ledger) noexcept {
+    return ledger == TokenLedger::Absent || ledger == TokenLedger::Migratable;
+}
 // Marker for a pre-T6 home that stores model-space vectors but opened without
 // any usable model: the space is real but unverifiable, so hash projection
 // must never write into it and neural reads stay dark until a real model

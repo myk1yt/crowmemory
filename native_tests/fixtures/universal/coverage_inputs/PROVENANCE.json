@@ -1,0 +1,111 @@
+{
+  "schema": "crow-coverage-input/1",
+  "generator": "scripts/gen_language_coverage.py --extract",
+  "inputs": {
+    "ucd-18.0.0-general-category.txt": "b8e446e912220d09cfc062454178dbcbb7dbd23699d16451cdcec4342019a5a8",
+    "ucd-18.0.0-combining-class.txt": "e032d072eec46022747bd98ade763ca803c0df21ca14db59ea1df300c06e6a86",
+    "ucd-18.0.0-canonical-decomposition.txt": "510ca042e0da2ec326a7ee40de1c7df4d71b0df9a40ff66ddcf0634c2d61870f",
+    "ucd-18.0.0-composition-exclusions.txt": "0237f96633f0276440aa023ad2018a54473039234dfe7b7885c36451586f6270",
+    "ucd-18.0.0-scripts.txt": "57c32b5a2e0a1957e14ba694044c9b623a54debc177feeed5f56256b6c0f8d60",
+    "ucd-18.0.0-script-aliases.txt": "5fdcd660d7084926fbea5f2d3aa3ba614d9526b89cb2270a08bc05840f12f721",
+    "ucd-18.0.0-white-space.txt": "7965aae9d1e13bec6d819c3c7d7e26a59db0a435e9e5d777b4d8aa53bb77f8a1",
+    "cldr-49-exemplars.tsv": "42cb37df62cc7e21a9d30c3362a81086b0254c6231c37fd915956bb1ddb59357",
+    "cldr-49-parents.tsv": "067484ab2be14093f9cbefd706dfb5dd14154e26f9e655108f420be5303bbf2e",
+    "model-declaration-blink.json": "623125b69138c0e7a19efeaaa52f61e0f95be2457dde73312bde962cbfe8238f",
+    "licenses/Unicode-3.0.txt": "65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804"
+  },
+  "cldr": {
+    "version": "49",
+    "artifact": "cldr-common-49.zip",
+    "url": "https://github.com/unicode-org/cldr/releases/download/release-49/cldr-common-49.zip",
+    "sha256": "78403d8d6fb1fed6e208bf9001bf5be00bb5abfd9f8110dae062bf49309d6a89",
+    "bytes": 37372589,
+    "license": "Unicode-3.0",
+    "license_file": "licenses/Unicode-3.0.txt",
+    "upstream_files": [
+      "common/main/*.xml",
+      "common/supplemental/supplementalData.xml",
+      "LICENSE"
+    ],
+    "locales": 929,
+    "parent_count": 166,
+    "rule_only_parent_targets": [
+      "az-arab",
+      "blt-latn",
+      "bm-nkoo",
+      "byn-latn",
+      "cu-glag",
+      "dje-arab",
+      "dyo-arab",
+      "en-dsrt",
+      "en-shaw",
+      "es-jp",
+      "ff-arab",
+      "ha-arab",
+      "iu-latn",
+      "kaa-latn",
+      "ku-arab",
+      "ky-arab",
+      "ky-latn",
+      "ml-arab",
+      "mn-mong",
+      "mni-mtei",
+      "ms-arab",
+      "no-no",
+      "pt-fr",
+      "sat-deva",
+      "sd-khoj",
+      "sd-sind",
+      "so-arab",
+      "sw-arab",
+      "tg-arab",
+      "ug-cyrl",
+      "wo-arab",
+      "yo-arab"
+    ]
+  },
+  "ucd": {
+    "version": "18.0.0",
+    "url_prefix": "https://www.unicode.org/Public/18.0.0/ucd/",
+    "terms": "https://www.unicode.org/terms_of_use.html",
+    "files": {
+      "ucd-18.0.0-general-category.txt": "extracted/DerivedGeneralCategory.txt",
+      "ucd-18.0.0-combining-class.txt": "extracted/DerivedCombiningClass.txt",
+      "ucd-18.0.0-canonical-decomposition.txt": "UnicodeData.txt",
+      "ucd-18.0.0-composition-exclusions.txt": "CompositionExclusions.txt",
+      "ucd-18.0.0-scripts.txt": "Scripts.txt",
+      "ucd-18.0.0-script-aliases.txt": "PropertyValueAliases.txt",
+      "ucd-18.0.0-white-space.txt": "PropList.txt"
+    },
+    "upstream_sha256": {
+      "ucd-18.0.0-general-category.txt": "d6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94",
+      "ucd-18.0.0-combining-class.txt": "ef6b2611cfb660dba3f6b458b9eb4b05f44ed2417302ee7749d7f0f348793121",
+      "ucd-18.0.0-canonical-decomposition.txt": "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950",
+      "ucd-18.0.0-composition-exclusions.txt": "c759b100e9ae8960ae6b50fc5765950a7581fd9f30d4ef95f68f25a6d97e818e",
+      "ucd-18.0.0-scripts.txt": "0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a",
+      "ucd-18.0.0-script-aliases.txt": "06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd",
+      "ucd-18.0.0-white-space.txt": "f438f532e8737bb8a2702126cdf9c4af5e357c58c7acf9d9eb2fc7c1a1d955d6"
+    }
+  },
+  "model": {
+    "repo": "minishlab/blink-multilingual-64M",
+    "revision": "a7198ef875b9a756b8b641ab064542f7408e50f3",
+    "tensor_sha256": "e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0",
+    "license": "MIT",
+    "api_url": "https://huggingface.co/api/models/minishlab/blink-multilingual-64M",
+    "artifact_url": "https://huggingface.co/minishlab/blink-multilingual-64M/resolve/a7198ef875b9a756b8b641ab064542f7408e50f3/model.safetensors",
+    "file": "model-declaration-blink.json",
+    "note": "an HF API snapshot: a declaration of the languages the artifact was trained on, never measured support"
+  },
+  "fetch_recipe": [
+    "cd <the crow memory repository checkout>",
+    "curl -L -o cldr-common-49.zip https://github.com/unicode-org/cldr/releases/download/release-49/cldr-common-49.zip",
+    "sha256sum cldr-common-49.zip   # must equal 78403d8d6fb1fed6e208bf9001bf5be00bb5abfd9f8110dae062bf49309d6a89",
+    "mkdir -p ucd-18.0.0/extracted",
+    "for f in extracted/DerivedGeneralCategory.txt extracted/DerivedCombiningClass.txt; do curl -L -o ucd-18.0.0/$f https://www.unicode.org/Public/18.0.0/ucd/$f; done",
+    "for f in UnicodeData.txt CompositionExclusions.txt Scripts.txt PropertyValueAliases.txt PropList.txt; do curl -L -o ucd-18.0.0/$f https://www.unicode.org/Public/18.0.0/ucd/$f; done",
+    "curl -L -o blink-api.json https://huggingface.co/api/models/minishlab/blink-multilingual-64M",
+    "python scripts/gen_language_coverage.py --extract --cldr-zip cldr-common-49.zip --ucd-dir ucd-18.0.0 --hf-snapshot blink-api.json",
+    "python scripts/gen_language_coverage.py --verify"
+  ]
+}

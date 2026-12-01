@@ -599,3 +599,120 @@ CT_TEST("tier1.ml.mcp_recall_multilingual", "tier1", "T2",
             ++qi;
           }
         })
+
+
+// ---------------------------------------------------- inflectional bridging
+
+CT_TEST("tier2.ml.morph_inflection_table", "tier2", "T2",
+        "the bounded suffix fold bridges every table pair: an inflected"
+        " single-word query (retries, files, formatted, deploying, secrets,"
+        " customers, charges, entries, shipping, bodies) recalls the row"
+        " stored under its lemma top-1 and exactly one row",
+        {
+          ct::fs::path home = ctx.make_home("morph_table");
+          const ct::EnvList env = {{"CROW_HOME", ct::p2s(home)},
+                                   {"CROW_BRAIN", "0"}};
+          const std::vector<std::pair<std::string, std::string>> pairs = {
+              {"retries", "retry"},     {"files", "file"},
+              {"formatted", "format"},  {"deploying", "deploy"},
+              {"secrets", "secret"},    {"customers", "customer"},
+              {"charges", "charge"},    {"entries", "entry"},
+              {"shipping", "ship"},     {"bodies", "body"},
+          };
+          for (const auto& p : pairs) {
+            ctx.ingest("context", p.second, p.second,
+                       {"--polarity", "1.0"}, env);
+          }
+          for (const auto& p : pairs) {
+            Value hits = ct::ml_recall(ctx, p.first, 3, env);
+            const int rank = ct::ml_rank_of(hits, p.second);
+            if (rank != 0) {
+              CT_FAIL("morph table: query \"" + p.first +
+                      "\" did not rank lemma row \"" + p.second +
+                      "\" top-1 (rank=" + std::to_string(rank) + ")");
+            }
+            if (hits.size() != 1) {
+              CT_FAIL("morph table: query \"" + p.first + "\" returned " +
+                      std::to_string(hits.size()) +
+                      " rows, exactly one expected");
+            }
+            const double sim = hits[0].at("similarity").as_number();
+            if (sim < 0.35) {
+              CT_FAIL("morph table: bridged row below cutoff, sim=" +
+                      std::to_string(sim));
+            }
+          }
+        })
+
+CT_TEST("tier2.ml.morph_heldout_stopword_pair", "tier2", "T2",
+        "F-01: sharing only a function word does not disable bridging - a"
+        " query whose only exact overlap with the row is a function word"
+        " still bridges on the folded content stem (FTS path and word"
+        " path), and a stopword-only overlap without a shared stem stays"
+        " empty",
+        {
+          ct::fs::path home = ctx.make_home("morph_stopword");
+          const ct::EnvList env = {{"CROW_HOME", ct::p2s(home)},
+                                   {"CROW_BRAIN", "0"}};
+          ctx.ingest("bug", "retry double charge",
+                     "Retry logic double-charged customers during timeouts"
+                     " for weeks",
+                     {"--polarity", "-1.0"}, env);
+
+          // FTS path (all-ASCII query): the only exact shared token is the
+          // function word "for"; the content bridge is retries~retry and
+          // customers~customer.
+          Value hits = ct::ml_recall(
+              ctx, "did retries break things for customers", 3, env);
+          if (ct::ml_rank_of(hits, "retry double charge") != 0) {
+            CT_FAIL("F-01 FTS path: function-word overlap disabled the"
+                    " retries~retry bridge");
+          }
+          if (hits.size() != 1) {
+            CT_FAIL("F-01 FTS path: expected exactly one row, got " +
+                    std::to_string(hits.size()));
+          }
+
+          // Word channel (mixed-script query): the only exact shared word
+          // term is the function word "for"; the bridge is retries~retry.
+          hits = ct::ml_recall(ctx, "retries for the 고객", 3, env);
+          if (ct::ml_rank_of(hits, "retry double charge") != 0) {
+            CT_FAIL("F-01 word path: function-word overlap disabled the"
+                    " retries~retry bridge");
+          }
+
+          // Stopword-only negative: "for" is the only exact overlap and no
+          // folded content stem is shared - nothing may surface.
+          hits = ct::ml_recall(ctx, "did the migration for us", 3, env);
+          if (hits.size() != 0) {
+            CT_FAIL("F-01 negative: stopword-only overlap fabricated " +
+                    std::to_string(hits.size()) + " rows");
+          }
+        })
+
+CT_TEST("tier2.ml.morph_unrelated_negative", "tier2", "T2",
+        "inflectional bridging never fabricates: near-misses that share a"
+        " prefix but not a folded stem (filing~file) and plainly unrelated"
+        " queries stay empty over the lemma bank",
+        {
+          ct::fs::path home = ctx.make_home("morph_negative");
+          const ct::EnvList env = {{"CROW_HOME", ct::p2s(home)},
+                                   {"CROW_BRAIN", "0"}};
+          for (const char* lemma : {"file", "format", "run", "retry",
+                                    "charge"}) {
+            ctx.ingest("context", lemma, lemma, {"--polarity", "1.0"}, env);
+          }
+          // Near-miss: "filing" folds to "fil", not "file" - a suffix fold
+          // must not bridge shared prefixes.
+          for (const char* q : {"filing cabinets upstairs",
+                                "camera gear for travel",
+                                "battery chargers",
+                                "how do I bake sourdough bread"}) {
+            Value hits = ct::ml_recall(ctx, q, 3, env);
+            if (hits.size() != 0) {
+              CT_FAIL("morph negative: unrelated query \"" +
+                      std::string(q) + "\" fabricated " +
+                      std::to_string(hits.size()) + " rows");
+            }
+          }
+        })

@@ -105,5 +105,22 @@ class LocaleEvolutionDescriptionTests(unittest.TestCase):
         self.assertEqual(changed, [])
 
 
+class CoverageFrozenListTests(unittest.TestCase):
+    """U3 boundary (R3-05 / R5-01): coverage is native-only. No translated
+    legacy schema may advertise it and no i18n file may gain the word."""
+
+    def test_no_locale_advertises_coverage(self):
+        paths = sorted(glob.glob(os.path.join(I18N_DIR, "*.json")))
+        self.assertGreaterEqual(len(paths), 96)
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            admin = data.get("tools", {}).get("crow_admin", {})
+            blob = json.dumps(admin, ensure_ascii=False).lower()
+            self.assertNotIn("coverage", blob,
+                             "%s advertises coverage" %
+                             os.path.basename(path))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

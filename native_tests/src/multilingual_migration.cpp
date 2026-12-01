@@ -209,7 +209,7 @@ void clear_meta(const ct::fs::path& home, const char* key) {
 void expect_canonical_conversion(ct::Context& ctx, const ct::fs::path& home,
                                  const ct::EnvList& env,
                                  const std::string& tag) {
-  CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+  CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
   clear_meta(home, "tokenizer_version");
   const auto before = snapshot_rows(home);
   const std::string payload =
@@ -218,7 +218,7 @@ void expect_canonical_conversion(ct::Context& ctx, const ct::fs::path& home,
           .dump();
   ct::ProcResult hook = ctx.hook("pre-invocation", "text", payload, env);
   ctx.expect_ok(hook);
-  CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+  CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
   const auto after = snapshot_rows(home);
   const std::size_t rewritten = count_token_changes(before, after);
   if (rewritten != 0) {
@@ -350,7 +350,7 @@ CT_TEST("tier3.ml.hook_only_token_upgrade_atomic", "tier3", "T6",
           const auto after = snapshot_rows(home);
           const std::size_t changed = count_token_changes(before, after);
           CT_GT(changed, 0);  // the frozen pre-T6 blobs are pre-canonical
-          CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
           // R4-C4: "100% converted" means every row carries the canonical
           // token blob (text::tokens_blob). A legacy blob that already
           // equals it keeps its bytes, so the proof is a verifying
@@ -412,14 +412,15 @@ CT_TEST("tier3.ml.migration_crash_never_tears_state", "tier3", "T6",
                        (version.empty() ? std::string("absent") : version));
             // Torn-state contract under the canonical-blob migration
             // (R4-C4): a partial byte change may only ever accompany the
-            // atomic version flip, and a committed flip must leave every
-            // row canonical - a verifying migration pass rewrites zero
-            // bytes. Rows whose legacy blob already equals the canonical
-            // form keep their bytes in both states.
+            // atomic version flip to the canonical generation, and a
+            // committed flip must leave every row canonical - a verifying
+            // migration pass rewrites zero bytes. Rows whose legacy blob
+            // already equals the canonical form keep their bytes in both
+            // states.
             if (changed != 0) {
-              CT_EQ(version, std::string("2"));
+              CT_EQ(version, std::string("3"));
             }
-            if (version == "2") {
+            if (version == "3") {
               expect_canonical_conversion(
                   ctx, home, ctx.env_with({{"CROW_HOME", ct::p2s(home)}}), tag);
             }
@@ -605,7 +606,7 @@ CT_TEST("tier3.ml.token_migration_wall_clock_500_rows", "tier3", "T6",
           ctx.report("ml.500row migration " +
                      std::to_string(static_cast<int>(elapsed_ms)) + "ms");
 
-          CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
           const auto after = snapshot_rows(home);
           CT_GT(count_token_changes(before, after), 0);
           // R4-C4: all 500 rows carry the canonical token blob after the
@@ -648,7 +649,7 @@ CT_TEST("tier3.ml.token_migration_pending_under_lock", "tier3", "T6",
 
           Value hits = ct::ml_recall(ctx, c.memories[30].exact, 3, env);
           CT_EQ(ct::ml_rank_of(hits, c.memories[30].key), 0);
-          CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
           const auto after = snapshot_rows(home);
           CT_GT(count_token_changes(before, after), 0);
           // R4-C4: the post-lock completion converted every row to the
@@ -679,7 +680,7 @@ CT_TEST("tier3.ml.second_open_noop_persisted_bytes", "tier3", "T6",
           const std::string digest2 =
               ct::sha256_hex(ct::read_file(home / "crow.db"));
           CT_EQ(digest2, digest1);
-          CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
           CT_EQ(read_meta(home, "encoder_identity"),
                 std::string("potion-base-8M"));
           ctx.report("ml.second-open byte-identical no-op ok");
@@ -839,7 +840,7 @@ CT_TEST("tier3.ml.mcp_missing_model_guard", "tier3", "T7",
 
           // The MCP open ran the token migration and marked the unverifiable
           // model space; it never wrote a hash vector into it.
-          CT_EQ(read_meta(home, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home, "tokenizer_version"), std::string("3"));
           CT_EQ(read_meta(home, "encoder_identity"),
                 std::string("unknown-model"));
 
@@ -1198,7 +1199,7 @@ CT_TEST("tier3.ml.migrated_fresh_token_byte_parity", "tier3", "T6",
           // pre-T6 bank (potion is the provable legacy space).
           Value hits = ct::ml_recall(ctx, c.memories[0].exact, 3, env_a);
           CT_EQ(ct::ml_rank_of(hits, c.memories[0].key), 0);
-          CT_EQ(read_meta(home_a, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home_a, "tokenizer_version"), std::string("3"));
 
           const std::vector<FullRow> migrated = read_full_rows(home_a);
           CT_EQ(migrated.size(), std::size_t(75));
@@ -1339,7 +1340,7 @@ CT_TEST("tier3.ml.bounded_open_identity_stamp_contract", "tier3", "T6",
           ctx.expect_ok(hook_a);
           CT_EQ(read_meta(home_legacy, "encoder_identity"),
                 std::string("potion-base-8M"));
-          CT_EQ(read_meta(home_legacy, "tokenizer_version"), std::string("2"));
+          CT_EQ(read_meta(home_legacy, "tokenizer_version"), std::string("3"));
           expect_vectors_unchanged(legacy_before,
                                    snapshot_rows(home_legacy), "legacy stamp");
 

@@ -26,7 +26,9 @@
 //   1. Read paths never write. The oracle queues a `tokens` backfill while it
 //      scores a pre-v2.1 row; here a missing blob is derived in memory for the
 //      length of the call and the database is left untouched, so recall and
-//      stats-off bias reads cannot open a write transaction.
+//      stats-off bias reads cannot open a write transaction. On a home whose
+//      token ledger is Foreign this extends to the stats path itself: track_hits
+//      records nothing at all, so a stats-enabled foreign recall is a pure read.
 //   2. Ties break on entry_uid (round-2 addendum): final score descending then
 //      entry_uid ascending for recall, effective importance descending then
 //      entry_uid ascending for the tier-1 bias ranking. SQLite's incidental
@@ -70,6 +72,10 @@
 
 #include "brain/crow_brain.hpp"
 #include "db/crow_db.hpp"
+// U4b: the tokenizer-version classifier and its trust verdict live with the
+// migration (one authority for writer and reader), so this unit reads them from
+// the header rather than re-deriving its own reading of brain_meta.
+#include "db/crow_migrate.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -204,6 +210,212 @@ std::optional<std::string> slug_of(const std::optional<std::string>& project) {
 }
 
 // ---------------------------------------------------------------------------
+// Content-term policy and inflectional bridging (bounded morphological fold)
+// ---------------------------------------------------------------------------
+//
+// Content-term policy of the recall channels, identical to the corpus
+// authority (fixtures/multilingual/validate_corpus.py content_tokens): a term
+// carries content only at four or more code points and not as a pure digit
+// run. This is the generic, script-agnostic proxy that keeps function words
+// (de, un, for, में, ...) from fabricating matches in any language, without a
+// language allowlist. The spaceless bigram channel keeps its own whole-run
+// rule and is unaffected.
+bool is_content_term(std::string_view term) {
+    if (text::code_point_count(term) < 4) {
+        return false;
+    }
+    bool any_non_digit = false;
+    for (const unsigned char byte : term) {
+        if (byte > 0x7F || byte < '0' || byte > '9') {
+            any_non_digit = true;
+            break;
+        }
+    }
+    return any_non_digit;
+}
+
+// Recall misses a stored row that shares no exact token when the query only
+// overlaps inflectionally ("files" vs a row stored under "file", "formatted"
+// vs "format", "retries" vs "retry", "deploying" vs "deploy"). The bridging
+// channel is the bounded, deterministic remedy: a conservative ASCII suffix
+// fold expands each content term toward its lemma, and a row with ZERO exact
+// word overlap that shares a folded content stem is scored 0.5 * stem cosine
+// + 0.5 * in-process BM25 rank, the same shape as the word channel, over its
+// own admitted population.
+//
+// The contract that keeps this safe:
+//   * fold is pure ASCII suffix stripping with fixed minimum lengths and a
+//     three-letter stem floor (no dictionary, no stemming algorithm), so two
+//     words can only collide when they genuinely share such a stem;
+//   * a row that shares an exact CONTENT term is never touched here - every
+//     exact-match score stays bit-identical, and the channel is invisible
+//     wherever the legacy channels already answer. Sharing only a function
+//     word does NOT disable bridging (F-01): function words carry no content,
+//     so a row that shares one but no content term stays eligible;
+//   * admission is the same content-term policy on both sides (a folded
+//     function word cannot bridge);
+//   * a bridged row whose score stays below kSimCutoff keeps the zero-overlap
+//     0.0 candidate value (or its function-word drop), so the neural channel
+//     contract is unchanged;
+//   * cross-language gaps stay gaps: a fold speaks only for inflections of
+//     one script, never for translations.
+//
+// The folded stems of a row are a pure function of its token blob, so they
+// are computed once alongside the cached RowStats (see ensure_stats) and a
+// warm recall pays lookups, not re-folding.
+
+// Deterministic inflectional fold of one lexical-normalized token. Any token
+// carrying a non-ASCII byte or a non-letter byte is returned unchanged, and a
+// fold that would leave a stem under three letters is abandoned (the token
+// returns unchanged): 2-letter stems ("tried"-class folds like "tr") collide
+// for reasons unrelated to inflection, so the conservative floor is part of
+// the fold, not a caller concern.
+std::string morph_fold(std::string_view term) {
+    for (const unsigned char byte : term) {
+        if (byte > 0x7F || byte < 'a' || byte > 'z') {
+            return std::string(term);
+        }
+    }
+    std::string out(term);
+    // strip_collapse: drop the suffix, then undo one doubled final consonant
+    // ("formatted" -> "formatt" -> "format", "running" -> "runn" -> "run").
+    // The floor below still applies to the collapsed result.
+    const auto strip_collapse = [&out](std::size_t suffix) {
+        out.resize(out.size() - suffix);
+        if (out.size() >= 2 && out[out.size() - 1] == out[out.size() - 2]) {
+            out.resize(out.size() - 1);
+        }
+    };
+    if (out.size() >= 5 && out.ends_with("ies")) {
+        out.replace(out.size() - 3, 3, "y");  // retries -> retry
+    } else if (out.size() >= 4 && out.ends_with("es")) {
+        out.pop_back();  // files -> file, charges -> charge
+    } else if (out.size() >= 6 && out.ends_with("ing")) {
+        strip_collapse(3);  // deploying -> deploy, running -> run
+    } else if (out.size() >= 5 && out.ends_with("ed")) {
+        strip_collapse(2);  // formatted -> format, charged -> charg
+    } else if (out.size() >= 5 && out.ends_with("s")) {
+        out.pop_back();  // customers -> customer
+    }
+    if (out.size() < 3) {
+        return std::string(term);
+    }
+    return out;
+}
+
+// Folded-stem frequency list of one side (query or row): (stem, count) pairs
+// in first-seen order plus a stem->slot index. Counts merge when two terms
+// fold onto one stem.
+struct StemVector {
+    std::vector<std::pair<std::string, std::int64_t>> terms;
+    std::unordered_map<std::string, std::uint32_t> index;
+};
+
+void stem_add(StemVector& vec, std::string_view stem, std::int64_t count) {
+    const auto found = vec.index.find(std::string(stem));
+    if (found != vec.index.end()) {
+        vec.terms[found->second].second += count;
+        return;
+    }
+    const auto slot = static_cast<std::uint32_t>(vec.terms.size());
+    vec.index.emplace(std::string(stem), slot);
+    vec.terms.emplace_back(std::string(stem), count);
+}
+
+// Fold every content word term of one token frequency vector. Spaceless
+// tokens stay out (the bigram channel owns them) and non-content terms stay
+// out (the exact-match policy: only content stems can bridge).
+void build_stems(const text::TokenVector& freq, StemVector& out) {
+    for (std::size_t t = 0; t < freq.terms.size(); ++t) {
+        const std::string_view term = freq.terms[t];
+        if (text::is_spaceless_token(term) || !is_content_term(term)) {
+            continue;
+        }
+        stem_add(out, morph_fold(term),
+                 static_cast<std::int64_t>(freq.counts[t]));
+    }
+}
+
+// One morph-bridged candidate: a row with zero exact word overlap that shares
+// at least one folded content stem with the query.
+struct MorphCandidate {
+    std::size_t row = 0;  // index into the caller's candidate row vector
+    // (query stem slot, folded count in this row) per shared stem.
+    std::vector<std::pair<std::size_t, std::int64_t>> tf;
+    double norm_sq = 0.0;  // sum of squared folded counts (cosine side)
+    double dl = 0.0;       // total folded content-token count (BM25 length)
+};
+
+// Similarity of the morph-admitted population, same shape as the word
+// channel: 0.5 * stem cosine + 0.5 * in-process BM25 rank (k1=1.2, b=0.75,
+// idf over the population, min-max rescale mapping the best row to 1.0).
+// `out` is resized to cands.size(); values stay 0.0 for a degenerate
+// population, and the caller keeps the zero-overlap 0.0 candidate contract
+// for anything below kSimCutoff.
+void morph_score(const StemVector& query, const std::vector<MorphCandidate>& cands,
+                 std::vector<double>& out) {
+    out.assign(cands.size(), 0.0);
+    if (cands.empty() || query.terms.empty()) {
+        return;
+    }
+    constexpr double k1 = 1.2;
+    constexpr double b = 0.75;
+    const double n = static_cast<double>(cands.size());
+    double query_norm_sq = 0.0;
+    for (const auto& term : query.terms) {
+        query_norm_sq += static_cast<double>(term.second) * term.second;
+    }
+    std::vector<std::size_t> df(query.terms.size(), 0);
+    double avgdl = 0.0;
+    for (const MorphCandidate& cand : cands) {
+        avgdl += cand.dl;
+        for (const auto& tf : cand.tf) {
+            ++df[tf.first];
+        }
+    }
+    avgdl /= n;
+    if (avgdl <= 0.0) {
+        avgdl = 1.0;
+    }
+    std::vector<double> raw;
+    raw.reserve(cands.size());
+    double lo = 0.0;
+    double hi = 0.0;
+    for (std::size_t c = 0; c < cands.size(); ++c) {
+        const MorphCandidate& cand = cands[c];
+        double score = 0.0;
+        for (const auto& tf : cand.tf) {
+            const double idf =
+                std::log(1.0 + (n - static_cast<double>(df[tf.first]) + 0.5) /
+                                   (static_cast<double>(df[tf.first]) + 0.5));
+            const double term_tf = static_cast<double>(tf.second);
+            const double denom =
+                term_tf + k1 * (1.0 - b + b * cand.dl / avgdl);
+            score += idf * term_tf * (k1 + 1.0) / denom;
+        }
+        if (c == 0 || score < lo) {
+            lo = score;
+        }
+        if (c == 0 || score > hi) {
+            hi = score;
+        }
+        raw.push_back(score);
+    }
+    for (std::size_t c = 0; c < cands.size(); ++c) {
+        const MorphCandidate& cand = cands[c];
+        double dot = 0.0;
+        for (const auto& tf : cand.tf) {
+            dot += static_cast<double>(query.terms[tf.first].second) *
+                   static_cast<double>(tf.second);
+        }
+        const double denom = std::sqrt(query_norm_sq * cand.norm_sq);
+        const double cosine = denom > 0.0 ? dot / denom : 0.0;
+        const double rank = hi > lo ? (raw[c] - lo) / (hi - lo) : 1.0;
+        out[c] = 0.5 * cosine + 0.5 * rank;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Candidate row (the oracle's light SELECT, plus the derived token stats)
 // ---------------------------------------------------------------------------
 
@@ -219,6 +431,10 @@ struct RowStats {
     // stats_term_count() below. freq.terms iteration order (the float
     // accumulation order) is untouched.
     std::unordered_map<std::string, std::uint32_t> index;
+    // Folded content stems of the same blob (inflectional bridging): a pure
+    // function of the blob, so it lives in the same blob-keyed cache entry
+    // and a warm recall pays lookups, not re-folding.
+    StemVector stems;
 };
 
 // O(1) count of one term in a row's stats; 0 when the term is absent.
@@ -514,38 +730,31 @@ RowText text_for(const TextMap& texts, std::int64_t id) {
 // oracle's read-path backfill: plan addendum "read-only recall derives missing
 // values in memory and never opens a write transaction").
 //
-// T8 (T6 handoff): the same in-memory derivation applies to rows whose stored
-// blob is STALE because the home's persisted tokenizer generation is ABSENT -
-// that is the pending state of a bounded migration under a contended write
-// lock, or a pre-T6 home - and the plan requires recall to re-derive stored
-// row tokens with the current tokenizer on every recall until the migration
-// flips the version (including rows inserted while the migration is pending).
-// The database is never written by this path.
+// T8 (T6 handoff) / U4b: the same in-memory derivation applies to every row of
+// a home whose persisted tokenizer generation is NOT this build's - that is a
+// pre-T6 or legacy home (ledger ABSENT, including the pending state of a
+// bounded migration under a contended write lock) and a home stamped "2" whose
+// migration has not run yet (ledger MIGRATABLE). The plan requires recall to
+// re-derive stored row tokens with the current tokenizer on every recall until
+// the migration flips the version (including rows inserted while the migration
+// is pending), so a v3 query can never be scored against a v2 blob. The
+// database is never written by this path.
 //
-// Deliberate absent-only policy: a FOREIGN persisted generation (a version
-// written by a different build, e.g. a downgrade to a pre-T1 binary) is
-// served from the stored blobs exactly as the migration itself leaves that
-// bank untouched (crow_migrate.cpp never guesses across versions). Recall
-// re-deriving foreign blobs in memory would score current-tokenizer query
-// tokens against a blob the home does not claim to own; serving the stored
-// blob keeps one tokenizer authority per home. The two policies are stated
-// here once so a future change cannot silently fork them.
-bool stored_tokens_stale(const Database& db) {
-    try {
-        const std::optional<SqlRow> meta = db.query_one(
-            "SELECT value FROM brain_meta WHERE key = 'tokenizer_version'");
-        // Absent means legacy or a pending bounded migration and triggers the
-        // re-derivation above; a FOREIGN version is deliberately served from
-        // the stored blobs (see the absent-only policy comment above), exactly
-        // like the migration itself (crow_migrate.cpp).
-        return !meta.has_value();
-    } catch (...) {
-        return false;  // unreadable ledger: keep the stored blobs
-    }
-}
-
-void ensure_token_blobs(const Database& db, std::vector<CandidateRow>& rows) {
-    const bool stale = stored_tokens_stale(db);
+// Deliberate foreign policy: a FOREIGN persisted generation (a version written
+// by a different or newer build) is served from the stored blobs, because the
+// migration leaves that bank byte-untouched (crow_migrate.cpp never guesses
+// across versions). Recall re-deriving foreign blobs in memory would score
+// current-tokenizer query tokens against a blob the home does not claim to own;
+// serving the stored blob keeps one tokenizer authority per home. Its neural
+// channel is dark for the same reason: the vectors were written under a
+// generation this build cannot interpret.
+//
+// Both verdicts come from read_token_ledger (crow_migrate.hpp), the single
+// classifier shared with the migration, so the reader and the writer cannot
+// disagree about what a stored version means.
+void ensure_token_blobs(const Database& db, std::vector<CandidateRow>& rows,
+                        TokenLedger ledger) {
+    const bool stale = stored_tokens_untrusted(ledger);
     std::vector<std::int64_t> missing;
     for (const CandidateRow& row : rows) {
         if (!row.has_tokens || stale) {
@@ -616,6 +825,7 @@ void ensure_stats(std::vector<CandidateRow>& rows) {
         for (std::size_t t = 0; t < stats->freq.terms.size(); ++t) {
             stats->index.emplace(stats->freq.terms[t], static_cast<std::uint32_t>(t));
         }
+        build_stems(stats->freq, stats->stems);
         rows[i].stats = stats;
         built.emplace_back(std::shared_ptr<const RowStats>(std::move(stats)), i);
     }
@@ -904,27 +1114,6 @@ std::size_t add_term(ChannelTerms& channel, const std::string& token) {
     return slot;
 }
 
-// Content-term policy of the recall channels, identical to the corpus
-// authority (fixtures/multilingual/validate_corpus.py content_tokens): a term
-// carries content only at four or more code points and not as a pure digit
-// run. This is the generic, script-agnostic proxy that keeps function words
-// (de, un, for, में, ...) from fabricating matches in any language, without a
-// language allowlist. The spaceless bigram channel keeps its own whole-run
-// rule and is unaffected.
-bool is_content_term(std::string_view term) {
-    if (text::code_point_count(term) < 4) {
-        return false;
-    }
-    bool any_non_digit = false;
-    for (const unsigned char byte : term) {
-        if (byte > 0x7F || byte < '0' || byte > '9') {
-            any_non_digit = true;
-            break;
-        }
-    }
-    return any_non_digit;
-}
-
 // Text similarity of every candidate row, in candidate order. A nullopt entry
 // means the row is not a candidate on any lexical channel. Candidate
 // admission on the in-process channels is the exact-match policy (the plan's
@@ -957,7 +1146,14 @@ bool is_content_term(std::string_view term) {
 //   * a mixed-script query merges the channels applicable to each row by
 //     per-row maximum; a row that reacted to none of the activated channels
 //     stays a 0.0 candidate for the same T8 reason, while a row that reacted
-//     but failed admission keeps its nullopt drop.
+//     but failed admission keeps its nullopt drop;
+//   * inflectional bridging (both the all-ASCII FTS path and the word
+//     channel): a row with no shared content term - zero exact word overlap,
+//     or overlap resting only on function words (F-01) - that shares a
+//     folded content stem with the query ("files" ~ "file") is scored
+//     0.5 * stem cosine + 0.5 * BM25 rank over its own admitted population;
+//     rows sharing an exact content term are never touched, and a bridged
+//     row below the cutoff keeps its zero-overlap 0.0 candidate value.
 //
 // The ranking loop and the SYNAPSE diffusion both consume this one
 // computation, so the seeds of the diffusion are exactly the rows the text
@@ -1033,6 +1229,8 @@ std::vector<std::optional<double>> row_similarities(
         if (!content_raw.empty()) {
             (void)fts_bm25_terms(db, content_raw, rows, &content_matched);
         }
+        // Zero-lexical-reaction rows eligible for inflectional bridging.
+        std::vector<std::size_t> morph_rows;
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const double cosine = cosine_stats(q_freq, q_norm, &q_index,
                                                rows[i].stats->freq,
@@ -1060,14 +1258,52 @@ std::vector<std::optional<double>> row_similarities(
                     // word is a fabricated candidate and drops out; a row
                     // with no lexical reaction at all stays a 0.0 candidate
                     // so the neural channel can admit it (the zero-overlap
-                    // admission contract).
+                    // admission contract). Both stay eligible for
+                    // inflectional bridging below (F-01: sharing only a
+                    // function word must not disable bridging).
                     if (cosine == 0.0) {
                         out[i] = 0.0;
                     }
+                    morph_rows.push_back(i);
                     continue;
                 }
             }
             out[i] = 0.5 * cosine + 0.5 * b;
+        }
+        // Inflectional bridging for the all-ASCII path: rows with zero exact
+        // token overlap may still share a folded content stem ("files" ~
+        // "file"). Only rows that stayed 0.0 candidates above are eligible;
+        // a bridged row below kSimCutoff keeps its 0.0 so the neural channel
+        // contract is untouched.
+        if (!content.empty() && !morph_rows.empty()) {
+            StemVector q_stems;
+            for (const std::string& term : content) {
+                stem_add(q_stems, morph_fold(term), 1);
+            }
+            std::vector<MorphCandidate> cands;
+            for (const std::size_t i : morph_rows) {
+                const StemVector& rv = rows[i].stats->stems;
+                MorphCandidate cand;
+                cand.row = i;
+                for (const auto& term : rv.terms) {
+                    cand.dl += static_cast<double>(term.second);
+                    cand.norm_sq += static_cast<double>(term.second) * term.second;
+                    const auto found = q_stems.index.find(term.first);
+                    if (found != q_stems.index.end()) {
+                        cand.tf.emplace_back(found->second, term.second);
+                    }
+                }
+                if (!cand.tf.empty()) {
+                    cands.push_back(std::move(cand));
+                }
+            }
+            std::vector<double> bridged;
+            morph_score(q_stems, cands, bridged);
+            for (std::size_t c = 0; c < cands.size(); ++c) {
+                if (bridged[c] >= kSimCutoff) {
+                    out[cands[c].row] = bridged[c];
+                }
+            }
         }
         return out;
     }
@@ -1266,6 +1502,7 @@ std::vector<std::optional<double>> row_similarities(
         std::vector<char> admitted(rows.size(), 0);
         std::vector<double> dl(rows.size(), 0.0);
         std::size_t scored = 0;
+        std::vector<std::size_t> morph_rows;
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const text::TokenVector& freq = rows[i].stats->freq;
             double len = 0.0;
@@ -1288,12 +1525,59 @@ std::vector<std::optional<double>> row_similarities(
             if (query_has_content ? shared_content : !row_tf[i].empty()) {
                 admitted[i] = 1;
                 ++scored;
-            } else if (row_tf[i].empty()) {
-                // No lexical reaction at all: stay a 0.0 candidate so the
-                // neural channel can admit the row (the zero-overlap
-                // admission contract). A reaction resting only on function
-                // words is a fabricated candidate and drops out.
-                word_sim[i] = 0.0;
+            } else {
+                // No shared content term: the exact path cannot admit this
+                // row. It stays eligible for inflectional bridging (F-01:
+                // sharing only a function word must not disable bridging -
+                // function words carry no content). A row with zero exact
+                // reaction keeps the zero-overlap 0.0 candidate contract
+                // when bridging stays sub-cutoff; a row that reacted only
+                // through a function word keeps its fabricated-candidate
+                // drop. A reaction resting only on function words is a
+                // fabricated candidate and drops out.
+                morph_rows.push_back(i);
+                if (row_tf[i].empty()) {
+                    word_sim[i] = 0.0;
+                }
+            }
+        }
+        // Inflectional bridging: a row with no shared content term may still
+        // share a folded content stem with the query ("files" ~ "file"). A
+        // bridged row below kSimCutoff keeps its prior value (0.0 for the
+        // zero-reaction rows, a drop for the function-word rows), so the
+        // neural channel contract is untouched, and a query without content
+        // terms keeps the legacy short-word fallback untouched.
+        if (query_has_content && !morph_rows.empty()) {
+            StemVector q_stems;
+            for (std::size_t t = 0; t < words.terms.size(); ++t) {
+                if (content_term[t]) {
+                    stem_add(q_stems, morph_fold(words.terms[t].first),
+                             words.terms[t].second);
+                }
+            }
+            std::vector<MorphCandidate> cands;
+            for (const std::size_t i : morph_rows) {
+                const StemVector& rv = rows[i].stats->stems;
+                MorphCandidate cand;
+                cand.row = i;
+                for (const auto& term : rv.terms) {
+                    cand.dl += static_cast<double>(term.second);
+                    cand.norm_sq += static_cast<double>(term.second) * term.second;
+                    const auto found = q_stems.index.find(term.first);
+                    if (found != q_stems.index.end()) {
+                        cand.tf.emplace_back(found->second, term.second);
+                    }
+                }
+                if (!cand.tf.empty()) {
+                    cands.push_back(std::move(cand));
+                }
+            }
+            std::vector<double> bridged;
+            morph_score(q_stems, cands, bridged);
+            for (std::size_t c = 0; c < cands.size(); ++c) {
+                if (bridged[c] >= kSimCutoff) {
+                    word_sim[cands[c].row] = bridged[c];
+                }
             }
         }
         if (scored > 0) {
@@ -1692,8 +1976,25 @@ void track_hit(Database& db, const CandidateRow& row, double similarity,
 void track_hits(Database& db, const std::vector<Scored>& scored,
                 const std::vector<CandidateRow>& rows,
                 const std::vector<double>& activation,
-                std::string_view query) {
+                std::string_view query, TokenLedger ledger) {
     if (scored.empty()) {
+        return;
+    }
+    // R9-07: a Foreign token ledger means the home's own account of its
+    // tokenizer generation is one this build cannot read, so the plan's foreign
+    // contract is "stored bytes untouched" - not just the `tokens` blobs but
+    // every column and every derived table. Recall telemetry is precisely a
+    // write of THIS build's opinion into that home: the entry_evolve_hits
+    // similarity ledger, the recall_hits/last_recalled_at counters, the hourly
+    // importance ratchet, and the co-recall synapse wiring all persist what a
+    // single read scored. Skipping it here (rather than only at the caller)
+    // makes the refusal impossible to route around from another read surface.
+    // The read itself is unaffected: the hints, their order, their similarity
+    // and confidence values were already fixed before this point, so a foreign
+    // recall stays byte-identical to the dark oracle and still answers.
+    // Absent, Migratable and Canonical homes keep the frozen telemetry and
+    // co-recall behaviour exactly as before.
+    if (ledger == TokenLedger::Foreign) {
         return;
     }
     const double ts = platform::now_seconds();
@@ -1782,7 +2083,29 @@ json Database::recall(const RecallOptions& options) {
         return json::array();
     }
 
-    const bool neural = brain::brain_enabled();
+    // U4b: ONE ledger read per recall decides both token and neural policy, so
+    // the version question is asked once and answered identically by the
+    // writer in crow_migrate.cpp.
+    //
+    //   Canonical ("3")  - serve the stored blobs, neural on (steady state).
+    //   Absent /
+    //   Migratable       - the home is a legacy or pending generation whose
+    //                      rows are fully re-derivable from key_text +
+    //                      value_text, so every blob is re-derived here in
+    //                      memory (never written) and the neural pass keeps
+    //                      its encoder_identity gating. This is the plan's
+    //                      "re-derive in memory" branch: a v3 query can never
+    //                      meet a v2 blob on this path.
+    //   Foreign          - a version this build does not own. The migration
+    //                      leaves those bytes untouched, so recall serves them
+    //                      AND goes neural-dark: scoring stored vectors that
+    //                      belong to an uninterpretable generation is exactly
+    //                      the mixed-version read the matrix forbids. With the
+    //                      neural pass off, the result is the CROW_BRAIN=0
+    //                      lexical oracle byte for byte.
+    const TokenLedger ledger = read_token_ledger(*this);
+    const bool neural =
+        brain::brain_enabled() && ledger != TokenLedger::Foreign;
     std::vector<CandidateRow> rows = load_candidates(*this, registers, neural);
     if (options.strict_project && project.has_value()) {
         const std::string& slug = *project;
@@ -1792,7 +2115,7 @@ json Database::recall(const RecallOptions& options) {
                                   }),
                    rows.end());
     }
-    ensure_token_blobs(*this, rows);
+    ensure_token_blobs(*this, rows, ledger);
     ensure_stats(rows);
 
     // Text similarity of every candidate row. Computed once here and shared by
@@ -1981,9 +2304,10 @@ json Database::recall(const RecallOptions& options) {
 
     // Stats are tracked after the payload is fixed and never for a stats-off
     // read (bias_block tier 2, hooks that only render): those must not open a
-    // write transaction.
+    // write transaction. Never on a Foreign home either (R9-07): the gate lives
+    // inside track_hits so every read surface inherits the refusal.
     if (options.track_stats) {
-        track_hits(*this, scored, rows, activation, query);
+        track_hits(*this, scored, rows, activation, query, ledger);
     }
 
     if (block_format) {

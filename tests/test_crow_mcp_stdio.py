@@ -575,5 +575,59 @@ class McpAdminTokenGateTests(unittest.TestCase):
         self.assertGreaterEqual(purged["removed"], 1)
 
 
+# ---------------------------------------------------------------------------
+# U3 coverage boundary (R3-05 / R5-01): the retired Python stdio MCP keeps
+# the frozen eight-action enum and answers `coverage` with isError +
+# "Unknown admin action", never the crow-language-coverage/1 document.
+# Relocated into this tracked file under R5-01.
+# ---------------------------------------------------------------------------
+
+class CoverageBoundaryStdioTests(unittest.TestCase):
+    def test_stdio_action_enum_frozen(self):
+        sys.path.insert(0, os.path.dirname(MCP))
+        try:
+            import crow_mcp_stdio
+        finally:
+            sys.path.remove(os.path.dirname(MCP))
+        tools = {t["name"]: t for t in crow_mcp_stdio.TOOLS}
+        self.assertEqual(
+            tools["crow_admin"]["inputSchema"]["properties"]["action"]["enum"],
+            ["diagnostics", "drift", "prompt", "backup", "evolve",
+             "project_info", "delete", "purge"])
+
+    def test_stdio_coverage_call_is_named_error(self):
+        tmp = tempfile.mkdtemp(prefix="crow_u3_stdio_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = dict(os.environ)
+        env["CROW_HOME"] = os.path.join(tmp, "home")
+        reqs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+             "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                        "clientInfo": {"name": "t", "version": "0"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+             "params": {"name": "crow_admin",
+                        "arguments": {"action": "coverage"}}},
+        ]
+        stdin = "\n".join(json.dumps(r) for r in reqs) + "\n"
+        proc = subprocess.run([sys.executable, MCP],
+                              input=stdin.encode("utf-8"),
+                              capture_output=True, env=env, timeout=60)
+        out = proc.stdout.decode("utf-8", "replace")
+        by_id = {}
+        for line in out.splitlines():
+            line = line.strip()
+            if line:
+                msg = json.loads(line)
+                if "id" in msg:
+                    by_id[msg["id"]] = msg
+        self.assertIn(2, by_id, out)
+        result = by_id[2]["result"]
+        self.assertTrue(result["isError"])
+        self.assertIn("Unknown admin action",
+                      result["content"][0]["text"])
+        self.assertNotIn("crow-language-coverage/1", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
