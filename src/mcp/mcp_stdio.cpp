@@ -5,7 +5,7 @@
 // unit that talks to the completed Database API and to nothing else:
 //
 //   * initialize / ping / notifications/* / tools/list / tools/call /
-//     prompts/list / prompts/get, protocol 2025-03-26, crow-memory 1.5.0
+//     prompts/list / prompts/get, protocol 2025-03-26, crow-memory 1.5.1
 //   * exactly three tools and two prompts with the frozen schemas
 //   * protocol errors (-32700/-32600/-32601/-32602/-32603) stay JSON-RPC
 //     errors; tool-level failures become MCP content with isError=true

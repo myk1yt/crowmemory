@@ -3,7 +3,7 @@ name: crow-memory
 description: External synaptic memory for this coding agent. Recall user bias at session start, capture build outcomes and learnings automatically. Use when the user states preferences, when builds/tests finish, or when durable project context emerges.
 ---
 
-# Crow Memory (v1.5.0, native serverless)
+# Crow Memory (v1.5.1, native serverless)
 
 Crow Memory stores durable user preferences, bug patterns, and project context in a
 local SQLite file and injects the relevant parts before the model thinks.
@@ -42,7 +42,7 @@ Registers: style, bug, arch, context, life_pref, life_avoid, life_phil, life_con
 
 ```bash
 crow install            # copies the binary to <CROW_HOME>/bin and deploys this plugin
-crow --version          # crow 1.5.0
+crow --version          # crow 1.5.1
 ```
 
 The installer never downloads a runtime and never installs a package manager: it

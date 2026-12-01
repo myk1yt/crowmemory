@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(crow_memory
-    VERSION 1.5.0
+    VERSION 1.5.1
     DESCRIPTION "Crow Memory - native synaptic memory for AI coding assistants"
     HOMEPAGE_URL "https://github.com/myk1yt/crowmemory"
     LANGUAGES C CXX)

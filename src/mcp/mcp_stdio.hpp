@@ -4,7 +4,7 @@
 //
 // Native twin of core/crow_mcp_stdio.py. JSON-RPC 2.0 over newline-delimited
 // UTF-8 on stdin/stdout: protocol 2025-03-26, server identity crow-memory
-// 1.5.0, exactly three tools (crow_recall / crow_ingest / crow_admin) and two
+// 1.5.1, exactly three tools (crow_recall / crow_ingest / crow_admin) and two
 // prompts (crow_memory_bias / crow_evolved_rules), backed by one Database
 // instance that is opened on <CROW_HOME> when the process starts and closed
 // when stdin reaches EOF.

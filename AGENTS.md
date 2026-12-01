@@ -6,7 +6,7 @@ Crow Memory is a single native C++20 binary, `crow` (`crow.exe` on Windows). The
 
 ---
 
-## v1.5.0 Native (current release)
+## v1.5.1 Native (current release)
 
 No daemon, no port, no scheduler, no interpreter. Kimi Code's native lifecycle hooks call one short-lived `crow` process, which reads and writes a single SQLite file (`<CROW_HOME>/crow.db`, default `~/.crow-memory/crow.db`). Memory arrives before the model thinks, and build outcomes are recorded after the shell returns. Neural state (vectors, synapses, Titans weights, sleep counters) lives in extra columns and tables inside the same `crow.db`.
 
@@ -60,7 +60,7 @@ The hooks only record build outcomes and prompt-matched recall. Decisions, princ
 
 Negative `bug` / `life_avoid` rows are exempt from auto-supersession and resurface as `AVOID:` warnings; that is intended, not a bug. Prefer the user's own words for `key` and `value`, because recall is lexical: a paraphrase stored now is hard to retrieve later.
 
-`crow --version` prints `crow 1.5.0`. Exit codes are the contract: `0` success, `1` runtime failure (`{"status":"error","error":"<kind>: <msg>"}` on stdout), `2` usage error. Hooks always exit `0`, including every fail-open path.
+`crow --version` prints `crow 1.5.1`. Exit codes are the contract: `0` success, `1` runtime failure (`{"status":"error","error":"<kind>: <msg>"}` on stdout), `2` usage error. Hooks always exit `0`, including every fail-open path.
 
 ### Capability boundary the agent must repeat honestly
 

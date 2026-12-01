@@ -5,7 +5,14 @@ All notable changes to Crow Memory will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — product-first completion closure (2026-12-01)
+## [1.5.1] — 2026-12-01
+
+### Documentation and native release state
+
+- Rewrote `README.md` completely in English as the default project guide. It now covers the native build and install path, all eight adapters, manual CLI and stdio MCP use, the eight registers, encoder fallback, backup and recovery, legacy migration, tokenizer generations and foreign homes, human approval gates, product/research test surfaces, partner utility, and measured semantic/performance limits. Obsolete v1.4 server, SSE, autostart, and Python setup instructions were removed from current-product guidance.
+- Renamed the former Unreleased entry to **1.5.1** and dated it **2026-12-01**. Earlier milestones remain below as historical release records, with Korean historical notes translated into English without removing the underlying events.
+- Removed the retired SSE launcher and watchdog, `start_crow_sse.bat` and `watch_crow_sse.bat`. The native product has no resident server, SSE/HTTP transport, port, scheduler, or Python runtime. Existing old scheduled tasks or Startup-folder entries must be disabled manually; `crow install` is the supported installation path.
+- Aligned the documentation with the native `1.5.1` version bump in `CMakeLists.txt` and `src/version.hpp`. The pre-existing workspace binary was built before that bump and still reports `1.5.0`, so a rebuild is required before publishing or verifying a `1.5.1` executable.
 
 Product completion is now gated on durable partner utility, exact recall, no fabrication, performance, install, migration and recovery. The infeasible universal-semantic benchmark is preserved as a separate research track instead of blocking delivery. **No semantic quality is claimed:** the pre-registered floors remain unmet and both frozen floor tests stay red.
 
@@ -211,7 +218,7 @@ Released as work on the 1.5.0 line after the native rewrite. No corpus, threshol
 | Reference tokenizer IDs | 100% parity within the 1024-piece cap | 100%, zero [UNK] on the corpus | met |
 | Reference vectors | cosine >= 0.9999 | >= 0.9999 | met |
 
-The paraphrase and cross-language floors remain **unmet and unwaived**; the two frozen floor tests stay red and no unconditional completion is claimed. The model class is the binding limit: static mean pooling cannot model word order, negation or contextual sense (Arabic cross-language measured 0/5 under every static signal). Note on superseded numbers: an earlier aggregate of 13/75 paraphrase is inconsistent with its own per-language tables and is superseded by the live-binary 8/75; the previously recorded live-binary 7/75 (paraphrase) / 27/75 (cross-language) is likewise superseded by the 2026-11-28 final blind-QA live measurement of 8/75 and 28/75 (each +1 borderline hit; verdict unchanged). Those 2026-11-28 values are themselves superseded as *measurements* by the 2026-12-01 run below; 8/75 survives only as the frozen product no-regression floor. Prior contextual-model "at gate" numbers were derived with an oracle τ from evaluation negatives and are superseded too. **Current measured values:** the 2026-12-01 product-first re-run measured paraphrase **10/75** and cross-language **28/75** against the same floors, and both floors remain unmet (see the `[Unreleased]` entry above and `CROW_MEMORY_ARCHITECTURE.md` §2.18).
+The paraphrase and cross-language floors remain **unmet and unwaived**; the two frozen floor tests stay red and no unconditional completion is claimed. The model class is the binding limit: static mean pooling cannot model word order, negation or contextual sense (Arabic cross-language measured 0/5 under every static signal). Note on superseded numbers: an earlier aggregate of 13/75 paraphrase is inconsistent with its own per-language tables and is superseded by the live-binary 8/75; the previously recorded live-binary 7/75 (paraphrase) / 27/75 (cross-language) is likewise superseded by the 2026-11-28 final blind-QA live measurement of 8/75 and 28/75 (each +1 borderline hit; verdict unchanged). Those 2026-11-28 values are themselves superseded as *measurements* by the 2026-12-01 run below; 8/75 survives only as the frozen product no-regression floor. Prior contextual-model "at gate" numbers were derived with an oracle τ from evaluation negatives and are superseded too. **Current measured values:** the 2026-12-01 product-first re-run measured paraphrase **10/75** and cross-language **28/75** against the same floors, and both floors remain unmet (see the `[1.5.1]` entry above and `CROW_MEMORY_ARCHITECTURE.md` §2.18).
 
 #### Remedy evidence (contextual encoders measured and rejected)
 
@@ -317,39 +324,39 @@ The three-seat architect remedy review rejected further static tuning and author
 ## [1.4.0] — 2026-06-03
 
 ### Added
-- **Silent Mode for Tools**: Added a new rule to system prompts (`system_prompt.example.md`, `system_prompt.example/ko.md`, `system_prompt.example/en.md`) to suppress verbose explanations when AI uses `crow_recall` and `crow_ingest` tools. The AI will now only output a concise `🧠 **Crow Memory** - 기억을 떠올려보는 중...` (or `기억을 기록하는 중...`) message, keeping the UI clean and less noisy.
+- **Silent Mode for Tools**: Added a rule to system prompts (`system_prompt.example.md`, `system_prompt.example/ko.md`, `system_prompt.example/en.md`) to suppress verbose explanations when the AI uses `crow_recall` and `crow_ingest`. The AI now emits only a short localized "recalling memory" or "storing memory" notification, keeping the interface quiet.
 - **i18n Support Restored**: Restored i18n support modules that were removed in the previous commit, but enforced English for prompt templates and configurations to ensure consistency and prevent AI drift.
 
 ## [1.3.7] — 2026-06-01
 
 ### Added
-- **`.roomodes`** — Zoo Code 프로젝트 수준 `orchestrator-crow` 모드 설정 추가 (git 추적됨)
-- **`.github/FUNDING.yml`** — Gumroad 커스텀 펀딩 링크
-- **`Logo/`** — 프로젝트 로고 이미지 (2개 PNG 파일)
-- **Gumroad Sponsor 배지** — README 상단에 [![Gumroad Sponsor](https://img.shields.io/badge/Gumroad-Sponsor-FF90A0?style=for-the-badge&logo=gumroad&logoColor=white)](https://teamsunplaza.gumroad.com/l/crowmemory) 배지 추가
-- **`$null`** 가비지 파일 git 추적에서 제거
+- **`.roomodes`**: added a git-tracked project-level Zoo Code configuration for the `orchestrator-crow` mode.
+- **`.github/FUNDING.yml`**: added a custom Gumroad funding link.
+- **`Logo/`**: added two project logo PNG files.
+- **Gumroad sponsor badge**: added the badge to the top of `README.md`.
+- **`$null`**: removed the garbage file from Git tracking.
 
 ### Changed
-- **`AGENTS.md`** — Kimi Code MCP 설정 SSE → Streamable HTTP 마이그레이션:
-  - 설정 파일 경로: `mcp_settings.json` → `~/.kimi/mcp.json`
-  - 전송 방식: `"type": "sse"` → `"transport": "http"`, URL 포트 9020→9021
-  - 서버 실행: `--transport sse --port 9020` → `--transport dual --port 9020 --http-port 9021`
-  - Kimi Code SSE 미지원 버그 경고 추가
-- **`README.md`** — 다음 내용 업데이트:
-  - 프로젝트 제목: `Crow Memory (까마귀 메모리)` → `Crow Memory`
-  - 다이어그램: SSE 전용 → 듀얼 모드(SSE + Streamable HTTP) 아키텍처 다이어그램
-  - 멀티 클라이언트 테이블: Zoo Code/Cline `.roo/mcp.json` → `mcp_settings.json` (global), Kimi Code 행 추가
-  - Kimi Code 섹션: 상세한 Streamable HTTP 설정 가이드 추가 (JSON 예제, 듀얼 모드 실행 명령어, SSE 버그 경고)
-  - "Commercial Services / 맞춤형 개발 문의" 섹션 추가 (이미 v1.3.6에 있음)
-- **`custom_modes.example.yaml`** — 다음 내용 업데이트:
-  - Zoo Code ARRAY 형식 중요 주석 추가
-  - `browse` 그룹 권한 제거
-  - 주석 위치 조정 (섹션 헤더를 `customModes:` 상단으로 이동)
-- **README.md 버전 문자열**: `v1.3.6` → `v1.3.7`
-- **버전 참조 일관성**: 모든 파일의 v1.3.6 참조를 v1.3.7로 업데이트
+- **`AGENTS.md`**: migrated the Kimi Code MCP configuration from SSE to Streamable HTTP:
+  - Configuration path: `mcp_settings.json` to `~/.kimi/mcp.json`.
+  - Transport: `"type": "sse"` to `"transport": "http"`, with the URL port changed from 9020 to 9021.
+  - Server launch: `--transport sse --port 9020` to `--transport dual --port 9020 --http-port 9021`.
+  - Added a warning about the Kimi Code SSE compatibility bug.
+- **`README.md`**:
+  - Renamed the project title from `Crow Memory (Ggama-gwi Memory)` to `Crow Memory`.
+  - Replaced the SSE-only diagram with the dual-mode SSE + Streamable HTTP architecture.
+  - Updated the multi-client table, added a Kimi Code row, and moved Zoo Code/Cline configuration to global `mcp_settings.json`.
+  - Added a detailed Kimi Code Streamable HTTP guide with JSON examples, the dual-mode launch command, and the SSE bug warning.
+  - Added the Commercial Services section, which had already existed in v1.3.6.
+- **`custom_modes.example.yaml`**:
+  - Added a note that the Zoo Code ARRAY format is required.
+  - Removed `browse` group permissions.
+  - Moved the `customModes:` section header to the top and adjusted comments.
+- Updated the README version string from `v1.3.6` to `v1.3.7`.
+- Updated remaining v1.3.6 references to v1.3.7 across the repository.
 
 ### Fixed
-- **v1.3.4 태그 위치 오류**: v1.3.4 태그가 HEAD(`bd67634`)를 가리키는 문제 — v1.3.4는 v1.3.5/v1.3.6보다 이전 버전이어야 함 (별도 git 명령어로 처리)
+- **Incorrect v1.3.4 tag position**: the v1.3.4 tag pointed at HEAD (`bd67634`) even though it belongs before v1.3.5/v1.3.6. The tag was corrected with a separate Git command.
 
 ---
 
@@ -369,35 +376,35 @@ The three-seat architect remedy review rejected further static tuning and author
 ## [1.3.6] — 2026-05-28
 
 ### Removed
-- **Kimi Code 지원 완전 제거** — Zoo Code 전용 프로젝트로 전환
-- `AGENTS.md` — Kimi Code CLI 자동 주입 파일 (Zoo Code는 custom_modes.example.yaml 사용)
-- `patch_kimi_code.py` — Kimi Code CLI 패치 스크립트
-- `mcp_config.json` — `.roo/mcp.json`과 100% 중복되는 범용 MCP 설정
-- `journal.md` — 개인 개발 일지 (공개 저장소 부적합)
-- `verify_fixes.py` — 내부 테스트 스크립트
-- `crow_auto_inject.py` — MCP 서버 도구로 대체된 중복 CLI 도구
-- `memory/project_pytest_demo/` — 빈 테스트 디렉토리
+- **All Kimi Code support**: converted the project to Zoo Code only.
+- `AGENTS.md`: the Kimi Code CLI auto-injection file; Zoo Code uses `custom_modes.example.yaml`.
+- `patch_kimi_code.py`: the Kimi Code CLI patch script.
+- `mcp_config.json`: a generic MCP configuration that duplicated `.roo/mcp.json`.
+- `journal.md`: a personal development journal unsuitable for the public repository.
+- `verify_fixes.py`: an internal test script.
+- `crow_auto_inject.py`: a duplicate CLI tool superseded by MCP server tools.
+- `memory/project_pytest_demo/`: an empty test directory.
 
 ### Changed
-- `install.ps1` / `install.py` — Kimi Code 관련 Step 4.5 전체 제거, mcp_config.json 생성 제거, Step 카운트 7→5
-- `README.md` — 모든 "Kimi Code" → "Zoo Code" 대체, Multi-Client 섹션 단순화
-- `CROW_MEMORY_ARCHITECTURE.md` — Kimi Code + Streamable HTTP 참조 제거
-- `.vscode/tasks.json` — detail 문자열 Zoo Code 전용으로 수정
+- `install.ps1` / `install.py`: removed Kimi Code step 4.5 and `mcp_config.json` generation; reduced the step count from 7 to 5.
+- `README.md`: replaced all Kimi Code references with Zoo Code and simplified the multi-client section.
+- `CROW_MEMORY_ARCHITECTURE.md`: removed Kimi Code and Streamable HTTP references.
+- `.vscode/tasks.json`: changed detail text to target Zoo Code only.
 
 ---
 
 ## [1.3.5] — 2026-05-28
 
 ### Added
-- `orchestrator-crow` 커스텀 모드 지원 — 작업 위임 중심 워크플로우에 Crow Memory 통합
-- `.zoo/` 디렉토리 구조: `config.json`, `config.schema.json`
-- `.roo/mcp.schema.json` — MCP 설정 JSON Schema 검증
-- `templates/` 디렉토리: `zoo-config.json`, `.roo/mcp.json` 프로젝트 템플릿
+- Added the `orchestrator-crow` custom mode, integrating Crow Memory into a delegation-focused workflow.
+- Added the `.zoo/` directory structure with `config.json` and `config.schema.json`.
+- Added `.roo/mcp.schema.json` for MCP configuration JSON Schema validation.
+- Added `templates/` with the `zoo-config.json` and `.roo/mcp.json` project templates.
 
 ### Changed
-- `custom_modes.example.yaml`에 `orchestrator-crow` 모드 예시 추가
-- `AGENTS.md`에 `orchestrator-crow` 모드 활성화 가이드 추가
-- `README.md`에 `.zoo/` 설정 구조 및 `orchestrator-crow` 모드 안내 추가
+- Added an `orchestrator-crow` mode example to `custom_modes.example.yaml`.
+- Added an `orchestrator-crow` activation guide to `AGENTS.md`.
+- Documented the `.zoo/` configuration structure and `orchestrator-crow` mode in `README.md`.
 
 ---
 
@@ -446,13 +453,13 @@ The three-seat architect remedy review rejected further static tuning and author
 
 ### Fixed
 - **`ECONNREFUSED 127.0.0.1:9020` on VS Code restart**: Race condition between MCP client connecting and SSE server starting. MCP client reads `mcp_config.json` and connects immediately on workspace open, but the `folderOpen` task that launches `crow_mcp_server.py` takes 3–10 seconds. Server was a child of VS Code's task (`start /b`), dying with the IDE.
-  - **Fix 1 — Detached process launch**: [`start_crow_sse.bat`](start_crow_sse.bat) uses PowerShell `Start-Process -WindowStyle Hidden`. Server survives VS Code restarts.
+  - **Fix 1 — Detached process launch**: `start_crow_sse.bat` uses PowerShell `Start-Process -WindowStyle Hidden`. Server survives VS Code restarts.
   - **Fix 2 — Health polling with exponential backoff**: Bat file polls `/sse` with backoff (500ms→8s, max 30s).
   - **Fix 3 — Ready file signal**: [`crow_mcp_server.py`](crow_mcp_server.py) writes `memory/.crow_ready` on listen, deleted on shutdown.
 - **Hotfix — `NameError: name 'os' is not defined`**: `_write_ready_file()` called `os.getpid()` but `import os` was missing from [`crow_mcp_server.py`](crow_mcp_server.py). Added import.
 - **Hotfix — Batch `SLEEP` decimal syntax error**: `SLEEP=0.5` caused `'. was unexpected at this time'` in batch parser and `timeout /t` failure. Changed to integer milliseconds (500, 1000, 2000, 4000, 8000).
 - **Hotfix — cp949 `UnicodeEncodeError` on Korean Windows**: MCP responses used `json.dumps(ensure_ascii=False)` which emitted raw Unicode characters (Korean text, checkmarks) that Kimi Code's cp949 codec could not encode. Changed to `ensure_ascii=True` in all MCP response handlers. Also cleaned a self-referential value_bank entry that stored a `✓` character in a "cp949 fix" memory.
-- **Encoding hardening**: Added `PYTHONUTF8=1` environment variable and `-X utf8` Python flag to [`start_crow_sse.bat`](start_crow_sse.bat) and installer templates. [`crow_mcp_server.py`](crow_mcp_server.py) enhanced to set `PYTHONIOENCODING`/`PYTHONUTF8` at module level before any imports.
+- **Encoding hardening**: Added `PYTHONUTF8=1` environment variable and `-X utf8` Python flag to `start_crow_sse.bat` and installer templates. [`crow_mcp_server.py`](crow_mcp_server.py) enhanced to set `PYTHONIOENCODING`/`PYTHONUTF8` at module level before any imports.
 
 ### Changed
 - **`install.py` / `install.ps1` bat template**: Includes detached launch + health polling + `PYTHONUTF8=1` + `-X utf8`. Transport changed from `--transport sse` to `--transport dual` (SSE + Streamable HTTP).
@@ -538,7 +545,7 @@ The three-seat architect remedy review rejected further static tuning and author
 ## [1.1.1] — 2026-05-25
 
 ### Changed
-- **Generic LLM terminology**: Replaced all vendor-specific references ("DeepSeek V4 Pro", "DeepSeek V4", "V4") in [`CROW_MEMORY_ARCHITECTURE.md`](CROW_MEMORY_ARCHITECTURE.md) and [`journal.md`](journal.md) with generic expressions ("the LLM", "the agent", "MCP-compatible LLM"). Crow Memory is provider-agnostic by design — the architecture now reflects that.
+- **Generic LLM terminology**: Replaced all vendor-specific references ("DeepSeek V4 Pro", "DeepSeek V4", "V4") in [`CROW_MEMORY_ARCHITECTURE.md`](CROW_MEMORY_ARCHITECTURE.md) and `journal.md` with generic expressions ("the LLM", "the agent", "MCP-compatible LLM"). Crow Memory is provider-agnostic by design — the architecture now reflects that.
 - **Docstring fix**: [`crow_core.py`](crow_core.py) now correctly states "8-register" instead of the old "4-register".
 
 ### Fixed

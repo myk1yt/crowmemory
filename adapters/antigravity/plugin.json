@@ -1,6 +1,6 @@
 {
   "name": "crow-memory",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Serverless external synaptic memory for AI coding agents (local SQLite WAL + lifecycle hooks + native stdio MCP).",
   "author": "myk1yt",
   "license": "MIT",

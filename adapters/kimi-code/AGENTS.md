@@ -1,4 +1,4 @@
-# Crow Memory — Agent Rules (v1.5.0)
+# Crow Memory — Agent Rules (v1.5.1)
 
 External synaptic memory for AI coding agents: zero server, zero port, zero scheduler, zero Python. One native `crow` binary reads and writes a local SQLite file (`<CROW_HOME>/crow.db`).
 
@@ -22,7 +22,7 @@ External synaptic memory for AI coding agents: zero server, zero port, zero sche
 
 ```bash
 crow install            # copies the binary to <CROW_HOME>/bin and deploys your tool's config
-crow --version          # crow 1.5.0
+crow --version          # crow 1.5.1
 ```
 
 `crow install` writes the adapter config for the eight supported tools (`--tools generic,antigravity,kimi-code,claude-code,cursor,cline,codex,zoo-code`, default `all`), installs the encoder model under `<CROW_HOME>/models/`, and migrates an existing v1 `value_bank.json` in-process. No Python interpreter is installed, invoked, or required at any point.

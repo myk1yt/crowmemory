@@ -224,12 +224,12 @@ std::uint64_t mcp_cmlp_step(const std::string& cmlp) {
 
 // ---------------------------------------------------------------- CLI basics
 
-CT_TEST("tier1.cli.version_reports_pinned_1_5_0", "tier1", "1",
-        "crow --version prints the pinned 1.5.0 and nothing else", {
+CT_TEST("tier1.cli.version_reports_pinned_1_5_1", "tier1", "1",
+        "crow --version prints the pinned 1.5.1 and nothing else", {
           ct::ProcResult r = ctx.crow({"--version"});
           ctx.expect_ok(r);
           const std::string out = ct::trim(r.out);
-          CT_CONTAINS(out, "1.5.0");
+          CT_CONTAINS(out, "1.5.1");
           CT_NOT_CONTAINS(out, "\r");
           CT_NOT_CONTAINS(out, "\xEF\xBB\xBF");
           CT_FALSE(ct::contains(out, "\n"));
@@ -1280,7 +1280,7 @@ CT_TEST("tier1.mcp.handshake_tools_and_prompts", "tier1", "1",
           CT_EQ(init.at("serverInfo").at("name").as_string(),
                 std::string("crow-memory"));
           CT_EQ(init.at("serverInfo").at("version").as_string(),
-                std::string("1.5.0"));
+                std::string("1.5.1"));
           CT_TRUE(init.at("capabilities").has("tools"));
           CT_TRUE(init.at("capabilities").has("prompts"));
           CT_GT(init.at("instructions").as_string().size(), std::size_t(10));
@@ -1499,7 +1499,7 @@ CT_TEST("tier1.install.layout_and_idempotence", "tier1", "1",
           ct::ProcResult version =
               ctx.run({.args = {"--version"}, .exe = installed});
           ctx.expect_ok(version);
-          CT_CONTAINS(version.out, "1.5.0");
+          CT_CONTAINS(version.out, "1.5.1");
 
           // Model payload + provenance manifest (R2-MODELHASH).
           CT_TRUE(ct::dir_exists(ctx.home_dir("models")));

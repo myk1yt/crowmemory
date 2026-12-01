@@ -4,10 +4,10 @@
 // file at configure time and fails if the string differs from the CMake project
 // version, so the binary, the build system, and the documents cannot drift apart.
 
-#define CROW_VERSION "1.5.0"
+#define CROW_VERSION "1.5.1"
 #define CROW_VERSION_MAJOR 1
 #define CROW_VERSION_MINOR 5
-#define CROW_VERSION_PATCH 0
+#define CROW_VERSION_PATCH 1
 
 #define CROW_REPO_OWNER "myk1yt"
 #define CROW_REPO_NAME "crowmemory"

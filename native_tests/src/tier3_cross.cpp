@@ -801,7 +801,7 @@ CT_TEST("tier3.install_then_only_installed_binary", "tier3", "1",
           version_spec.exe = installed;
           ct::ProcResult version = ctx.run(version_spec);
           ctx.expect_ok(version);
-          CT_CONTAINS(version.out, "1.5.0");
+          CT_CONTAINS(version.out, "1.5.1");
 
           ct::Run ingest_spec;
           ingest_spec.args = {"ingest", "--key", "installed run", "--value",
@@ -849,7 +849,7 @@ CT_TEST("tier3.nopython.path_without_python", "tier3", "1",
                                    {"CROW_ADMIN_TOKEN", ""}};
           ct::ProcResult version = ctx.crow({"--version"}, {}, env);
           ctx.expect_ok(version);
-          CT_CONTAINS(version.out, "1.5.0");
+          CT_CONTAINS(version.out, "1.5.1");
 
           Value ingested = ctx.ingest(
               "context", "no python row",
