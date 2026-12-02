@@ -265,12 +265,22 @@ def canonical_origin(scheme, hostname, port):
     canonicalize to the same portless host, so the live gate equality, the
     recorded ``endpoint_origin`` facts, ``build_request_url`` and the report's
     sealed-origin comparison all agree on one form. Userinfo (credentials),
-    path, query and fragment never enter the record.
+    path, query and fragment never enter the record. The endpoint contract is
+    hostname-only: an IPv6 literal hostname (``::1`` in any spelling) is
+    refused here, fail-closed, because a bracket-less ``host:port`` join is
+    ambiguous for IPv6 (CR8-QWEN-01 / SEC4-QWEN-02 / SEC4-DS-01); DNS names
+    and IPv4 addresses are unchanged.
     """
     scheme = str(scheme or "").lower()
     host = str(hostname or "").lower()
+    if scheme != "https":
+        raise ValueError("origin refuses non-https scheme %r" % scheme)
     if not host:
         raise ValueError("origin has no hostname")
+    if ":" in host:
+        raise ValueError("live refused: origin refuses IPv6 literal "
+                         "hostnames (%r); the live endpoint must be a DNS "
+                         "hostname or an IPv4 address" % host)
     if port is not None:
         try:
             port = int(port)
@@ -281,52 +291,112 @@ def canonical_origin(scheme, hostname, port):
     return {"scheme": scheme, "host": host}
 
 
-def parse_live_origin(base_url):
-    """Validate the live endpoint base URL; return ``(base, scheme, host)``.
+def normalize_endpoint_prefix(path):
+    """Normalize and validate one sealed path prefix.
+
+    The result is ``""`` (no prefix) or an absolute ``/a/b`` form. The
+    contract is literal-only: a percent escape (``%2e``, ``%5c``, ``%2f``,
+    mixed-case forms, a bare ``%``) is refused, never decoded, so no encoded
+    segment can smuggle a dot, slash or backslash past containment. A
+    trailing slash is insignificant (``/v1/`` equals ``/v1``; a bare ``/``
+    equals the empty prefix), while an all-slash prefix other than bare
+    ``/`` (``//``, ``///``, ...) is not a documented form and is refused.
+    A non-empty prefix must not contain ``//``, backslashes or ``..``
+    segments. One normalization rule serves the runner, the request
+    assembler and the report's sealed-endpoint authority alike, so no two
+    components can disagree on the prefix shape.
+    """
+    raw = "" if path is None else str(path)
+    if "%" in raw:
+        raise ValueError("live refused: endpoint path prefix %r carries a "
+                         "percent-escape; only literal prefixes are accepted"
+                         % raw)
+    prefix = raw.rstrip("/")
+    if prefix == "" and raw not in ("", "/"):
+        # "//", "///", ... are not the documented bare "/" form
+        raise ValueError("endpoint path prefix %r is not normalized" % raw)
+    if prefix and (not prefix.startswith("/") or "//" in prefix or "\\" in prefix
+                   or ".." in prefix.split("/")):
+        raise ValueError("endpoint path prefix %r is not normalized" % raw)
+    return prefix
+
+
+def canonical_endpoint(scheme, hostname, port, prefix=""):
+    """The one canonical endpoint authority: origin plus normalized prefix.
+
+    ``canonical_origin`` decides scheme + hostname + effective port; this
+    binds the normalized path prefix into the same record, so the live gate
+    equality, the recorded facts, ``build_request_url`` and the report's
+    sealed-endpoint comparison all agree on one form. A missing (empty)
+    prefix never equals a non-empty one: the sealed endpoint's path scope is
+    part of the endpoint contract (SEC4-QWEN-01 / SEC4-DS-02 / SEC4-KIMI-01).
+    """
+    origin = canonical_origin(scheme, hostname, port)
+    return {"scheme": origin["scheme"], "host": origin["host"],
+            "prefix": normalize_endpoint_prefix(prefix)}
+
+
+def parse_live_endpoint(base_url, label="CROW_EVAL_BASE_URL"):
+    """Validate one live endpoint base URL; return ``(base, endpoint)``.
 
     Exactly one shape is accepted: an ``https`` origin (optional normalized
     path prefix) with a hostname. A plaintext scheme, missing host, userinfo
     (credentials in the URL), query, fragment, embedded whitespace/control
-    characters and non-normalized prefixes are refused, so the bearer
-    credential can only ever travel to the configured origin over TLS.
-    ``scheme``/``host`` come from ``canonical_origin``: ``host`` preserves a
-    non-default port (``api.example.com:8443``) and an explicit ``:443``
-    equals the implicit default, so the request URL, the gate and the recorded
-    facts all carry the same origin form.
+    characters, non-normalized prefixes and IPv6 literal hostnames (bracketed
+    or not, including every malformed bracketed spelling) are refused, so the
+    bearer credential can only ever travel to the configured endpoint over
+    TLS. ``endpoint`` comes from ``canonical_endpoint``: ``host`` preserves a
+    non-default port (``api.example.com:8443``), an explicit ``:443`` equals
+    the implicit default, and the prefix is the one normalized form.
+    ``label`` names the refusing input (``CROW_EVAL_BASE_URL`` or
+    ``freeze.endpoint``) in every message.
     """
     text = "" if base_url is None else str(base_url).strip()
     if not text:
-        raise ValueError("live refused: CROW_EVAL_BASE_URL is empty")
+        raise ValueError("live refused: %s is empty" % label)
     if any(character.isspace() or ord(character) < 0x20 for character in text):
-        raise ValueError("live refused: CROW_EVAL_BASE_URL carries whitespace "
-                         "or control characters")
-    parsed = urllib.parse.urlsplit(text)
+        raise ValueError("live refused: %s carries whitespace or control "
+                         "characters" % label)
+    try:
+        parsed = urllib.parse.urlsplit(text)
+    except ValueError as error:
+        raise ValueError("live refused: %s is malformed: %s" % (label, error))
     if parsed.scheme != "https":
         raise ValueError("live refused: scheme %r is not https" % parsed.scheme)
-    if not parsed.hostname:
-        raise ValueError("live refused: CROW_EVAL_BASE_URL has no hostname")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("live refused: CROW_EVAL_BASE_URL must not carry "
-                         "userinfo (credentials in the URL are refused)")
-    if parsed.query or parsed.fragment:
-        raise ValueError("live refused: CROW_EVAL_BASE_URL must not carry a "
-                         "query or fragment")
+    if "[" in parsed.netloc or "]" in parsed.netloc:
+        raise ValueError("live refused: %s names a bracketed IPv6 literal "
+                         "hostname, which the endpoint contract refuses; use "
+                         "a DNS hostname or an IPv4 address" % label)
     try:
+        hostname = parsed.hostname
         port = parsed.port
     except ValueError as error:
-        raise ValueError("live refused: bad port in CROW_EVAL_BASE_URL: %s" % error)
-    prefix = parsed.path.rstrip("/")
-    if prefix:
-        if not prefix.startswith("/") or "//" in prefix or "\\" in prefix \
-                or ".." in prefix.split("/"):
-            raise ValueError("live refused: CROW_EVAL_BASE_URL path prefix %r "
-                             "is not normalized" % parsed.path)
-    origin = canonical_origin(parsed.scheme, parsed.hostname, port)
-    return "https://" + origin["host"] + prefix, origin["scheme"], origin["host"]
+        raise ValueError("live refused: bad host/port in %s: %s"
+                         % (label, error))
+    if not hostname:
+        raise ValueError("live refused: %s has no hostname" % label)
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("live refused: %s must not carry userinfo "
+                         "(credentials in the URL are refused)" % label)
+    if parsed.query or parsed.fragment:
+        raise ValueError("live refused: %s must not carry a query or "
+                         "fragment" % label)
+    endpoint = canonical_endpoint(parsed.scheme, hostname, port, parsed.path)
+    return "https://" + endpoint["host"] + endpoint["prefix"], endpoint
+
+
+def parse_live_origin(base_url):
+    """Backward-compatible view of ``parse_live_endpoint``.
+
+    Returns ``(base, scheme, host)``; the normalized prefix is bound inside
+    ``canonical_endpoint`` and re-proven at request assembly time.
+    """
+    base, endpoint = parse_live_endpoint(base_url)
+    return base, endpoint["scheme"], endpoint["host"]
 
 
 def validate_endpoint_path(path):
-    """One safe endpoint path: absolute, no scheme/host/query/fragment/.."""
+    """One safe endpoint path: absolute, literal, no scheme/host/query/.."""
     text = "" if path is None else str(path)
     if not text.startswith("/"):
         raise ValueError("live refused: endpoint path %r must start with '/'"
@@ -334,6 +404,9 @@ def validate_endpoint_path(path):
     if any(character.isspace() or ord(character) < 0x20 for character in text):
         raise ValueError("live refused: endpoint path carries whitespace or "
                          "control characters")
+    if "%" in text:
+        raise ValueError("live refused: endpoint path %r carries a percent-"
+                         "escape; only literal paths are accepted" % text)
     if "\\" in text or "//" in text or "@" in text:
         raise ValueError("live refused: endpoint path %r is not a plain path"
                          % text)
@@ -348,17 +421,22 @@ def validate_endpoint_path(path):
 
 
 def build_request_url(base_url, endpoint_path):
-    """Assemble and re-validate one request URL against the configured origin."""
-    base, scheme, host = parse_live_origin(base_url)
+    """Assemble and re-validate one request URL against the configured
+    endpoint: same origin and a path that stays under the configured prefix."""
+    base, endpoint = parse_live_endpoint(base_url)
     path = validate_endpoint_path(endpoint_path)
+    prefix = endpoint["prefix"]
     url = base + path
     parsed = urllib.parse.urlsplit(url)
     if (canonical_origin(parsed.scheme, parsed.hostname, parsed.port)
-            != {"scheme": scheme, "host": host}
+            != {"scheme": endpoint["scheme"], "host": endpoint["host"]}
             or parsed.username is not None or parsed.password is not None
             or parsed.query or parsed.fragment):
         raise ValueError("live refused: request URL left the configured origin")
-    return url, scheme, host
+    if parsed.path != prefix and not parsed.path.startswith(prefix + "/"):
+        raise ValueError("live refused: request path %r left the configured "
+                         "prefix %r" % (parsed.path, prefix))
+    return url, endpoint["scheme"], endpoint["host"]
 
 
 class RefuseRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -550,8 +628,10 @@ class LiveTransport:
             "judge": os.environ.get("CROW_EVAL_JUDGE_MODEL", ""),
         }
         self.api_key_present = bool(self._api_key)
-        self._base, self.accepted_scheme, self.accepted_host = \
-            parse_live_origin(self._base_url)
+        self._base, endpoint = parse_live_endpoint(self._base_url)
+        self.accepted_scheme = endpoint["scheme"]
+        self.accepted_host = endpoint["host"]
+        self.accepted_prefix = endpoint["prefix"]
         try:
             self._max_response_bytes = int(
                 self._transport.get("max_response_bytes") or MAX_RESPONSE_BYTES)
@@ -570,6 +650,18 @@ class LiveTransport:
         """The recorded transport fact from ``canonical_origin``: scheme +
         hostname + effective port, never credentials."""
         return {"scheme": self.accepted_scheme, "host": self.accepted_host}
+
+    @property
+    def accepted_endpoint(self):
+        """The full recorded transport fact: origin plus normalized prefix."""
+        return {"scheme": self.accepted_scheme, "host": self.accepted_host,
+                "prefix": self.accepted_prefix}
+
+    @property
+    def max_response_bytes(self):
+        """The effective inbound byte cap this transport enforces (the
+        config value when valid, else the global default)."""
+        return self._max_response_bytes
 
     def _read_completion(self, response):
         """Read one bounded completion body; contain every malformed shape.
@@ -1655,7 +1747,17 @@ class HarnessRun:
         run_dir = self.run_dir
         run_dir.mkdir(parents=True, exist_ok=True)
         evidence = self.transport.evidence
-        origin = getattr(self.transport, "accepted_origin", None)
+        # The transport's full accepted endpoint record is the single builder
+        # of both run_meta facts (CR9-GLM-03 / CR9-DS-01): origin and prefix
+        # can never diverge, and stub transports without the record keep the
+        # historical None facts.
+        endpoint = getattr(self.transport, "accepted_endpoint", None)
+        if endpoint:
+            origin = {"scheme": endpoint["scheme"], "host": endpoint["host"]}
+            prefix = endpoint["prefix"]
+        else:
+            origin = None
+            prefix = None
         _write_json(run_dir / "run_meta.json", {
             "run_id": self.run_id,
             "mode": self.args.mode,
@@ -1679,8 +1781,10 @@ class HarnessRun:
             "source_digests": self.source_digests(),
             "seal_evidence": getattr(self, "seal_evidence", None),
             "endpoint_origin": origin,
+            "endpoint_prefix": prefix,
             "executor_seed_base": EXECUTOR_SEED_BASE,
-            "max_response_bytes": MAX_RESPONSE_BYTES,
+            "max_response_bytes": getattr(self.transport, "max_response_bytes",
+                                          MAX_RESPONSE_BYTES),
             "top_k": TOP_K,
             "trigger_max_cp": TRIGGER_MAX_CP,
             "seed_polarity": SEED_POLARITY,
@@ -1911,26 +2015,31 @@ def refuse_live(args, config, base_url=None):
                attestation["dirty_members"]))
         raise SystemExit(2)
 
-    # Endpoint origin: https + hostname + effective port, no userinfo, no
-    # query/fragment, and one safe endpoint path per role. The origin that
-    # receives the bearer key must equal the sealed freeze.endpoint origin,
-    # both normalized through the one ``canonical_origin`` authority (a
-    # non-default port is preserved; an explicit :443 equals the implicit
-    # default); both facts are recorded (SEC2-QWEN-02, CR3-DS-01 /
-    # SEC3-DS-01 / SEC3-GLM-02).
+    # Endpoint contract: https + hostname (a DNS name or IPv4; IPv6 literals
+    # are refused) + effective port + normalized path prefix, no userinfo, no
+    # query/fragment, and one safe endpoint path per role. The endpoint that
+    # receives the bearer key must equal the sealed freeze.endpoint on every
+    # field, both normalized through the one ``canonical_endpoint`` authority
+    # (a non-default port is preserved; an explicit :443 equals the implicit
+    # default; a trailing slash in the prefix is insignificant; a missing
+    # prefix never equals a non-empty one); all facts are recorded
+    # (SEC2-QWEN-02, SEC4-QWEN-01 / SEC4-DS-02 / SEC4-KIMI-01,
+    # CR3-DS-01 / SEC3-DS-01 / SEC3-GLM-02).
     try:
-        _base, scheme, host = parse_live_origin(env_base_url)
+        _base, endpoint = parse_live_endpoint(env_base_url)
         try:
-            _freeze_base, freeze_scheme, freeze_host = parse_live_origin(
-                str(freeze.get("endpoint") or ""))
+            _freeze_base, freeze_endpoint = parse_live_endpoint(
+                str(freeze.get("endpoint") or ""), label="freeze.endpoint")
         except ValueError as error:
             raise ValueError("live refused: freeze.endpoint is not a sealed "
-                             "https origin: %s" % error)
-        if (scheme, host) != (freeze_scheme, freeze_host):
+                             "https endpoint: %s" % error)
+        if endpoint != freeze_endpoint:
             sys.stderr.write(
-                "live refused: CROW_EVAL_BASE_URL origin %s://%s != sealed "
-                "freeze.endpoint %s://%s\n"
-                % (scheme, host, freeze_scheme, freeze_host))
+                "live refused: CROW_EVAL_BASE_URL endpoint %s://%s%s != sealed "
+                "freeze.endpoint %s://%s%s\n"
+                % (endpoint["scheme"], endpoint["host"], endpoint["prefix"],
+                   freeze_endpoint["scheme"], freeze_endpoint["host"],
+                   freeze_endpoint["prefix"]))
             raise SystemExit(2)
         for role in ("answer", "judge"):
             record = (config.get("roles") or {}).get(role) or {}
@@ -1950,8 +2059,12 @@ def refuse_live(args, config, base_url=None):
         "head_attestation": attestation,
         "manifest_path": _public_path(canonical_manifest),
         "manifest_state": common.manifest_state(canonical_manifest.parent),
-        "endpoint_origin": {"scheme": scheme, "host": host},
-        "endpoint_origin_freeze": {"scheme": freeze_scheme, "host": freeze_host},
+        "endpoint_origin": {"scheme": endpoint["scheme"],
+                            "host": endpoint["host"]},
+        "endpoint_prefix": endpoint["prefix"],
+        "endpoint_origin_freeze": {"scheme": freeze_endpoint["scheme"],
+                                   "host": freeze_endpoint["host"]},
+        "endpoint_prefix_freeze": freeze_endpoint["prefix"],
     }
 
 

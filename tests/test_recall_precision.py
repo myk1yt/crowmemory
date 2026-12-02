@@ -4255,6 +4255,123 @@ class PartnerEvalStubTests(unittest.TestCase):
                                      "/v1/chat/completions"),
             ("https://api.example.com:8443/v1/chat/completions", "https",
              "api.example.com:8443"))
+        # --- endpoint contract: hostname-only, IPv6 literals refused
+        # fail-closed (CR8-QWEN-01 / SEC4-QWEN-02 / SEC4-DS-01) ---
+        for bad_url in ("https://[::1]:8443", "https://[::1]",
+                        "https://[2001:db8::1]/v1", "https://::1/",
+                        "https://fe80::1%25eth0/", "https://[::1",
+                        "https://[::1]x/", "https://[evil].example.com/"):
+            with self.subTest(url=bad_url):
+                with self.assertRaises(ValueError) as caught:
+                    runner.parse_live_origin(bad_url)
+                self.assertIn("live refused", str(caught.exception))
+        with self.assertRaises(ValueError):
+            runner.canonical_origin("https", "::1", None)
+        # IPv4 literals and DNS names are unchanged.
+        self.assertEqual(runner.parse_live_origin("https://127.0.0.1:8443/p"),
+                         ("https://127.0.0.1:8443/p", "https",
+                          "127.0.0.1:8443"))
+        # --- sealed prefix normalization and binding (SEC4-QWEN-01 /
+        # SEC4-DS-02 / SEC4-KIMI-01 / CR8-DS-03) ---
+        self.assertEqual(
+            runner.parse_live_origin("https://api.example.com/v1/"),
+            runner.parse_live_origin("https://api.example.com/v1"))
+        self.assertEqual(runner.parse_live_origin("https://api.example.com/"),
+                         runner.parse_live_origin("https://api.example.com"))
+        # a missing prefix never matches a non-empty one
+        self.assertNotEqual(runner.parse_live_origin("https://api.example.com"),
+                            runner.parse_live_origin(
+                                "https://api.example.com/v1"))
+        endpoint = runner.canonical_endpoint("https", "API.Example.com",
+                                             443, "/v1/")
+        self.assertEqual(endpoint, {"scheme": "https",
+                                    "host": "api.example.com",
+                                    "prefix": "/v1"})
+        # request assembly proves the path stays under the configured prefix
+        self.assertEqual(
+            runner.build_request_url("https://api.example.com/v1",
+                                     "/chat/completions")[0],
+            "https://api.example.com/v1/chat/completions")
+        self.assertEqual(
+            runner.build_request_url("https://api.example.com/v1/",
+                                     "/chat/completions"),
+            ("https://api.example.com/v1/chat/completions", "https",
+             "api.example.com"))
+        for bad_prefix in ("https://api.example.com/v1//x",
+                           "https://api.example.com/v1/../x",
+                           "https://api.example.com/v1\\x"):
+            with self.subTest(url=bad_prefix):
+                with self.assertRaises(ValueError):
+                    runner.parse_live_origin(bad_prefix)
+        # --- literal-only path contract (CR9-GLM-01 / SEC5-GLM-01 /
+        # SEC5-MIMO-01): percent escapes are refused, never decoded, in both
+        # base prefixes and role endpoint paths; mixed-case encoded dots,
+        # slash, backslash and a malformed bare % are all covered ---
+        for bad_prefix in ("https://api.example.com/%2e%2e/x",
+                           "https://api.example.com/v1%2f..",
+                           "https://api.example.com/%5c..",
+                           "https://api.example.com/v1%"):
+            with self.subTest(url=bad_prefix):
+                with self.assertRaises(ValueError) as caught:
+                    runner.parse_live_origin(bad_prefix)
+                self.assertIn("percent-escape", str(caught.exception))
+        for bad_path in ("/v1/%2e%2e/x", "/v1/%2E%2E/x", "/v1/%5c/x",
+                         "/v1/%5C/x", "/v1/%2f/x", "/v1/%2F/x",
+                         "/v1/100%x", "/v1/%"):
+            with self.subTest(path=bad_path):
+                with self.assertRaises(ValueError) as caught:
+                    runner.validate_endpoint_path(bad_path)
+                self.assertIn("percent-escape", str(caught.exception))
+        # literal valid endpoint paths are preserved unchanged
+        self.assertEqual(runner.validate_endpoint_path("/v1/chat/completions"),
+                         "/v1/chat/completions")
+        self.assertEqual(runner.validate_endpoint_path("/v1/a-b_c.d~e"),
+                         "/v1/a-b_c.d~e")
+        # --- all-slash prefixes (SEC5-DS-01): "//", "///" are refused; bare
+        # "/" stays the documented no-prefix form and "/v1/" keeps equivalence
+        for bad_url in ("https://api.example.com//",
+                        "https://api.example.com///",
+                        "https://api.example.com//v1"):
+            with self.subTest(url=bad_url):
+                with self.assertRaises(ValueError):
+                    runner.parse_live_origin(bad_url)
+        self.assertEqual(runner.parse_live_origin("https://api.example.com/"),
+                         runner.parse_live_origin("https://api.example.com"))
+        # --- origin authority enforcement (SEC5-DS-02 / SEC5-MIMO-02): https
+        # is enforced in canonical_origin itself, and a direct IPv6 refusal
+        # carries the live-refused label ---
+        with self.assertRaises(ValueError) as caught:
+            runner.canonical_origin("http", "api.example.com", None)
+        self.assertIn("non-https", str(caught.exception))
+        with self.assertRaises(ValueError) as caught:
+            runner.canonical_origin("https", "::1", None)
+        self.assertIn("live refused", str(caught.exception))
+        self.assertIn("IPv6", str(caught.exception))
+        # --- prefixed escape attempts at request assembly (CR9-GLM-02): a
+        # base with a real prefix plus a path that tries to leave it ---
+        for escape_path in ("/../escape", "/%2e%2e/escape", "/..%5cescape"):
+            with self.subTest(path=escape_path):
+                with self.assertRaises(ValueError):
+                    runner.build_request_url("https://api.example.com/v1",
+                                             escape_path)
+        self.assertEqual(
+            runner.build_request_url("https://api.example.com/v1",
+                                     "/chat/completions")[0],
+            "https://api.example.com/v1/chat/completions")
+        # --- effective per-transport response bound (SEC5-DS-04): a divergent
+        # config value is exposed and recorded instead of the global default
+        with mock.patch.dict(os.environ,
+                             {"CROW_EVAL_BASE_URL": "https://api.example.com",
+                              "CROW_EVAL_API_KEY": "k"}):
+            divergent = runner.LiveTransport(
+                {"roles": {}, "transport": {"max_response_bytes": 128}})
+            self.assertEqual(divergent.max_response_bytes, 128)
+            self.assertEqual(
+                getattr(divergent, "max_response_bytes",
+                        runner.MAX_RESPONSE_BYTES), 128)
+            with self.assertRaises(ValueError):
+                runner.LiveTransport(
+                    {"roles": {}, "transport": {"max_response_bytes": -5}})
         with mock.patch.dict(os.environ,
                              {"CROW_EVAL_BASE_URL": "http://api.example.com",
                               "CROW_EVAL_API_KEY": "k"}):
@@ -4561,6 +4678,65 @@ class PartnerEvalStubTests(unittest.TestCase):
                         self.assertNotIn("SECRET-BEARER-TOKEN-VALUE",
                                          json.dumps(evidence))
 
+                # The sealed prefix is bound exactly (SEC4-QWEN-01 /
+                # SEC4-DS-02 / SEC4-KIMI-01): both mismatch directions
+                # refuse, a trailing slash stays equivalent, and the pass
+                # cases record the prefix in both evidence facts.
+                prefix_cases = (
+                    ("https://api.example.com/v1",
+                     "https://api.example.com", None),
+                    ("https://api.example.com",
+                     "https://api.example.com/v1", None),
+                    ("https://api.example.com/v1",
+                     "https://api.example.com/v2", None),
+                    ("https://api.example.com/v1/",
+                     "https://api.example.com/v1", "/v1"),
+                    ("https://api.example.com/v1/",
+                     "https://api.example.com/v1/", "/v1"),
+                )
+                for env_url, sealed, expected_prefix in prefix_cases:
+                    with self.subTest(env=env_url, sealed=sealed):
+                        with mock.patch.dict(
+                                os.environ,
+                                dict(live_env, CROW_EVAL_BASE_URL=env_url)), \
+                                mock.patch.object(
+                                    runner, "head_attestation",
+                                    return_value=ok_attestation):
+                            if expected_prefix is None:
+                                with self.assertRaises(SystemExit) as caught:
+                                    runner.refuse_live(
+                                        _live_args(),
+                                        _complete_config(endpoint=sealed))
+                                self.assertEqual(caught.exception.code, 2)
+                                continue
+                            evidence = runner.refuse_live(
+                                _live_args(),
+                                _complete_config(endpoint=sealed))
+                        self.assertEqual(evidence["endpoint_prefix"],
+                                         expected_prefix)
+                        self.assertEqual(evidence["endpoint_prefix_freeze"],
+                                         expected_prefix)
+                # IPv6 literals refuse at the gate on either side, so a
+                # sealed or accepted IPv6 endpoint can never attest.
+                for env_url, sealed in (
+                        ("https://[::1]:8443/v1",
+                         "https://api.example.com/v1"),
+                        ("https://api.example.com/v1",
+                         "https://[::1]:8443/v1"),
+                        ("https://[2001:db8::1]", "https://[2001:db8::1]")):
+                    with self.subTest(env=env_url, sealed=sealed):
+                        with mock.patch.dict(
+                                os.environ,
+                                dict(live_env, CROW_EVAL_BASE_URL=env_url)), \
+                                mock.patch.object(
+                                    runner, "head_attestation",
+                                    return_value=ok_attestation):
+                            with self.assertRaises(SystemExit) as caught:
+                                runner.refuse_live(
+                                    _live_args(),
+                                    _complete_config(endpoint=sealed))
+                        self.assertEqual(caught.exception.code, 2)
+
             # Live mode measures the canonical build/ binary (PROTOCOL SS0.1).
             self.assertEqual(runner.canonical_binary(),
                              P0_BINARY if P0_BINARY.is_file()
@@ -4807,6 +4983,51 @@ class PartnerEvalStubTests(unittest.TestCase):
                 common.materialize_artifact(stage_src / "blob.bin", dangling)
             self.assertTrue(dangling.is_symlink(),
                             "a dangling symlink must survive the refusal")
+
+
+class PartnerHarnessRunArtifactTests(unittest.TestCase):
+    """Direct HarnessRun artifact regressions outside the gated node set."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-harness-run-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+
+    def test_harness_run_write_artifacts_transport_record(self):
+        # CR10-ERGO-01: a direct in-process HarnessRun.write_artifacts
+        # regression. A transport double with a divergent accepted endpoint
+        # and response cap proves the persisted run_meta.json carries the
+        # transport's own record, asserted from the written artifact rather
+        # than by repeating the production getattr expressions.
+        class _TransportDouble:
+            evidence = "ENGINEERING_ONLY"
+            api_key_present = False
+            accepted_endpoint = {"scheme": "https",
+                                 "host": "transport-double.example.com:8443",
+                                 "prefix": "/v1"}
+            max_response_bytes = 1234
+
+        runner = _p0_runner()
+        args = types.SimpleNamespace(mode="stub",
+                                     run_id="write-artifacts-regression")
+        run = runner.HarnessRun(args, {}, {}, str(P0_BINARY),
+                                _TransportDouble(), self.root / "wa-run",
+                                self.root / "wa-home")
+        run.db_store = self.root / "wa-db-store"
+        run.db_link_modes = []
+        run.artifact_source = self.root / "wa-artifacts"
+        run.write_artifacts()
+        meta = json.loads((self.root / "wa-run" / "run_meta.json")
+                          .read_text(encoding="utf-8"))
+        self.assertEqual(meta["endpoint_origin"],
+                         {"scheme": "https",
+                          "host": "transport-double.example.com:8443"})
+        self.assertEqual(meta["endpoint_prefix"], "/v1")
+        self.assertEqual(meta["max_response_bytes"], 1234)
+        self.assertNotEqual(meta["max_response_bytes"],
+                            runner.MAX_RESPONSE_BYTES)
+        self.assertEqual(meta["mode"], "stub")
+        self.assertEqual(meta["evidence"], "ENGINEERING_ONLY")
 
 
 class PartnerEvalStatsTests(unittest.TestCase):
@@ -5394,11 +5615,15 @@ class PartnerEvalStatsTests(unittest.TestCase):
                 "head_measured": meta["source_digests"]["head_commit_measured"],
                 "endpoint_origin": frozen_origin,
                 "endpoint_origin_freeze": dict(frozen_origin),
+                "endpoint_prefix": frozen_prefix,
+                "endpoint_prefix_freeze": frozen_prefix,
             }
             meta["endpoint_origin"] = dict(frozen_origin)
+            meta["endpoint_prefix"] = frozen_prefix
             return meta
 
         frozen_origin = {"scheme": "https", "host": "api.example.com"}
+        frozen_prefix = "/v1"
         frozen_config["freeze"]["endpoint"] = "https://api.example.com/v1"
         frozen_config["freeze"]["binary_sha256"] = binary_sha
         frozen_config["freeze"]["head_commit"] = head
@@ -5424,7 +5649,9 @@ class PartnerEvalStatsTests(unittest.TestCase):
                              diagnostics["provenance"]["checks"]}
         for name in ("freeze.source", "sealed.freeze.binary_sha256",
                      "sealed.freeze.head_commit", "endpoint_origin",
-                     "endpoint_origin_freeze", "transport.accepted_origin"):
+                     "endpoint_origin_freeze", "transport.accepted_origin",
+                     "endpoint_prefix", "endpoint_prefix_freeze",
+                     "transport.accepted_prefix"):
             self.assertEqual(provenance_checks[name]["status"], "match", name)
         tampered_cases = {
             "ev-live-relabel": _meta("LIVE_RUN", "live", False, live_digests),
@@ -5472,11 +5699,25 @@ class PartnerEvalStatsTests(unittest.TestCase):
             "ev-live-transport-origin-port": _changed(
                 "endpoint_origin",
                 {"scheme": "https", "host": "api.example.com:9443"}),
+            # the sealed prefix is bound for every recorded endpoint: a
+            # tampered or emptied prefix contaminates the run (SEC4-QWEN-01)
+            "ev-live-seal-prefix": _changed(
+                "seal_evidence.endpoint_prefix", "/tampered"),
+            "ev-live-freeze-prefix": _changed(
+                "seal_evidence.endpoint_prefix_freeze", ""),
+            "ev-live-transport-prefix": _changed(
+                "endpoint_prefix", "/tampered"),
         })
         missing_evidence = _live_meta()
         missing_evidence["seal_evidence"] = {}
         missing_evidence["endpoint_origin"] = None
         tampered_cases["ev-live-missing-seal"] = missing_evidence
+        # missing prefix evidence fails closed even when the origins match
+        missing_prefix = _live_meta()
+        del missing_prefix["seal_evidence"]["endpoint_prefix"]
+        del missing_prefix["seal_evidence"]["endpoint_prefix_freeze"]
+        del missing_prefix["endpoint_prefix"]
+        tampered_cases["ev-live-missing-prefix"] = missing_prefix
         tampered_cases["ev-live-sealed-binary-drift"] = _live_meta(
             dict(live_digests, binary_sha256_measured="0" * 64))
         tampered_cases["ev-live-sealed-head-drift"] = _live_meta(
@@ -5492,6 +5733,60 @@ class PartnerEvalStatsTests(unittest.TestCase):
                 self.assertEqual(
                     report.evaluate_truth_table(metrics)["row"], 1)
 
+        # The six endpoint evidence rows name the artifact value "recorded"
+        # and the locally re-derived frozen value "measured" (SEC5-DS-03).
+        orientation_meta = _changed("seal_evidence.endpoint_origin",
+                                    wrong_origin)
+        orientation_meta["seal_evidence"]["endpoint_prefix"] = "/tampered"
+        run = _p0_run_tree(self.root / "ev-orientation", votes=_main_votes(),
+                           run_meta=orientation_meta, answers=all_answers)
+        metrics, diagnostics = report.derive_metrics(run, bank, frozen_config)
+        checks = {entry["check"]: entry for entry in
+                  diagnostics["provenance"]["checks"]}
+        for check_name, expected_recorded in (
+                ("endpoint_origin", wrong_origin),
+                ("endpoint_origin_freeze", {"scheme": "https",
+                                            "host": "api.example.com"}),
+                ("transport.accepted_origin", {"scheme": "https",
+                                               "host": "api.example.com"}),
+                ("endpoint_prefix", "/tampered"),
+                ("endpoint_prefix_freeze", "/v1"),
+                ("transport.accepted_prefix", "/v1")):
+            with self.subTest(check=check_name):
+                self.assertEqual(checks[check_name]["recorded"],
+                                 expected_recorded, check_name)
+        self.assertEqual(checks["endpoint_origin"]["measured"],
+                         frozen_origin)
+        self.assertEqual(checks["endpoint_prefix"]["measured"], "/v1")
+        self.assertTrue(metrics["stub_live_contamination"])
+
+        # The two seal_evidence cross-check rows follow the same convention:
+        # recorded = the artifact's seal_evidence claim, measured = the local
+        # run_tree source_digests value (SEC6-KIMI-01 / SEC6-QWEN-01).
+        tampered_binary = _changed("seal_evidence.binary_sha256_measured",
+                                   "0" * 64)
+        run = _p0_run_tree(self.root / "ev-orient-seal-binary",
+                           votes=_main_votes(), run_meta=tampered_binary,
+                           answers=all_answers)
+        metrics, diagnostics = report.derive_metrics(run, bank, frozen_config)
+        entry = next(item for item in diagnostics["provenance"]["checks"]
+                     if item["check"] == "seal_evidence.binary_sha256_measured")
+        self.assertEqual(entry["recorded"], "0" * 64)
+        self.assertEqual(entry["measured"], binary_sha)
+        self.assertEqual(entry["status"], "mismatch")
+        self.assertTrue(metrics["stub_live_contamination"])
+        tampered_head = _changed("seal_evidence.head_measured", "0" * 40)
+        run = _p0_run_tree(self.root / "ev-orient-seal-head",
+                           votes=_main_votes(), run_meta=tampered_head,
+                           answers=all_answers)
+        metrics, diagnostics = report.derive_metrics(run, bank, frozen_config)
+        entry = next(item for item in diagnostics["provenance"]["checks"]
+                     if item["check"] == "seal_evidence.head_measured")
+        self.assertEqual(entry["recorded"], "0" * 40)
+        self.assertEqual(entry["measured"], head)
+        self.assertEqual(entry["status"], "mismatch")
+        self.assertTrue(metrics["stub_live_contamination"])
+
         # One canonical origin authority (CR3-DS-01 / SEC3-DS-01 /
         # SEC3-GLM-02): an explicit :443 and the implicit default port
         # canonicalize to the same record, a non-default port is preserved,
@@ -5504,6 +5799,27 @@ class PartnerEvalStatsTests(unittest.TestCase):
                          {"scheme": "https", "host": "api.example.com:8443"})
         self.assertIsNone(
             report._sealed_origin("https://user:pass@api.example.com:8443"))
+        # One canonical endpoint authority (SEC4-QWEN-01 / SEC4-DS-02): the
+        # record carries the normalized prefix, a trailing slash is
+        # insignificant, a missing prefix never matches a non-empty one, and
+        # IPv6 literals (bracketed or malformed) refuse to canonicalize.
+        self.assertEqual(
+            report._sealed_endpoint("https://api.example.com/v1/"),
+            {"scheme": "https", "host": "api.example.com", "prefix": "/v1"})
+        self.assertEqual(
+            report._sealed_endpoint("https://api.example.com"),
+            {"scheme": "https", "host": "api.example.com", "prefix": ""})
+        self.assertNotEqual(
+            report._sealed_endpoint("https://api.example.com"),
+            report._sealed_endpoint("https://api.example.com/v1"))
+        for bad_endpoint in ("https://[::1]:8443", "https://[::1",
+                             "http://api.example.com/v1",
+                             "https://user:pass@api.example.com/v1",
+                             "https://api.example.com/v1/../x"):
+            self.assertIsNone(report._sealed_endpoint(bad_endpoint),
+                              bad_endpoint)
+        self.assertEqual(report._sealed_origin("https://api.example.com/v1"),
+                         {"scheme": "https", "host": "api.example.com"})
         # an explicit-:443 freeze endpoint matches the portless recorded
         # origins instead of contaminating the run
         explicit_443 = copy.deepcopy(frozen_config)
@@ -5514,6 +5830,75 @@ class PartnerEvalStatsTests(unittest.TestCase):
         metrics, diagnostics = report.derive_metrics(run, bank, explicit_443)
         self.assertTrue(diagnostics["provenance"]["ok"])
         self.assertFalse(metrics["stub_live_contamination"])
+
+        # A sealed endpoint written with a trailing slash binds the same
+        # normalized prefix and stays clean.
+        trailing_slash = copy.deepcopy(frozen_config)
+        trailing_slash["freeze"]["endpoint"] = "https://api.example.com/v1/"
+        run = _p0_run_tree(self.root / "ev-live-trailing-slash",
+                           votes=_main_votes(), run_meta=_live_meta(),
+                           answers=all_answers)
+        metrics, diagnostics = report.derive_metrics(run, bank,
+                                                     trailing_slash)
+        self.assertTrue(diagnostics["provenance"]["ok"])
+        self.assertFalse(metrics["stub_live_contamination"])
+
+        # A no-prefix sealed endpoint matches only when every record carries
+        # the empty prefix; the fixture records do, so it stays clean.
+        no_prefix_meta = _live_meta()
+        no_prefix_meta["seal_evidence"]["endpoint_prefix"] = ""
+        no_prefix_meta["seal_evidence"]["endpoint_prefix_freeze"] = ""
+        no_prefix_meta["endpoint_prefix"] = ""
+        no_prefix_config = copy.deepcopy(frozen_config)
+        no_prefix_config["freeze"]["endpoint"] = "https://api.example.com"
+        run = _p0_run_tree(self.root / "ev-live-no-prefix",
+                           votes=_main_votes(), run_meta=no_prefix_meta,
+                           answers=all_answers)
+        metrics, diagnostics = report.derive_metrics(run, bank,
+                                                     no_prefix_config)
+        self.assertTrue(diagnostics["provenance"]["ok"])
+        self.assertFalse(metrics["stub_live_contamination"])
+
+        # An IPv6-literal sealed endpoint cannot canonicalize: every endpoint
+        # comparison mismatches and the run contaminates to row 1.
+        ipv6_config = copy.deepcopy(frozen_config)
+        ipv6_config["freeze"]["endpoint"] = "https://[2001:db8::1]/v1"
+        run = _p0_run_tree(self.root / "ev-live-ipv6-seal",
+                           votes=_main_votes(), run_meta=_live_meta(),
+                           answers=all_answers)
+        metrics, _ = report.derive_metrics(run, bank, ipv6_config)
+        self.assertTrue(metrics["stub_live_contamination"])
+        self.assertEqual(report.evaluate_truth_table(metrics)["row"], 1)
+
+        # An unavailable HEAD measurement fails a live run's provenance,
+        # while a legitimate stub keeps the historical tolerance
+        # (SEC5-KIMI-01).
+        with mock.patch.object(report, "_git_head", return_value=None):
+            run = _p0_run_tree(self.root / "ev-live-head-unavailable",
+                               votes=_main_votes(), run_meta=_live_meta(),
+                               answers=all_answers)
+            metrics, diagnostics = report.derive_metrics(run, bank,
+                                                         frozen_config)
+            head_check = next(entry for entry in
+                              diagnostics["provenance"]["checks"]
+                              if entry["check"] == "HEAD")
+            self.assertEqual(head_check["status"], "unavailable")
+            self.assertFalse(diagnostics["provenance"]["ok"])
+            self.assertTrue(metrics["stub_live_contamination"])
+            self.assertEqual(report.evaluate_truth_table(metrics)["row"], 1)
+            run = _p0_run_tree(self.root / "ev-stub-head-unavailable",
+                               votes=_main_votes(),
+                               run_meta=_meta("ENGINEERING_ONLY", "stub",
+                                              False, dict(live_digests)),
+                               answers=all_answers)
+            metrics, diagnostics = report.derive_metrics(run, bank,
+                                                         fast_config)
+            head_check = next(entry for entry in
+                              diagnostics["provenance"]["checks"]
+                              if entry["check"] == "HEAD")
+            self.assertEqual(head_check["status"], "unavailable")
+            self.assertTrue(diagnostics["provenance"]["ok"],
+                            "stubs tolerate an unavailable HEAD")
 
         # Repo-relative binary publication resolves against common.ROOT even
         # when the caller's cwd is foreign (SEC2-QWEN-05 report half).

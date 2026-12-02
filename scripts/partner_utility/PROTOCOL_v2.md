@@ -5,8 +5,11 @@ this protocol, the request-config record, the shared helper module and the
 disjointness checker. The P0-A/P0-B/P0-C remediation amendments below describe
 only operational behavior delivered by those units; they change no sample size,
 threshold, contrast family or scope. The current manifest is `PRE-FREEZE`, not a
-seal, and live mode remains refused while all seven sealed source members are
-untracked at HEAD.
+seal, and live mode remains refused while the working tree is not attested
+clean at HEAD. The seven sealed source members have been tracked since the
+atomic Phase-0 harness commit `921da2e`; the PRE-FREEZE pins were regenerated
+over the exact seven members at this remediation step and byte-match the
+shipped tree. Nothing here claims a sealed manifest or a live run.
 Authority: `phase0-design-v3.md` (approved plan) and
 `phase0-design-v3-final-notes.md` (final amendments E1–E16). Where this file is
 terser than the plan, the plan governs; where this file is more specific, it is
@@ -39,28 +42,55 @@ main/control/cross-strict scope.
    hashes. For `LIVE_RUN` only, it requires `freeze_source=config`, binds
    measured binary and HEAD to `config.freeze.binary_sha256`/`head_commit`, and
    requires both seal origins and the transport's accepted origin to equal the
-   sealed `freeze.endpoint` origin. A missing live seal record or origin
-   contaminates row 1. Missing or unavailable live binary paths fail closed;
-   repo-relative binary/artifact paths resolve against `common.ROOT`, never a
+   sealed `freeze.endpoint` origin. The endpoint contract is hostname-only:
+   IPv6 literal endpoints (bracketed or not, including malformed bracketed
+   spellings) are refused fail-closed, while DNS hostnames and IPv4 addresses
+   are unchanged. Both endpoints canonicalize through one authority
+   (scheme + hostname + effective port: a non-default port is preserved and
+   an explicit `:443` equals the implicit default) plus the normalized path
+   prefix, which is bound exactly: a trailing slash is insignificant, and a
+   missing prefix never matches a non-empty one. Additive prefix evidence
+   (`endpoint_prefix` beside each origin record, `transport.accepted_prefix`
+   beside `run_meta.endpoint_origin`) is recorded and compared for the sealed
+   origin, the sealed freeze and the transport accepted endpoint; missing
+   prefix evidence in a `LIVE_RUN` fails closed, while legitimate stubs gain
+   no live-only requirement. A missing live seal record or endpoint evidence
+   contaminates row 1. Missing or unavailable live binary paths fail closed,
+   and an unavailable live HEAD measurement fails provenance the same way;
+   legitimate stubs tolerate both.
+   Repo-relative binary/artifact paths resolve against `common.ROOT`, never a
    foreign working directory. A missing live artifact source fails closed.
    Legitimate `ENGINEERING_ONLY` stubs remain
    NO-CLAIM without live provenance requirements. This corroboration binds an
    artifact to the local tree, not to cryptographic authorship.
 2. **Current PRE-FREEZE state.** The manifest regenerated at this remediation
    step remains `state: PRE-FREEZE`. Its seven members and all raw-byte digests
-   are verified, but it is not a seal. All seven members are currently
-   untracked at HEAD `e942e51c39a5beb97c621852013f009615a7cb2d`; HEAD
-   attestation therefore fails and live remains refused. Neither a commit nor
-   a working-tree-hash exception is chosen or enacted here. That remains an
-   explicit user decision after code/security reviews. Any later edit to a
-   hashed member requires regeneration and a new run id.
-3. **Transport.** `urllib.request` accepts only an HTTPS origin with a hostname,
-   no userinfo, query, fragment, whitespace/control characters or non-normalized
-   path prefix. Endpoint paths must be absolute plain paths without traversal.
-   Every redirect is refused, including same-origin redirects, so
-   `Authorization` is never forwarded and no origin change or TLS downgrade can
-   occur. Only the accepted `{scheme, host}` is recorded. Each response has a
-   1 MiB byte cap (`transport.max_response_bytes = 1048576`), enforced against
+   were verified at regeneration time, but it is not a seal. The seven members
+   are tracked at HEAD since the atomic Phase-0 harness commit `921da2e`
+   (`test(partner): add Phase 0 evaluation harness`); HEAD attestation now
+   turns on a clean tree at run time rather than on untracked members. The
+   PRE-FREEZE pins were regenerated over the exact seven members after this
+   amendment and byte-match the shipped tree as of this writing; any later
+   edit to a hashed member requires regeneration and a new run id.
+   Neither a seal nor a live run is claimed or enacted here.
+3. **Transport.** `urllib.request` accepts only an HTTPS origin with a hostname
+   (https is enforced in the origin authority itself), no userinfo, query,
+   fragment, whitespace/control characters or non-normalized path prefix. The
+   hostname is a DNS name or an IPv4 address; IPv6 literal endpoints are
+   refused fail-closed. The path contract is literal-only: a percent escape
+   (`%2e`, `%5c`, `%2f`, mixed-case forms, a bare `%`) in a base prefix or a
+   role endpoint path is refused, never decoded, so no encoded segment can
+   smuggle a dot, slash or backslash past containment; all-slash prefixes
+   other than bare `/` are likewise refused. Endpoint paths must be absolute
+   plain literal paths without traversal. Request assembly re-validates that
+   the resulting URL stays on the configured origin and under the configured
+   normalized prefix. Every redirect is refused, including same-origin
+   redirects, so `Authorization` is never forwarded and no origin change,
+   prefix escape or TLS downgrade can occur. The accepted `{scheme, host}` and
+   the normalized prefix are recorded, and `run_meta.max_response_bytes`
+   records the effective per-transport response bound (the config value when
+   valid, else the 1 MiB default). Each response is capped at that bound
+   (`transport.max_response_bytes`, default `1048576`), enforced against
    both declared `Content-Length` and actual bytes read. Empty, malformed,
    non-object, missing-choice or non-string completion content is a contained
    transport failure. Timeout remains 60 s and retries remain one.
@@ -390,8 +420,10 @@ live run. The key is read at call time and never logged, never written to a
 manifest, never placed in an artifact or a `repr`. Transport is stdlib
 `urllib.request` over HTTPS, 60 s per request, one retry, and a 1 MiB response
 cap (`max_response_bytes = 1048576`). Only the accepted HTTPS origin is used;
-userinfo and redirects are refused, and the accepted `{scheme, host}` is recorded
-in `run_meta.endpoint_origin`. Executor-missing outcomes are counted per arm and
+the hostname is a DNS name or an IPv4 address (IPv6 literals are refused), and
+userinfo and redirects are refused. The accepted `{scheme, host}` is recorded
+in `run_meta.endpoint_origin` and the normalized path prefix in
+`run_meta.endpoint_prefix`. Executor-missing outcomes are counted per arm and
 dropped pairwise as specified in SS0.
 
 `base_env_v2(home, arm)` emits exactly: `CROW_HOME`, `CROW_DEPLOY_HOME`,
@@ -531,10 +563,10 @@ Freeze-before-manifest ordering is binding: P0-D fills FREEZE, then calls
 live scored call, the runner additionally checks the canonical manifest path,
 exact member set, all byte digests, the executed binary hash, the actual HEAD,
 and tracked/clean HEAD attestation for every source member. The current
-`PRE-FREEZE` manifest is never accepted as a seal, and live remains refused while
-members are untracked. The present remediation does not choose a commit or a
-working-tree-hash exception. Any edit to a hashed file invalidates the manifest
-and requires a new run id.
+`PRE-FREEZE` manifest is never accepted as a seal, and live remains refused
+while the tree is not attested clean at HEAD. The present remediation does not
+choose a seal or a working-tree-hash exception. Any edit to a hashed file
+invalidates the manifest and requires a new run id.
 
 ## 14. Manifest contents (to be sealed by P0-D)
 
@@ -575,5 +607,5 @@ for all seven files but remains `PRE-FREEZE`; it cannot unlock live mode.
 | The bank satisfies the schema, quota and trap-map contract | `--bank-check` exit 0; 52 main, 16 controls, 4 cross-strict, R total 52/52 | VALID |
 | The checker is non-vacuous | `--self-test` plants a three-token leak and rejects it | VALID |
 | No live model, endpoint, seed-honour result or score is claimed | FREEZE SS13 is all `TBD`; no live call was made | VALID |
-| The current manifest is not sealed | FU-FINAL regenerates `state: PRE-FREEZE` over the exact seven members; all are untracked at HEAD and live refuses | VALID |
+| The current manifest is not sealed | FU-FINAL regenerates `state: PRE-FREEZE` over the exact seven members (tracked since `921da2e`); `state != SEALED` and live refuses | VALID |
 | Thresholds match the approved plan | SS5 and SS12 copied from v3 with no numeric change | VALID |

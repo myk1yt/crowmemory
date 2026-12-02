@@ -135,14 +135,19 @@ def _git_head(root):
     return result.stdout.strip() or None
 
 
-def _sealed_origin(endpoint):
-    """The sealed HTTPS endpoint's origin, or None when it is invalid.
+def _sealed_endpoint(endpoint):
+    """The sealed HTTPS endpoint's canonical record, or None when invalid.
 
-    The record form comes from the runner's ``canonical_origin``, so this
-    comparison, the live gate equality and the recorded ``endpoint_origin``
-    facts share one origin authority (CR3-DS-01 / SEC3-DS-01 / SEC3-GLM-02):
-    a non-default port is preserved and an explicit ``:443`` equals the
-    implicit default. Userinfo is never part of the record.
+    The record form comes from the runner's ``canonical_endpoint``, the one
+    endpoint authority, so this comparison, the live gate equality and the
+    recorded facts share scheme + hostname + effective port + normalized
+    path prefix (CR3-DS-01 / SEC3-DS-01 / SEC3-GLM-02 family plus the sealed
+    prefix contract): a non-default port is preserved, an explicit ``:443``
+    equals the implicit default and a trailing slash in the prefix is
+    insignificant. IPv6 literal hostnames (bracketed or not, including
+    malformed bracketed spellings), userinfo, query/fragment and
+    non-normalized prefixes refuse to canonicalize and return None, so the
+    corroboration below fails closed on them.
     """
     text = "" if endpoint is None else str(endpoint).strip()
     if not text or any(character.isspace() or ord(character) < 0x20
@@ -151,17 +156,27 @@ def _sealed_origin(endpoint):
     try:
         parsed = urllib.parse.urlsplit(text)
         port = parsed.port
+        hostname = parsed.hostname
     except ValueError:
         return None
-    if parsed.scheme != "https" or not parsed.hostname \
+    if parsed.scheme != "https" or not hostname \
             or parsed.username is not None or parsed.password is not None \
-            or parsed.query or parsed.fragment:
+            or parsed.query or parsed.fragment \
+            or "[" in parsed.netloc or "]" in parsed.netloc:
         return None
-    prefix = parsed.path.rstrip("/")
-    if prefix and (not prefix.startswith("/") or "//" in prefix
-                   or "\\" in prefix or ".." in prefix.split("/")):
+    try:
+        return runner.canonical_endpoint(parsed.scheme, hostname, port,
+                                         parsed.path)
+    except ValueError:
         return None
-    return runner.canonical_origin(parsed.scheme, parsed.hostname, port)
+
+
+def _sealed_origin(endpoint):
+    """Backward-compatible origin-only view of ``_sealed_endpoint``."""
+    record = _sealed_endpoint(endpoint)
+    if record is None:
+        return None
+    return {"scheme": record["scheme"], "host": record["host"]}
 
 
 def corroborate_evidence(run, config=None):
@@ -178,7 +193,8 @@ def corroborate_evidence(run, config=None):
     matches and no artifact member hash contradicts the manifest. An absent
     ``artifact_manifest.json`` is "unavailable", not a contradiction. For a
     live run, ``config.freeze`` additionally binds the freeze source, measured
-    binary/HEAD and all three origin records; missing evidence fails closed.
+    binary/HEAD and all three endpoint records (origin and normalized path
+    prefix); missing evidence fails closed.
     Legitimate stubs do not require that live-only record.
 
     Honest limit: this binds the artifact tree to a locally editable working
@@ -191,6 +207,11 @@ def corroborate_evidence(run, config=None):
     checks = []
 
     def add_check(name, recorded, measured, status):
+        # Orientation convention for every call site below: "recorded" is
+        # the value the artifact (or freeze) asserts, "measured" is the
+        # value independently re-derived from the local tree/run_tree. Rows
+        # whose first argument is a constant (freeze.source, artifact.source)
+        # record the expected constant and measure the artifact's claim.
         checks.append({"check": name, "recorded": recorded,
                        "measured": measured, "status": status})
 
@@ -232,6 +253,10 @@ def corroborate_evidence(run, config=None):
         ok = False
     elif measured_head is None:
         add_check("HEAD", recorded, None, "unavailable")
+        # A live run must re-verify HEAD against this tree; an unavailable
+        # measurement is a failure, not a tolerated gap (SEC5-KIMI-01).
+        # Legitimate stubs keep the historical tolerance.
+        ok = ok and run_meta.get("mode") != "live"
     else:
         status = "match" if recorded == measured_head else "mismatch"
         add_check("HEAD", recorded, measured_head, status)
@@ -260,9 +285,15 @@ def corroborate_evidence(run, config=None):
             recorded_value = seal_evidence.get(field)
             status = "match" if recorded_value \
                 and recorded_value == measured else "mismatch"
-            add_check(name, measured, recorded_value, status)
+            # Orientation: recorded = the artifact's seal_evidence claim,
+            # measured = the local run_tree source_digest re-measurement
+            # (SEC6-KIMI-01 / SEC6-QWEN-01).
+            add_check(name, recorded_value, measured, status)
             ok = ok and status == "match"
-        frozen_origin = _sealed_origin(sealed.get("endpoint"))
+        frozen_endpoint = _sealed_endpoint(sealed.get("endpoint"))
+        frozen_origin = None if frozen_endpoint is None else {
+            "scheme": frozen_endpoint["scheme"], "host": frozen_endpoint["host"]}
+        frozen_prefix = frozen_endpoint["prefix"] if frozen_endpoint else None
         for name, recorded_origin in (
                 ("endpoint_origin", seal_evidence.get("endpoint_origin")),
                 ("endpoint_origin_freeze",
@@ -270,7 +301,21 @@ def corroborate_evidence(run, config=None):
                 ("transport.accepted_origin", run_meta.get("endpoint_origin"))):
             status = "match" if frozen_origin is not None \
                 and recorded_origin == frozen_origin else "mismatch"
-            add_check(name, frozen_origin, recorded_origin, status)
+            add_check(name, recorded_origin, frozen_origin, status)
+            ok = ok and status == "match"
+        # The normalized prefix is bound for the same three records: a LIVE_RUN
+        # whose prefix evidence is absent (None, including pre-contract
+        # artifacts) or tampered never matches and fails closed
+        # (SEC4-QWEN-01 / SEC4-DS-02).
+        for name, recorded_prefix in (
+                ("endpoint_prefix", seal_evidence.get("endpoint_prefix")),
+                ("endpoint_prefix_freeze",
+                 seal_evidence.get("endpoint_prefix_freeze")),
+                ("transport.accepted_prefix",
+                 run_meta.get("endpoint_prefix"))):
+            status = "match" if frozen_endpoint is not None \
+                and recorded_prefix == frozen_prefix else "mismatch"
+            add_check(name, recorded_prefix, frozen_prefix, status)
             ok = ok and status == "match"
         artifact_source = pathlib.Path(
             (config.get("paths") or {}).get("artifact_source")
