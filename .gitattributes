@@ -14,3 +14,13 @@ src/platform/generated/** -text
 # must be byte-exact LF too.
 src/text/crow_unicode_data.hpp -text
 core/crow_unicode_data.py -text
+# Phase-0 partner-utility seal: bank_v2.MANIFEST.sha256 pins byte-exact SHA-256
+# of the seven members, so a checkout under core.autocrlf=true would break
+# every pin (CR2-QWEN-03). Pin the checkout form to the blob bytes.
+scripts/partner_utility/scenarios_v2.json -text
+scripts/partner_utility/PROTOCOL_v2.md -text
+scripts/partner_utility/eval_llm_config.json -text
+scripts/partner_utility/eval_v2_common.py -text
+scripts/partner_utility/eval_v2_disjoint.py -text
+scripts/partner_utility/eval_llm_utility.py -text
+scripts/partner_utility/eval_llm_report.py -text

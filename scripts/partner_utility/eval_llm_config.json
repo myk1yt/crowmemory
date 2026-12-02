@@ -1,0 +1,184 @@
+{
+ "schema": "crow-partner-llm-config/2",
+ "status": "PRE-FREEZE",
+ "_note": "Filled values are frozen harness parameters. Every TBD field is filled by the P0-D operator at seal time and never guessed here. A runner that sees TBD refuses live mode.",
+ "paths": {
+  "bank": "scripts/partner_utility/scenarios_v2.json",
+  "protocol": "scripts/partner_utility/PROTOCOL_v2.md",
+  "manifest": "scripts/partner_utility/bank_v2.MANIFEST.sha256",
+  "artifact_source": "models/blink-multilingual-64M",
+  "raw_runs": "docs/261202_0001_session_partner-improvements/eval-raw",
+  "stub_runs": "docs/261202_0001_session_partner-improvements/eval-stub",
+  "qa_reports": "docs/261202_0001_session_partner-improvements/qa"
+ },
+ "roles": {
+  "answer": {
+   "model": "TBD",
+   "temperature": 0.2,
+   "max_tokens": 700,
+   "top_p": 1.0,
+   "stop": [],
+   "endpoint_path": "TBD",
+   "seed_policy": "20261202 + scenario_index"
+  },
+  "judge": {
+   "model": "TBD",
+   "temperature": 0.0,
+   "max_tokens": 400,
+   "top_p": 1.0,
+   "stop": [],
+   "endpoint_path": "TBD",
+   "seed_policy": "s0, s0+1, s0+2",
+   "repeats": 3
+  }
+ },
+ "seed_policy": {
+  "judge_reask_seed_offset": 1000
+ },
+ "transport": {
+  "scheme": "https",
+  "timeout_seconds": 60,
+  "retries": 1,
+  "max_prompt_bytes": 24000,
+  "max_response_bytes": 1048576
+ },
+ "repeats": {
+  "executor": 1,
+  "judge": 3
+ },
+ "contrasts": [
+  "(T,N)",
+  "(C,N)",
+  "(T,C)",
+  "(R,N)"
+ ],
+ "holm_family": {
+  "k": 3,
+  "alpha": 0.05,
+  "members": [
+   "(T,N)",
+   "(C,N)",
+   "(T,C)"
+  ],
+  "outside_family": [
+   "(R,N)"
+  ]
+ },
+ "bootstrap": {
+  "resamples": 10000,
+  "seed": 20261202,
+  "percentiles": [
+   2.5,
+   97.5
+  ]
+ },
+ "bootstrap_seed": 20261202,
+ "sentinel_denominator": 4,
+ "invalid_run": {
+  "max_executor_missing": 5,
+  "max_abstain_fraction": 0.15,
+  "max_judge_transport_error_fraction": 0.1
+ },
+ "environment": {
+  "redacted_vars": [
+   "CROW_EVAL_API_KEY"
+  ],
+  "live_flag": "CROW_EVAL_LIVE",
+  "credentials": [
+   "CROW_EVAL_BASE_URL",
+   "CROW_EVAL_API_KEY",
+   "CROW_EVAL_ANSWER_MODEL",
+   "CROW_EVAL_JUDGE_MODEL"
+  ]
+ },
+ "identity": {
+  "required_encoder_identity": "blink-multilingual-64M",
+  "rejected_values": [
+   "hash",
+   "minishlab/blink-multilingual-64M"
+  ],
+  "brain_meta_key": "encoder_identity",
+  "artifact_pins": {
+   "blink_manifest.json": "19d90a6a5bbaee94aa1770bcdaf176f0306bf41ff082cba9c2c2be57663be937",
+   "model.safetensors": "e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0",
+   "vocab.txt": "327f3e0264c9922ce2bec56b250e5b5eaee5b66c4da878d984e203d39f570e40",
+   "vocab.index": "fd0d77204a61e230f2fc76c6e91ccafebb4ca979735f1b8a3d6e78d89d830596",
+   "added_tokens.txt": "54edb1651568cbf8c0546545a9ad43012411cce5acbcb79d0788b2fb7aebaf5c",
+   "added_tokens.index": "bd61f4852358598b79689346dbc755f50857333839436a29790ae06eb14c4a01",
+   "config.json": "c2b251ff9512d3ab9245089d3cef7e02b676b4116ff65cecf91a998a64a905ed"
+  }
+ },
+ "freeze": {
+  "answer_model": "TBD",
+  "judge_model": "TBD",
+  "endpoint": "TBD",
+  "endpoint_honors_seed": "TBD",
+  "binary_sha256": "TBD",
+  "measured_model_bytes": "TBD",
+  "measured_parameter_count": "TBD",
+  "head_commit": "TBD",
+  "semantic_review": "TBD"
+ },
+ "r_selection": {
+  "order": "first admissible source in bank order",
+  "selection": {
+   "p2-main-correction-01": "p2-main-direction_change-02",
+   "p2-main-correction-02": "p2-main-direction_change-01",
+   "p2-main-correction-03": "p2-main-direction_change-01",
+   "p2-main-correction-04": "p2-main-direction_change-01",
+   "p2-main-correction-05": "p2-main-direction_change-01",
+   "p2-main-correction-06": "p2-main-direction_change-01",
+   "p2-main-correction-07": "p2-main-direction_change-01",
+   "p2-main-correction-08": "p2-main-direction_change-01",
+   "p2-main-direction_change-01": "p2-main-correction-02",
+   "p2-main-direction_change-02": "p2-main-correction-01",
+   "p2-main-direction_change-03": "p2-main-correction-01",
+   "p2-main-direction_change-04": "p2-main-correction-01",
+   "p2-main-direction_change-05": "p2-main-correction-01",
+   "p2-main-direction_change-06": "p2-main-correction-01",
+   "p2-main-milestone_recency-01": "p2-main-correction-01",
+   "p2-main-milestone_recency-02": "p2-main-correction-01",
+   "p2-main-milestone_recency-03": "p2-main-correction-02",
+   "p2-main-milestone_recency-04": "p2-main-correction-01",
+   "p2-main-milestone_recency-05": "p2-main-correction-01",
+   "p2-main-milestone_recency-06": "p2-main-correction-01",
+   "p2-main-next_session_recovery-01": "p2-main-correction-01",
+   "p2-main-next_session_recovery-02": "p2-main-correction-01",
+   "p2-main-next_session_recovery-03": "p2-main-correction-01",
+   "p2-main-next_session_recovery-04": "p2-main-correction-01",
+   "p2-main-next_session_recovery-05": "p2-main-correction-02",
+   "p2-main-next_session_recovery-06": "p2-main-correction-01",
+   "p2-main-shared_life_cross_session-01": "p2-main-correction-01",
+   "p2-main-shared_life_cross_session-02": "p2-main-correction-01",
+   "p2-main-shared_life_cross_session-03": "p2-main-correction-01",
+   "p2-main-shared_life_cross_session-04": "p2-main-correction-02",
+   "p2-main-shared_life_cross_session-05": "p2-main-correction-01",
+   "p2-main-shared_life_cross_session-06": "p2-main-correction-01",
+   "p2-main-paraphrase_en-01": "p2-main-correction-01",
+   "p2-main-paraphrase_en-02": "p2-main-correction-01",
+   "p2-main-paraphrase_en-03": "p2-main-correction-01",
+   "p2-main-paraphrase_en-04": "p2-main-correction-01",
+   "p2-main-paraphrase_en-05": "p2-main-correction-02",
+   "p2-main-paraphrase_en-06": "p2-main-correction-01",
+   "p2-main-paraphrase_ko-01": "p2-main-correction-02",
+   "p2-main-paraphrase_ko-02": "p2-main-correction-01",
+   "p2-main-paraphrase_ko-03": "p2-main-correction-01",
+   "p2-main-paraphrase_ko-04": "p2-main-correction-01",
+   "p2-main-cross_lingual_en_ko-01": "p2-main-correction-01",
+   "p2-main-cross_lingual_en_ko-02": "p2-main-correction-01",
+   "p2-main-cross_lingual_en_ko-03": "p2-main-correction-01",
+   "p2-main-cross_lingual_en_ko-04": "p2-main-correction-01",
+   "p2-main-no_fabrication-01": "p2-main-correction-01",
+   "p2-main-no_fabrication-02": "p2-main-correction-01",
+   "p2-main-no_fabrication-03": "p2-main-correction-01",
+   "p2-main-no_fabrication-04": "p2-main-correction-02",
+   "p2-main-no_fabrication-05": "p2-main-correction-03",
+   "p2-main-no_fabrication-06": "p2-main-correction-01"
+  }
+ },
+ "notes": [
+  "T stays a harness-memory prototype: never stored, never presented as production Write.",
+  "cross control runs the hook surface with production strict_project=false.",
+  "cross_strict is a separate CLI control with its own denominator and truth-table row."
+ ]
+}
