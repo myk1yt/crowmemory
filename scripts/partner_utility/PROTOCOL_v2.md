@@ -30,17 +30,77 @@ main/control/cross-strict scope.
 1. **Live binding and provenance.** A live run must use the canonical
    `scripts/partner_utility/bank_v2.MANIFEST.sha256`, with declared state
    `SEALED`, the exact seven-member set in SS14 and matching current byte
-   digests. `refuse_live` also measures `sha256(build/crow.exe)` and
-   `git rev-parse HEAD` against FREEZE, then requires every sealed source member
-   to be tracked and clean at HEAD. Live mode refuses `--freeze`, `--binary`,
+   digests. `refuse_live` also measures `sha256(build/crow.exe)` against
+   FREEZE and applies the seal-parent contract to HEAD (SS13):
+   `freeze.head_commit` is the reviewed source parent, and actual HEAD is
+   accepted only as its sole direct child, one dedicated seal commit
+   (`git rev-list --parents -n 1 <full HEAD>` answers exactly two full
+   40-hex ids, pin a full 40-hex commit id; a merge child, a root commit
+   and inconsistent history refuse, and every identity/content git read
+   runs with `GIT_NO_REPLACE_OBJECTS=1` so a planted replace ref cannot
+   rewrite the answered parent or blob bytes). The retired equality form
+   (`head_measured == freeze.head_commit`) is impossible: the freeze is
+   hashed inside the sealed members, so the commit carrying the final freeze
+   bytes cannot name itself. The runner then binds the exact bytes twice:
+   the seal footprint (the parent..HEAD diff may change only
+   `eval_llm_config.json`, `PROTOCOL_v2.md` and
+   `bank_v2.MANIFEST.sha256`; no other repository file, including the
+   runner, the tests and the manifest authority, may differ), and a byte
+   attestation that compares the actual working bytes of every one of the
+   seven sealed members plus the manifest directly with the HEAD blob bytes
+   (`git cat-file blob <full HEAD>:<path>`, no clean/smudge filters, no
+   index consultation, so skip-worktree/assume-unchanged flags cannot hide
+   drift; missing, divergent, non-blob and git-error states are distinct
+   typed failures and all refuse). The footprint lists a subset of those
+   three allowed seal files, not a separate file allowlist: the parent..HEAD
+   diff may touch any one, two or all three of them and nothing else. It is
+   measured
+   with `git diff --no-renames --no-ext-diff --name-only -z`, so renaming a
+   forbidden source into an allowed seal path cannot hide the forbidden
+   source path. That is the decisive form of the check: where the allowed
+   destination is absent in the parent, git records a 100 % rename and a
+   flagless diff reports only the destination, so the forbidden source
+   deletion is invisible without `--no-renames`. One measured HEAD is passed as `expected_head` to the byte
+   attestation; every blob read uses that commit and HEAD is checked again
+   before transport construction. At final live artifact writing the whole
+   gate re-runs against the stored base URL and every measured seal fact
+   must be unchanged, so a mid-run repository change contaminates the run
+   instead of silently passing (exit 3, no final artifacts), including an
+   unreadable reattestation input. A live run has already claimed its run
+   directory before the first scored call, so contamination cannot remove
+   that directory: the directory may remain, empty, and it is the final
+   artifacts it never receives. The same-privilege window is closed only
+   for content, not for the existence of a claimed empty path. This seal assumes a clean checkout and a
+   cooperating local process. Same-privilege concurrent filesystem writers
+   and Python import shadowing before the gate are operator-host compromise
+   outside this seal's detection boundary. It is not a sandbox for a
+   malicious local operator. Live mode refuses `--freeze`, `--binary`,
    `--scenarios`, `--config`, `--manifest`, `--artifact-source` and
-   `--output-dir`; only the canonical paths and `config.freeze` are accepted.
+   `--output-dir`; only the canonical paths and `config.freeze` are accepted,
+   and a missing or empty `roles.answer.endpoint_path` /
+   `roles.judge.endpoint_path` is refused with no default: the freeze step
+   sets both paths explicitly.
    `run_meta.json` records measured
-   `source_digests`, `seal_evidence`, `endpoint_origin`, `executor_seed_base`,
+   `source_digests`, `seal_evidence` (including `head_parent_measured`,
+   the full `head_attestation` member-status record and the measured
+   `seal_footprint`), `endpoint_origin`, `executor_seed_base`,
    `max_response_bytes`, per-arm executor misses and the `drops.json` record.
    The report re-verifies available source/binary/HEAD and artifact member
-   hashes. For `LIVE_RUN` only, it requires `freeze_source=config`, binds
-   measured binary and HEAD to `config.freeze.binary_sha256`/`head_commit`, and
+   hashes. A source pin whose member file is absent or unreadable is a typed
+   `missing` row, never a traceback. `artifact_manifest.json` keys are
+   untrusted input: absolute, drive-qualified, backslash and `..` keys, and
+   any key that resolves outside the run directory, are `invalid_path`; a
+   confined member whose bytes cannot be read is `unreadable`. Every one of
+   those fails provenance closed without raising. For `LIVE_RUN` only, it requires `freeze_source=config`, binds
+   measured binary to `config.freeze.binary_sha256`, requires the recorded
+   seal commit to be a full 40-hex id before deriving anything from it, and
+   verifies
+   `config.freeze.head_commit` as the sole direct parent of the measured seal
+   commit `head_commit_measured` (the same seal-parent rule, never an
+   equality between the two), re-verifies the recorded
+   `seal_evidence.head_parent_measured`, member-by-byte
+   `seal_evidence.head_attestation` and `seal_evidence.seal_footprint`
+   against the local tree, and
    requires both seal origins and the transport's accepted origin to equal the
    sealed `freeze.endpoint` origin. The endpoint contract is hostname-only:
    IPv6 literal endpoints (bracketed or not, including malformed bracketed
@@ -826,7 +886,7 @@ from a guess, from documentation, or from another machine's run.
 | `measured_model_bytes` | TBD — measured on the freeze host by P0-D |
 | `measured_parameter_count` | TBD — decoded from the safetensors F32 header; must be 64,000,000 or the freeze fails |
 | `binary_sha256` | TBD — measured on the freeze host by P0-D |
-| `head_commit` | TBD — recorded by P0-D at seal time |
+| `head_commit` | TBD — the reviewed **source parent** commit (full 40-hex id) recorded by P0-D at freeze time; the seal commit is its direct child, see the seal-parent contract below |
 | `semantic_review` | TBD — independent reviewer and date of the semantic-leakage pass over all 72 scenarios |
 | `authoring_lexical_pass` | P0-A author, 2026-12-02: machine checker clean with non-vacuity self-test, plus a manual read of all 72 probes and seed pairs |
 
@@ -838,12 +898,43 @@ The measured on-disk figure is what the freeze records.
 Freeze-before-manifest ordering is binding: P0-D fills FREEZE, then calls
 `seal_manifest(root, paths)` so the manifest records `state: SEALED`. Before a
 live scored call, the runner additionally checks the canonical manifest path,
-exact member set, all byte digests, the executed binary hash, the actual HEAD,
-and tracked/clean HEAD attestation for every source member. The current
+exact member set, all byte digests, the executed binary hash, and the
+seal-parent contract: actual HEAD must be the **sole direct child** of
+`freeze.head_commit` (`git rev-list --parents -n 1` answers exactly two ids,
+with replace objects disabled), the parent..HEAD footprint may touch only the
+three seal files named in SS0 item 1, and the working bytes of every sealed
+member plus the manifest must equal the HEAD blob bytes. The footprint is
+only a subset of those three files: it may touch any one, two or all three
+and nothing else. Its diff disables rename detection and
+external diff drivers, so a forbidden source renamed into an allowed seal
+path still appears as a forbidden source deletion, including the 100 %
+rename form where the destination is absent in the parent and a flagless
+diff would show only the destination. One measured HEAD binds
+all attestation blob reads and is checked again before transport. A
+same-privilege local writer or a pre-gate Python import shadow can defeat
+this source seal; it is an operator-host trust boundary, not a sandbox.
+The current
 `PRE-FREEZE` manifest is never accepted as a seal, and live remains refused
-while the tree is not attested clean at HEAD. The present remediation does not
-choose a seal or a working-tree-hash exception. Any edit to a hashed file
+while the tree does not attest byte-identical to HEAD. Any edit to a hashed file
 invalidates the manifest and requires a new run id.
+
+**Seal-parent contract (why `head_commit` is the source parent).** The freeze
+record is itself hashed inside the sealed members (`eval_llm_config.json` and
+this file are manifest members), so the commit that carries the final freeze
+bytes cannot also be the commit those bytes name: requiring
+`head_measured == freeze.head_commit` is a cryptographic self-reference that no
+commit can satisfy. Naming the reviewed source parent instead is satisfiable
+and does not weaken attestation. Exactly one dedicated seal commit is accepted
+as that parent's direct child: the parent pins the reviewed source, the
+footprint pins the seal commit's own content, and the byte attestation at
+actual HEAD binds the sealed bytes, because every sealed member and the
+manifest is compared byte-for-byte with the copy HEAD carries and therefore
+with the manifest's SHA-256 pin. A self pin (the retired
+equality form), a grandparent pin, any unrelated history, a non-full pin, a
+merge child, a root commit, a footprint that leaves the three seal files, a
+divergent/missing/non-blob member or manifest byte, an index-flag-hidden drift
+and a missing git all fail closed. This permits
+exactly one dedicated seal commit, not arbitrary descendants.
 
 ## 14. Manifest contents (to be sealed by P0-D)
 
@@ -865,7 +956,11 @@ the exact SS6.2 text. A replay compares `run_meta.judge_instruction_sha256`
 with the current runtime constant and reports `judge_instruction_sha256` as
 missing or mismatched rather than accepting a stale instruction. Binary SHA-256
 and HEAD are separate FREEZE fields and separate replay checks and
-live-gate measurements, not additional manifest members. The current
+live-gate measurements, not additional manifest members; the HEAD field is
+`head_commit`, the reviewed source parent of the seal commit (SS13
+seal-parent contract), so a replay verifies `freeze.head_commit` as the
+direct parent of the measured `head_commit_measured` instead of comparing the
+two for equality. The current
 remediation manifest is complete for all seven files but remains `PRE-FREEZE`;
 it cannot unlock live mode.
 
@@ -903,3 +998,17 @@ it cannot unlock live mode.
 | All four shipped cross-strict target keys/values are redaction-identity | Bank validation checks both fields for canon fragments and redaction drift; secret-shaped or canon-bearing mutants are refused before scoring | VALID |
 | Judge-instruction replay names stale or missing instruction evidence | `corroborate_evidence` compares persisted `run_meta.judge_instruction_sha256` with the current runtime digest and reports a dedicated check | VALID |
 | SS6.2 alone reproduces the runtime digest | Remove exactly the opening/closing fence lines and their LF terminators, preserve all enclosed bytes without adding or removing a newline, then hash UTF-8 | VALID |
+| The seal commit has exactly one parent and real ancestry (LIVE2-MERGE-01 / LIVE2-REPLACE-01) | `rev-list --parents -n 1 <full HEAD>` must answer exactly two full 40-hex ids under `GIT_NO_REPLACE_OBJECTS=1`; merge children, root commits and replace-ref rewrites refuse (unit branch errors plus a real merge-child and a real replace-ref scratch-repo test) | VALID |
+| The seal footprint is a subset of the three seal files (LIVE2-CONTENT-01 / LIVE4-FOOTPRINT-DOC-01) | the parent..HEAD diff is a subset of `eval_llm_config.json`, `PROTOCOL_v2.md`, `bank_v2.MANIFEST.sha256`: any one, two or all three may change and any other path refuses. `--no-renames --no-ext-diff --name-only -z` exposes forbidden sources renamed into each allowed destination, with a real scratch-repo regression per destination where the destination is absent in the parent (a true 100 % rename) and a flagless control proves the old defect | VALID |
+| Sealed bytes are attested by direct comparison, not status inference (LIVE2-INDEX-01 / LIVE2-GITERR-01) | working bytes of all seven members plus the manifest are compared with `git cat-file blob <full HEAD>:<path>` (no filters, no index); skip-worktree/assume-unchanged drift and manifest drift refuse in real scratch-repo tests; git errors are typed, never "untracked" | VALID |
+| Recorded live seal facts are consumed and verified on replay (LIVE2-REPLAY-PARENT-01 / LIVE2-REPLAY-REV-01) | `seal.commit_format`, `seal_evidence.head_parent_measured`, `seal_evidence.head_attestation` and `seal_evidence.seal_footprint` rows compare each recorded claim against the local re-derivation; non-full seal commits are refused before parent derivation | VALID |
+| Live role endpoint paths are explicit (LIVE2-ENDPOINT-01) | a missing or empty `roles.answer.endpoint_path` / `roles.judge.endpoint_path` refuses with no default; the freeze step sets both paths | VALID |
+| One measured HEAD binds all seal blob reads (LIVE3-HEAD-RACE-01 / LIVE4-HEAD-TEST-NAME-01 / LIVE4-ATTEST-BRANCHES-01) | `head_attestation(expected_head=head_measured)` uses that commit for every blob read and rechecks HEAD before returning; a scripted mid-gate HEAD swap refuses at the gate, before any transport exists. The ordering evidence is the production main entry itself, which runs the whole gate (`refuse_live`, including `head_attestation`) before `LiveTransport` construction, plus the direct gate-refusal tests: each pre-loop branch (`head_changed`, `expected_head_invalid`, `head_unavailable`, `scripts_outside_root`) and each in-loop `missing` / `type_mismatch` bucket refuses with its own typed status before any transport exists. The test-side `LiveTransport` construction counter that stays at zero is supplementary evidence for that ordering, not an independent main-entry test | VALID |
+| Replay consumes complete typed seal records (LIVE3-REPLAY-META-01) | attestation object equality includes every typed status array and scalar, while footprint equality includes `parent`, `head`, `allowed`, `changed` and boolean `ok`; tamper tests cover each field and type | VALID |
+| All eight attested files retain exact checkout bytes (LIVE3-MANIFEST-EOL-01) | `.gitattributes` marks the seven members and manifest `-text`; a fresh scratch checkout with `core.autocrlf=true` verifies identical bytes for all eight and a regenerated seal verifies | VALID |
+| LiveTransport has no missing endpoint-path fallback (LIVE3-ENDPOINT-FALLBACK-01) | direct transport calls with a missing role path raise a typed `ValueError` before any request | VALID |
+| A mid-run repository change contaminates the live run (LIVE2-TOCTOU-01) | final live artifact writing re-runs the whole gate against the stored base URL and every measured seal fact must be unchanged, else exit 3 with no final artifacts | VALID |
+| Final reattestation failures are typed contamination (LIVE3-TOCTOU-OSERROR-01 / LIVE4-RUN-DIR-DOC-01) | HEAD/member/manifest/binary/footprint drift and `OSError` exit 3 before any final artifact is written; a claimed run directory may remain but stays empty. Unchanged live evidence writes and stub bypass are tested, and an integrated regression exercises the real `claim_run_dir` claim | VALID |
+| Contamination leaves no final artifact, only the pre-claimed directory (LIVE4-RUN-DIR-DOC-01) | a live run claims its run directory before the first scored call, so exit 3 cannot remove it; the directory may remain and stays empty of run artifacts. An integrated regression claims the real directory, injects drift and `OSError`, and asserts exit 3 plus an empty tree | VALID |
+| Replay source pins and artifact members are typed, never tracebacks (LIVE4-REPLAY-MISSING-01 / LIVE4-REPLAY-PATH-01) | a vanished or unreadable source member is `missing` and a vanished/unreadable artifact member is `missing`/`unreadable`; `artifact_manifest.json` keys that are absolute, drive-qualified, backslash, `..`, unnormalized or that resolve outside the run directory are `invalid_path`. All fail provenance closed without raising | VALID |
+| The seal is not a local-operator sandbox (LIVE3-LOCAL-TRUST-01) | SS0 and SS13 bound the seal to a clean checkout and cooperating local process; same-privilege filesystem writers and pre-gate Python import shadowing remain operator-host trust limits | VALID |

@@ -24,3 +24,4 @@ scripts/partner_utility/eval_v2_common.py -text
 scripts/partner_utility/eval_v2_disjoint.py -text
 scripts/partner_utility/eval_llm_utility.py -text
 scripts/partner_utility/eval_llm_report.py -text
+scripts/partner_utility/bank_v2.MANIFEST.sha256 -text

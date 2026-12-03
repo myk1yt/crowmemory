@@ -128,17 +128,139 @@ def _core_principles_section(block):
     return "\n".join(body)
 
 
+def _git_env():
+    """Env for every replay git read: replace objects disabled (LIVE2-REPLACE-01)."""
+    import os
+    env = dict(os.environ)
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return env
+
+
 def _git_head(root):
-    """Current HEAD of ``root``, or None when Git cannot answer."""
+    """Current full 40-hex HEAD of ``root``, or None when Git cannot answer."""
     import subprocess
     try:
         result = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=30,
+                                env=_git_env())
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode != 0:
         return None
-    return result.stdout.strip() or None
+    return runner._full_commit_id(result.stdout.strip())
+
+
+def _git_parent(root, commit):
+    """Sole direct parent of one full 40-hex ``commit`` in ``root``, or None.
+
+    The measured side of the seal-parent rule (LIVE1-HEAD-01), hardened by
+    LIVE2-REPLAY-REV-01 / LIVE2-MERGE-01 / LIVE2-REPLACE-01: the commit id
+    must already be a full 40-hex spelling (never a symbolic ref, never an
+    abbreviation, so no unsafe rev expression is assembled), and
+    ``git rev-list --parents -n 1 <commit>`` must answer exactly two ids,
+    the commit and its one parent. A merge commit (three or more ids), a
+    root commit, a replace-ref rewrite or any git failure is ``None``:
+    inconsistent history fails closed instead of degrading to a
+    first-parent shortcut.
+    """
+    import subprocess
+    commit = runner._full_commit_id(commit)
+    if not commit:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "rev-list", "--parents", "-n", "1",
+             commit],
+            capture_output=True, text=True, timeout=30, env=_git_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    fields = result.stdout.split()
+    if len(fields) != 2 or fields[0] != commit:
+        return None
+    return runner._full_commit_id(fields[1])
+
+
+def _git_tree_diff(root, parent, head):
+    """Sorted repo-relative paths differing between two full commit ids.
+
+    Rename detection and external diff drivers are disabled, and NUL-delimited
+    output is split losslessly, so a source renamed to a seal path remains a
+    forbidden changed path (LIVE3-RENAME-01). Any failure is ``None``.
+    """
+    import subprocess
+    parent = runner._full_commit_id(parent)
+    head = runner._full_commit_id(head)
+    if not parent or not head:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "diff", "--no-renames", "--no-ext-diff",
+             "--name-only", "-z", parent, head],
+            capture_output=True, text=False, timeout=30, env=_git_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return sorted(path.decode("utf-8", "surrogateescape")
+                  for path in result.stdout.split(b"\0") if path)
+
+
+def _artifact_member_path(run_dir, name):
+    """The run-tree path one ``artifact_manifest`` key names, or ``None``.
+
+    LIVE4-REPLAY-PATH-01: an artifact manifest is self-declared, so a key is
+    accepted only when it stays inside the run tree. Absolute paths, drive-
+    qualified paths, backslash separators, ``..`` traversal (either separator
+    style) and any key that resolves outside ``run_dir`` are refused rather
+    than clamped: a pin on a file the runner never wrote attests to nothing,
+    and following it would let a replay hash arbitrary host files. A member
+    whose path resolution itself fails (a symlink loop raising
+    ``RuntimeError`` from ``Path.resolve()``) is refused the same way
+    (LIVE5-SYMLINK-LOOP-01).
+    """
+    text = "" if name is None else str(name)
+    if not text or "\x00" in text or "\\" in text:
+        return None
+    posix = pathlib.PurePosixPath(text)
+    windows = pathlib.PureWindowsPath(text)
+    if text.startswith("/") or windows.drive or windows.is_absolute():
+        return None
+    if ".." in posix.parts or ".." in windows.parts:
+        return None
+    if posix.as_posix() != text:
+        return None
+    if run_dir is None:
+        return None
+    # LIVE5-SYMLINK-LOOP-01: a symlink loop inside the run tree makes
+    # ``Path.resolve()`` raise RuntimeError (including Python 3.11 on Windows).
+    # That typed
+    # failure is an invalid_path row, not a traceback. Only the resolve
+    # calls sit in this try, and RuntimeError is converted here only.
+    try:
+        root = pathlib.Path(run_dir).resolve()
+        candidate = (root / text).resolve()
+    except RuntimeError:
+        return None
+    except (OSError, ValueError):
+        return None
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    return candidate
+
+
+def _seal_footprint_allowed():
+    """The repo-relative paths a dedicated seal commit may change (LIVE2-CONTENT-01)."""
+    try:
+        base = common.SCRIPTS.resolve().relative_to(
+            common.ROOT.resolve()).as_posix()
+    except ValueError:
+        return None
+    return sorted("%s/%s" % (base, name)
+                  for name in runner.SEAL_FOOTPRINT_ALLOWED)
 
 
 def _sealed_endpoint(endpoint):
@@ -185,6 +307,36 @@ def _sealed_origin(endpoint):
     return {"scheme": record["scheme"], "host": record["host"]}
 
 
+def _typed_attestation_matches(recorded, measured):
+    if not isinstance(recorded, dict) or type(recorded.get("attested")) is not bool:
+        return False
+    if not isinstance(recorded.get("members"), dict) \
+            or not isinstance(recorded.get("head_commit"), str):
+        return False
+    for field in ("divergent_members", "missing_members",
+                  "type_mismatch_members"):
+        if not isinstance(recorded.get(field), list) \
+                or not all(isinstance(item, str) for item in recorded[field]):
+            return False
+    if recorded.get("git_error") is not None \
+            and not isinstance(recorded.get("git_error"), str):
+        return False
+    return recorded == measured
+
+
+def _typed_footprint_matches(recorded, measured):
+    if not isinstance(recorded, dict) or type(recorded.get("ok")) is not bool:
+        return False
+    for field in ("parent", "head"):
+        if runner._full_commit_id(recorded.get(field)) is None:
+            return False
+    for field in ("allowed", "changed"):
+        if not isinstance(recorded.get(field), list) \
+                or not all(isinstance(item, str) for item in recorded[field]):
+            return False
+    return recorded == measured
+
+
 def corroborate_evidence(run, config=None):
     """Re-verify the run's measured provenance against the local tree.
 
@@ -203,9 +355,25 @@ def corroborate_evidence(run, config=None):
     ``derive_metrics``), and folding it into ``ok`` would reroute a live tree's
     count mismatch to row 1 instead.
     An absent ``artifact_manifest.json`` is "unavailable", not a contradiction.
-    For a live run, ``config.freeze`` additionally binds the freeze source, measured
-    binary/HEAD and all three endpoint records (origin and normalized path
-    prefix); missing evidence fails closed.
+    A manifest key that leaves the run tree (absolute, drive-qualified,
+    backslash, ``..`` traversal, resolving outside the run directory, or a
+    symlink loop that makes resolution raise) is ``invalid_path``; a member
+    whose existence probe or byte read fails is ``unreadable`` and a source
+    pin whose member file is gone or unreadable is ``missing``
+    (LIVE4-REPLAY-PATH-01 / LIVE4-REPLAY-MISSING-01 / LIVE5-SYMLINK-LOOP-01 /
+    LIVE5-ISFILE-OSERROR-01). All of them fail
+    closed with a typed row instead of a traceback.
+    For a live run, ``config.freeze`` additionally binds the freeze source,
+    the measured binary (SHA-256), the seal-parent rule (``freeze.head_commit``
+    is the reviewed source parent of the measured seal commit
+    ``head_commit_measured``, LIVE1-HEAD-01; the two differ by design and the
+    intentional split is never reported as corruption), the recorded
+    ``seal_evidence.head_parent_measured`` and byte ``head_attestation``
+    facts and the recorded ``seal_evidence.seal_footprint`` (each re-derived
+    locally, LIVE2-REPLAY-PARENT-01 / LIVE2-INDEX-01 / LIVE2-CONTENT-01),
+    and all three endpoint
+    records (origin and normalized path prefix); missing evidence fails
+    closed.
     Legitimate stubs do not require that live-only record.
 
     Honest limit: this binds the artifact tree to a locally editable working
@@ -234,7 +402,15 @@ def corroborate_evidence(run, config=None):
             add_check(name, recorded, None, "missing")
             ok = False
             continue
-        measured = common.sha256_file(path)
+        # LIVE4-REPLAY-MISSING-01: a source pin names a shipped member, and a
+        # member that cannot be read is a missing measurement, not a
+        # traceback. The replay reports the typed row and keeps going.
+        try:
+            measured = common.sha256_file(path)
+        except OSError:
+            add_check(name, recorded, None, "missing")
+            ok = False
+            continue
         status = "match" if recorded == measured else "mismatch"
         add_check(name, recorded, measured, status)
         ok = ok and status == "match"
@@ -299,13 +475,115 @@ def corroborate_evidence(run, config=None):
         status = "match" if freeze_source == "config" else "mismatch"
         add_check("freeze.source", "config", freeze_source, status)
         ok = ok and status == "match"
-        for key, measured in (
-                ("binary_sha256", digests.get("binary_sha256_measured")),
-                ("head_commit", digests.get("head_commit_measured"))):
-            expected = str(sealed.get(key) or "").strip().lower()
-            status = "match" if expected and measured == expected else "mismatch"
-            add_check("sealed.freeze." + key, expected, measured, status)
-            ok = ok and status == "match"
+        expected_binary = str(sealed.get("binary_sha256") or "").strip().lower()
+        measured_binary = digests.get("binary_sha256_measured")
+        status = "match" if expected_binary and \
+            measured_binary == expected_binary else "mismatch"
+        add_check("sealed.freeze.binary_sha256", expected_binary,
+                  measured_binary, status)
+        ok = ok and status == "match"
+        # head_commit binds by the seal-parent rule (LIVE1-HEAD-01), not by
+        # equality: freeze.head_commit is the reviewed source parent and
+        # head_measured is the actual seal commit, its direct child. The two
+        # values differ by design, so an equality row would report the
+        # intentional seal/parent split as corruption. Recorded = the
+        # freeze's claim of the source parent, measured = the source parent
+        # re-derived here as the sole direct parent of the measured seal
+        # commit. LIVE2-REPLAY-REV-01: the recorded seal commit must itself
+        # be a full 40-hex id before any parent is derived from it.
+        raw_seal_commit = digests.get("head_commit_measured")
+        seal_commit = runner._full_commit_id(raw_seal_commit)
+        add_check("seal.commit_format", raw_seal_commit, seal_commit,
+                  "match" if seal_commit else "missing")
+        ok = ok and seal_commit is not None
+        measured_parent = _git_parent(common.ROOT, seal_commit)
+        expected_parent = str(sealed.get("head_commit") or "").strip().lower()
+        if not expected_parent or not seal_commit:
+            parent_status = "missing"
+        elif measured_parent is None:
+            parent_status = "unavailable"
+        else:
+            parent_status = "match" if measured_parent == expected_parent \
+                else "mismatch"
+        add_check("sealed.freeze.head_commit", expected_parent,
+                  measured_parent, parent_status)
+        ok = ok and parent_status == "match"
+        # LIVE2-REPLAY-PARENT-01: the runner recorded its own parent
+        # measurement (``seal_evidence.head_parent_measured``); a replay
+        # consumes and verifies it against the locally re-derived parent
+        # instead of leaving the recorded fact unchecked. Orientation is
+        # preserved: recorded = the artifact's claim, measured = local.
+        recorded_parent = seal_evidence.get("head_parent_measured")
+        if not recorded_parent:
+            recorded_parent_status = "missing"
+        elif measured_parent is None:
+            recorded_parent_status = "unavailable"
+        else:
+            recorded_parent_status = "match" if str(
+                recorded_parent).strip().lower() == measured_parent \
+                else "mismatch"
+        add_check("seal_evidence.head_parent_measured", recorded_parent,
+                  measured_parent, recorded_parent_status)
+        ok = ok and recorded_parent_status == "match"
+        # LIVE2-INDEX-01 replay mirror: the recorded byte attestation (every
+        # sealed member plus the manifest, working bytes vs HEAD blobs) is
+        # re-derived locally and compared member-by-member; a replay tree
+        # that recorded no attestation, or a local tree whose bytes no
+        # longer attest, fails closed.
+        try:
+            measured_attestation = runner.head_attestation(
+                expected_head=seal_commit)
+        except (OSError, ValueError, TypeError):
+            measured_attestation = None
+        recorded_attestation = seal_evidence.get("head_attestation")
+        if not isinstance(recorded_attestation, dict) \
+                or not recorded_attestation.get("attested"):
+            attestation_status = "missing"
+        elif not isinstance(measured_attestation, dict) \
+                or not measured_attestation.get("attested"):
+            attestation_status = "unavailable"
+        elif not _typed_attestation_matches(recorded_attestation,
+                                            measured_attestation):
+            attestation_status = "mismatch"
+        else:
+            attestation_status = "match"
+        add_check("seal_evidence.head_attestation", recorded_attestation,
+                  measured_attestation, attestation_status)
+        ok = ok and attestation_status == "match"
+        # LIVE2-CONTENT-01 replay mirror: the recorded seal footprint (the
+        # exact parent..HEAD diff) is compared against the locally measured
+        # diff, and the local diff must stay inside the allowed seal files.
+        recorded_footprint = seal_evidence.get("seal_footprint")
+        allowed = _seal_footprint_allowed()
+        measured_changed = None
+        if seal_commit and measured_parent is not None \
+                and runner._full_commit_id(expected_parent):
+            measured_changed = _git_tree_diff(common.ROOT, expected_parent,
+                                              seal_commit)
+        measured_footprint = None
+        if measured_changed is not None and allowed is not None:
+            measured_footprint = {
+                "parent": measured_parent, "head": seal_commit,
+                "allowed": allowed, "changed": measured_changed,
+                "ok": set(measured_changed) <= set(allowed),
+            }
+        if not isinstance(recorded_footprint, dict):
+            footprint_status = "missing"
+        elif (not isinstance(recorded_footprint.get("allowed"), list)
+              or recorded_footprint.get("allowed") != allowed
+              or not isinstance(recorded_footprint.get("changed"), list)):
+            footprint_status = "mismatch"
+        elif not isinstance(measured_footprint, dict) \
+                or not measured_footprint["ok"]:
+            footprint_status = "unavailable"
+        elif not _typed_footprint_matches(recorded_footprint,
+                                          measured_footprint):
+            footprint_status = "mismatch"
+        else:
+            footprint_status = "match"
+        add_check("seal_evidence.seal_footprint", recorded_footprint,
+                  measured_footprint, footprint_status)
+        ok = ok and footprint_status == "match"
         for name, field, measured in (
                 ("seal_evidence.binary_sha256_measured",
                  "binary_sha256_measured",
@@ -320,6 +598,23 @@ def corroborate_evidence(run, config=None):
             # (SEC6-KIMI-01 / SEC6-QWEN-01).
             add_check(name, recorded_value, measured, status)
             ok = ok and status == "match"
+        # The same seal-parent rule on the seal_evidence pair itself: the
+        # artifact's head_freeze claim is the source parent of its
+        # head_measured seal commit. recorded = the artifact's head_freeze
+        # claim, measured = the locally resolved parent of the measured seal
+        # commit, so the recorded/measured orientation is preserved.
+        recorded_freeze_head = seal_evidence.get("head_freeze")
+        if not recorded_freeze_head or not seal_commit:
+            freeze_head_status = "missing"
+        elif measured_parent is None:
+            freeze_head_status = "unavailable"
+        else:
+            freeze_head_status = "match" if str(
+                recorded_freeze_head).strip().lower() == measured_parent \
+                else "mismatch"
+        add_check("seal_evidence.head_freeze", recorded_freeze_head,
+                  measured_parent, freeze_head_status)
+        ok = ok and freeze_head_status == "match"
         frozen_endpoint = _sealed_endpoint(sealed.get("endpoint"))
         frozen_origin = None if frozen_endpoint is None else {
             "scheme": frozen_endpoint["scheme"], "host": frozen_endpoint["host"]}
@@ -361,13 +656,34 @@ def corroborate_evidence(run, config=None):
     run_dir = run.get("run_dir")
     for name in sorted(manifest):
         digest = manifest.get(name)
-        path = pathlib.Path(run_dir) / name
-        if not path.is_file():
+        path = _artifact_member_path(run_dir, name)
+        if path is None:
+            members[name] = {"status": "invalid_path", "recorded": digest,
+                             "measured": None}
+            ok = False
+            continue
+        # LIVE5-ISFILE-OSERROR-01: the is_file() probe can itself raise
+        # OSError (Python 3.14+ propagates it) or ValueError; that typed
+        # failure is an unreadable member, never a traceback.
+        try:
+            member_is_file = path.is_file()
+        except (OSError, ValueError):
+            members[name] = {"status": "unreadable", "recorded": digest,
+                             "measured": None}
+            ok = False
+            continue
+        if not member_is_file:
             members[name] = {"status": "missing", "recorded": digest,
                              "measured": None}
             ok = False
             continue
-        measured = common.sha256_file(path)
+        try:
+            measured = common.sha256_file(path)
+        except OSError:
+            members[name] = {"status": "unreadable", "recorded": digest,
+                             "measured": None}
+            ok = False
+            continue
         status = "match" if digest == measured else "mismatch"
         members[name] = {"status": status, "recorded": digest,
                          "measured": measured}

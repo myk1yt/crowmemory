@@ -527,49 +527,221 @@ def assert_run_tree_gitignored(run_dir):
     return True
 
 
-def _git_head():
-    """Current HEAD commit of the repository, or ``None`` when git cannot answer."""
+FULL_COMMIT_ID_RE = re.compile(r"\A[0-9a-f]{40}\Z")
+
+GIT_TIMEOUT_SECONDS = 30
+
+
+def _full_commit_id(value):
+    """The normalized full 40-hex commit id of ``value``, or ``None``.
+
+    The seal pin must name one exact commit object: an abbreviation, a
+    symbolic ref or any non-hex spelling is refused rather than resolved,
+    because an ambiguous rev could be steered to a different commit than
+    the reviewer attested.
+    """
+    text = "" if value is None else str(value).strip().lower()
+    return text if FULL_COMMIT_ID_RE.match(text) else None
+
+
+def _git(root, args, text=True):
+    """One fail-closed git read with replace objects disabled.
+
+    Every identity/content read runs with ``GIT_NO_REPLACE_OBJECTS=1``
+    (LIVE2-REPLACE-01): a planted ``refs/replace/*`` ref must not be able to
+    rewrite the parent chain or the blob bytes the seal binds. The argv is a
+    list (no shell), the timeout is bounded, and any spawn/timeout failure
+    returns ``None`` so callers fail closed instead of inferring anything
+    from an unanswered question.
+    """
+    env = dict(os.environ)
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     try:
-        completed = subprocess.run(
-            ["git", "-C", str(common.ROOT), "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=30)
+        return subprocess.run(
+            ["git", "-C", str(root)] + [str(part) for part in args],
+            capture_output=True, text=text, timeout=GIT_TIMEOUT_SECONDS, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
-    if completed.returncode != 0:
+
+
+def _git_head(root=None):
+    """Current full 40-hex HEAD commit id, or ``None`` when git cannot answer."""
+    completed = _git(pathlib.Path(root or common.ROOT), ["rev-parse", "HEAD"])
+    if completed is None or completed.returncode != 0:
         return None
-    return completed.stdout.strip() or None
+    return _full_commit_id(completed.stdout.strip())
 
 
-def head_attestation(root=None):
-    """Whether HEAD actually attests the sealed member sources.
+def _git_head_parents(root=None):
+    """``(head, sole_direct_parent)`` of ``root``, or ``None`` when git cannot
+    prove exactly one parent.
 
-    ``git rev-parse HEAD`` alone cannot attest files that are untracked or
-    dirty in the working tree, so live mode additionally requires every
-    manifest member to be tracked and clean at HEAD. While the harness sources
-    stay untracked this record fails and live stays impossible: the runner
-    must not paper over the untracked-source HEAD problem.
+    ``git rev-list --parents -n 1 <full HEAD>`` is the single-parent
+    authority (LIVE2-MERGE-01): the answer must be exactly two full 40-hex
+    ids, the commit and its one parent. A merge child (three or more ids), a
+    root commit (one id), an inconsistent history line, a replace-ref
+    rewrite (disabled via ``GIT_NO_REPLACE_OBJECTS=1``) or any git failure
+    returns ``None``, so the seal contract never accepts a first-parent
+    shortcut that a merge commit would pass.
     """
     root = pathlib.Path(root or common.ROOT)
-    untracked, dirty = [], []
-    for name in common.REQUIRED_MANIFEST_MEMBERS:
-        target = common.SCRIPTS / name
-        try:
-            listed = subprocess.run(
-                ["git", "-C", str(root), "ls-files", "--error-unmatch", "--",
-                 str(target)],
-                capture_output=True, text=True, timeout=30)
-            if listed.returncode != 0:
-                untracked.append(name)
-                continue
-            status = subprocess.run(
-                ["git", "-C", str(root), "status", "--porcelain", "--", str(target)],
-                capture_output=True, text=True, timeout=30)
-            if status.returncode != 0 or status.stdout.strip():
-                dirty.append(name)
-        except (OSError, subprocess.SubprocessError):
-            untracked.append(name)
-    return {"head_commit": _git_head(), "untracked_members": untracked,
-            "dirty_members": dirty, "attested": not untracked and not dirty}
+    head = _git_head(root)
+    if head is None:
+        return None
+    completed = _git(root, ["rev-list", "--parents", "-n", "1", head])
+    if completed is None or completed.returncode != 0:
+        return None
+    fields = completed.stdout.split()
+    if len(fields) != 2 or fields[0] != head \
+            or _full_commit_id(fields[1]) is None:
+        return None
+    return head, fields[1]
+
+
+def _git_tree_diff(root, parent, head):
+    """Sorted repo-relative paths that differ between two full commit ids.
+
+    Rename detection and external diff drivers are disabled, and NUL-delimited
+    output is split losslessly, so a source renamed to a seal path remains a
+    forbidden changed path (LIVE3-RENAME-01). Any git failure is ``None``.
+    """
+    root = pathlib.Path(root)
+    if _full_commit_id(parent) is None or _full_commit_id(head) is None:
+        return None
+    completed = _git(root, ["diff", "--no-renames", "--no-ext-diff",
+                            "--name-only", "-z", parent, head], text=False)
+    if completed is None or completed.returncode != 0:
+        return None
+    return sorted(path.decode("utf-8", "surrogateescape")
+                  for path in completed.stdout.split(b"\0") if path)
+
+
+# The only repository files a dedicated seal commit may change relative to
+# the reviewed source parent (LIVE2-CONTENT-01). Every other byte, including
+# the runner, the tests and the manifest authority, must be identical.
+SEAL_FOOTPRINT_ALLOWED = ("eval_llm_config.json", "PROTOCOL_v2.md",
+                          common.MANIFEST_NAME)
+
+
+def _seal_footprint(root, parent, head, scripts_dir=None):
+    """The exact footprint record of one seal commit, or ``None`` when it
+    cannot be measured.
+
+    ``allowed`` is the repo-relative form of the three seal files under
+    ``scripts_dir``; ``changed`` is the measured parent..HEAD diff. The
+    footprint is ``ok`` only when every changed path is an allowed one, so a
+    seal commit that also touches the runner, the bank, the tests or any
+    other repository file is refused, never attested.
+    """
+    root_path = pathlib.Path(root).resolve()
+    scripts = pathlib.Path(scripts_dir or common.SCRIPTS).resolve()
+    try:
+        base = scripts.relative_to(root_path).as_posix()
+    except ValueError:
+        return None
+    allowed = sorted("%s/%s" % (base, name) for name in SEAL_FOOTPRINT_ALLOWED)
+    changed = _git_tree_diff(root_path, parent, head)
+    if changed is None:
+        return None
+    return {"parent": parent, "head": head, "allowed": allowed,
+            "changed": changed, "ok": not (set(changed) - set(allowed))}
+
+
+def _attest_member(root, head, relative, work):
+    """One member's status: working bytes vs the HEAD blob, index-free."""
+    try:
+        if work.is_symlink() or not work.is_file():
+            work_bytes = None
+        else:
+            work_bytes = work.read_bytes()
+    except FileNotFoundError:
+        work_bytes = None
+    except OSError:
+        return "git_error"
+    typed = _git(root, ["cat-file", "-t", "%s:%s" % (head, relative)],
+                 text=False)
+    if typed is None:
+        return "git_error"
+    if typed.returncode != 0:
+        if b"does not exist in" in (typed.stderr or b""):
+            return "missing_blob"
+        return "git_error"
+    if typed.stdout.strip() != b"blob":
+        return "type_mismatch"
+    if work_bytes is None:
+        return "missing"
+    blob = _git(root, ["cat-file", "blob", "%s:%s" % (head, relative)],
+                text=False)
+    if blob is None or blob.returncode != 0:
+        return "git_error"
+    return "match" if blob.stdout == work_bytes else "divergent"
+
+
+def head_attestation(root=None, scripts_dir=None, expected_head=None):
+    """Whether the working tree carries exactly the bytes one HEAD carries.
+
+    Content attestation (LIVE2-INDEX-01): for every one of the seven sealed
+    members AND the manifest, the actual working bytes are compared directly
+    with the HEAD blob bytes (``git cat-file blob <full HEAD>:<path>``, no
+    clean/smudge filters, no index consultation). A member whose index entry
+    is flagged skip-worktree or assume-unchanged still fails the moment its
+    working bytes drift, because the index never enters the comparison.
+    Missing working bytes, a missing HEAD blob, a non-blob HEAD object and
+    divergent bytes are distinct typed failures; a git OSError/timeout is a
+    ``git_error``, never proof of untracked content (LIVE2-GITERR-01), and
+    it fails the whole record closed. ``root`` names the repository for
+    every read (HEAD, blob and working paths share it, LIVE2-ROOT-01);
+    ``scripts_dir`` locates the member files and must resolve inside
+    ``root``. ``expected_head`` binds every blob read and the final HEAD
+    check to one measured commit (LIVE3-HEAD-RACE-01).
+
+    The remaining same-privilege local-writer window cannot be eliminated by
+    a content seal. This is not a sandbox for a malicious local operator.
+    """
+    root_path = pathlib.Path(root or common.ROOT).resolve()
+    scripts = pathlib.Path(scripts_dir or common.SCRIPTS).resolve()
+    record = {"head_commit": None, "attested": False, "members": {},
+              "divergent_members": [], "missing_members": [],
+              "type_mismatch_members": [], "git_error": None}
+    try:
+        base = scripts.relative_to(root_path).as_posix()
+    except ValueError:
+        record["git_error"] = "scripts_outside_root"
+        return record
+    expected = (_full_commit_id(expected_head) if expected_head is not None
+                else None)
+    if expected_head is not None and expected is None:
+        record["git_error"] = "expected_head_invalid"
+        return record
+    head = _git_head(root_path)
+    if head is None:
+        record["git_error"] = "head_unavailable"
+        return record
+    record["head_commit"] = head
+    if expected is not None and head != expected:
+        record["git_error"] = "head_changed"
+        return record
+    bound_head = expected or head
+    members = list(common.REQUIRED_MANIFEST_MEMBERS) + [common.MANIFEST_NAME]
+    buckets = {"divergent": "divergent_members", "missing": "missing_members",
+               "missing_blob": "missing_members",
+               "type_mismatch": "type_mismatch_members"}
+    for name in members:
+        status = _attest_member(root_path, bound_head, "%s/%s" % (base, name),
+                                scripts / name)
+        record["members"][name] = status
+        if status == "git_error":
+            record["git_error"] = "member_read_failed"
+        bucket = buckets.get(status)
+        if bucket:
+            record[bucket].append(name)
+    final_head = _git_head(root_path)
+    if final_head != bound_head:
+        record["git_error"] = "head_changed_during_attestation"
+    record["attested"] = record["git_error"] is None and not (
+        record["divergent_members"] or record["missing_members"]
+        or record["type_mismatch_members"])
+    return record
 
 
 # ---------------------------------------------------------------------------
@@ -759,7 +931,10 @@ class LiveTransport:
         if seed is not None:
             payload["seed"] = seed
         body = json.dumps(payload).encode("utf-8")
-        path = record.get("endpoint_path") or "/v1/chat/completions"
+        path = record.get("endpoint_path")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("live refused: roles.%s.endpoint_path is required; "
+                             "there is no default" % role)
         url, scheme, host = build_request_url(self._base_url, path)
         if scheme != self.accepted_scheme or host != self.accepted_host:
             raise ValueError("live refused: request origin changed")
@@ -2031,6 +2206,10 @@ class HarnessRun:
         except OSError:
             digests["binary_sha256_measured"] = None
         digests["head_commit_measured"] = _git_head()
+        # head_commit_measured is the actual HEAD this run executed under:
+        # the dedicated seal commit in live mode. Its direct parent is the
+        # reviewed source parent that config.freeze.head_commit pins
+        # (LIVE1-HEAD-01); the two values differ by design.
         return digests
 
     def seeded_rows_by_arm(self):
@@ -2059,8 +2238,56 @@ class HarnessRun:
                 if bucket["homes"] else 0.0
         return summary
 
+    def assert_live_seal_unchanged(self):
+        """Re-attest HEAD and the sealed bytes at final artifact writing
+        (LIVE2-TOCTOU-01).
+
+        A live run measures its seal evidence once, before any scored call,
+        and then spends minutes executing scenarios. A repository change
+        mid-run (a new HEAD, rewritten members, a drifted binary or a
+        changed seal footprint) must contaminate the run rather than let it
+        publish artifacts that attest the pre-change tree. This re-runs the
+        full live gate against the stored base URL and compares every
+        evidence fact with the record taken at start of run; any divergence
+        exits 3 before the final artifacts are written. Stub runs never
+        enter this path.
+        """
+        recorded = getattr(self, "seal_evidence", None) or {}
+        if not recorded:
+            sys.stderr.write(
+                "live refused: no recorded seal evidence at final artifact "
+                "writing; the run is contaminated (TOCTOU)\n")
+            raise SystemExit(3)
+        try:
+            fresh = refuse_live(self.args, self.config,
+                                base_url=getattr(self, "seal_base_url", None))
+        except SystemExit:
+            sys.stderr.write(
+                "live refused: the seal gate no longer passes at final "
+                "artifact writing; the run is contaminated (TOCTOU)\n")
+            raise SystemExit(3)
+        except OSError:
+            sys.stderr.write(
+                "live refused: seal reattestation could not read local "
+                "evidence; the run is contaminated (TOCTOU)\n")
+            raise SystemExit(3)
+        problems = []
+        for field in ("head_measured", "binary_sha256_measured",
+                      "head_attestation", "seal_footprint"):
+            if fresh.get(field) != recorded.get(field):
+                problems.append(field)
+        if problems:
+            sys.stderr.write(
+                "live refused: %s changed mid-run; the run is contaminated, "
+                "no final live artifacts are written\n" % ", ".join(problems))
+            raise SystemExit(3)
+        return True
+
     def write_artifacts(self):
         run_dir = self.run_dir
+        if getattr(self.transport, "live", False):
+            # LIVE2-TOCTOU-01: the final artifact write re-attests the seal.
+            self.assert_live_seal_unchanged()
         run_dir.mkdir(parents=True, exist_ok=True)
         evidence = self.transport.evidence
         # The transport's full accepted endpoint record is the single builder
@@ -2260,15 +2487,30 @@ def refuse_live(args, config, base_url=None):
 
     Gate order: no external identity/path override -> FREEZE complete (the
     sealed ``config.freeze`` only) -> env gate and credentials -> canonical
-    sealed manifest -> canonical-binary SHA-256 bound to the freeze -> ``git
-    rev-parse HEAD`` bound to the freeze -> HEAD attestation of the sealed
-    sources -> accepted origin equal to the sealed ``freeze.endpoint`` origin
-    and one safe endpoint path per role. Every measured value is returned for
-    ``run_meta.json`` with ``freeze_source: config``; no credential is ever
-    recorded. The attestation step keeps live impossible while the harness
-    sources are untracked: a HEAD commit alone cannot attest them
-    (SEC1-QWEN-02 runner part, SEC1-KIMI-04, SEC1-GLM-02, CR2-QWEN-01,
-    SEC2-QWEN-01, SEC2-QWEN-02).
+    sealed manifest -> canonical-binary SHA-256 bound to the freeze -> the
+    seal-commit/source-parent rule bound to the freeze -> HEAD attestation
+    of the sealed sources -> accepted origin equal to the sealed
+    ``freeze.endpoint`` origin and one safe endpoint path per role. Every
+    measured value is returned for ``run_meta.json`` with
+    ``freeze_source: config``; no credential is ever recorded.
+
+    The HEAD gate is the LIVE1-HEAD-01 contract hardened by LIVE2: freeze.head_commit
+    is the reviewed source parent and actual HEAD is accepted only as its
+    sole direct child, one dedicated seal commit (``rev-list --parents``
+    proof, no first-parent shortcut). The retired equality form
+    (``head_measured == freeze.head_commit``) is a cryptographic
+    self-reference deadlock: the freeze lives inside a sealed member, so
+    the commit carrying the final freeze bytes cannot also be the commit
+    those bytes name. Naming the source parent instead makes the contract
+    satisfiable without weakening attestation: the exact parent..HEAD
+    footprint (only the three seal files may differ, LIVE2-CONTENT-01) and
+    the index-free byte attestation of every sealed member plus the
+    manifest at actual HEAD (LIVE2-INDEX-01) bind the exact bytes. Unrelated
+    history, a self pin, a grandparent pin, a merge child, a root commit, a
+    footprint violation, missing/divergent/type-mismatched member bytes and
+    an unavailable git all fail closed (SEC1-QWEN-02 runner part,
+    SEC1-KIMI-04, SEC1-GLM-02, CR2-QWEN-01, SEC2-QWEN-01, SEC2-QWEN-02,
+    LIVE2-REPLACE-01).
     """
     refuse_live_overrides(args)
     freeze = dict(config.get("freeze") or {})
@@ -2324,20 +2566,63 @@ def refuse_live(args, config, base_url=None):
                          % (measured_binary, recorded_binary))
         raise SystemExit(2)
 
-    # HEAD must match the freeze and must actually attest the sealed sources.
-    head_measured = _git_head()
-    head_freeze = str(freeze.get("head_commit") or "").strip()
-    if not head_measured or head_measured != head_freeze:
-        sys.stderr.write("live refused: HEAD %s != freeze head_commit %s\n"
-                         % (head_measured, head_freeze))
+    # HEAD/seal contract (LIVE1-HEAD-01 + LIVE2-MERGE-01 + LIVE2-CONTENT-01):
+    # freeze.head_commit is the reviewed source parent and actual HEAD is
+    # exactly one dedicated seal commit, its sole direct child. Equality
+    # between the two is impossible on purpose: the freeze is hashed inside
+    # the sealed members, so the commit that carries the final freeze bytes
+    # cannot name itself. The single-parent rev-list proof closes the merge-
+    # child hole a first-parent check would leave, the exact footprint diff
+    # (parent..HEAD) closes the seal-content hole, and the byte attestation
+    # below binds the sealed members and the manifest to the HEAD blobs.
+    head_freeze = _full_commit_id(freeze.get("head_commit"))
+    if head_freeze is None:
+        sys.stderr.write("live refused: freeze.head_commit %r is not a "
+                         "full 40-hex commit id\n"
+                         % str(freeze.get("head_commit") or ""))
         raise SystemExit(2)
-    attestation = head_attestation()
+    head_pair = _git_head_parents(common.ROOT)
+    if head_pair is None:
+        sys.stderr.write("live refused: git cannot report HEAD and its "
+                         "single direct parent (a merge child, a root "
+                         "commit, inconsistent history or unavailable git "
+                         "is refused)\n")
+        raise SystemExit(2)
+    head_measured, head_parent = head_pair
+    if head_freeze == head_measured:
+        sys.stderr.write(
+            "live refused: freeze.head_commit %s names the seal commit "
+            "itself; the contract requires the reviewed source parent\n"
+            % head_freeze)
+        raise SystemExit(2)
+    if head_parent != head_freeze:
+        sys.stderr.write(
+            "live refused: seal contract: HEAD %s direct parent %s != "
+            "freeze head_commit %s (wrong ancestry)\n"
+            % (head_measured, head_parent, head_freeze))
+        raise SystemExit(2)
+    footprint = _seal_footprint(common.ROOT, head_freeze, head_measured)
+    if footprint is None:
+        sys.stderr.write("live refused: seal footprint parent..HEAD cannot "
+                         "be measured; refusing rather than attesting an "
+                         "unmeasured diff\n")
+        raise SystemExit(2)
+    if not footprint["ok"]:
+        sys.stderr.write(
+            "live refused: seal footprint: %s differ from the reviewed "
+            "source outside the allowed seal files %s\n"
+            % (sorted(set(footprint["changed"]) - set(footprint["allowed"])),
+               footprint["allowed"]))
+        raise SystemExit(2)
+    attestation = head_attestation(expected_head=head_measured)
     if not attestation["attested"]:
         sys.stderr.write(
-            "live refused: seal contract unresolved; HEAD %s does not attest "
-            "the sealed sources (untracked=%s dirty=%s)\n"
-            % (head_measured, attestation["untracked_members"],
-               attestation["dirty_members"]))
+            "live refused: seal contract unresolved; HEAD %s does not "
+            "attest the sealed bytes (divergent=%s missing=%s "
+            "type_mismatch=%s git_error=%s)\n"
+            % (head_measured, attestation["divergent_members"],
+               attestation["missing_members"],
+               attestation["type_mismatch_members"], attestation["git_error"]))
         raise SystemExit(2)
 
     # Endpoint contract: https + hostname (a DNS name or IPv4; IPv6 literals
@@ -2368,8 +2653,14 @@ def refuse_live(args, config, base_url=None):
             raise SystemExit(2)
         for role in ("answer", "judge"):
             record = (config.get("roles") or {}).get(role) or {}
-            validate_endpoint_path(record.get("endpoint_path")
-                                   or "/v1/chat/completions")
+            path = record.get("endpoint_path")
+            if not isinstance(path, str) or not path.strip():
+                sys.stderr.write(
+                    "live refused: roles.%s.endpoint_path is required and "
+                    "must be a non-empty literal path; there is no default "
+                    "(set it in the freeze step, LIVE2-ENDPOINT-01)\n" % role)
+                raise SystemExit(2)
+            validate_endpoint_path(path)
     except ValueError as error:
         sys.stderr.write("%s\n" % error)
         raise SystemExit(2)
@@ -2381,7 +2672,9 @@ def refuse_live(args, config, base_url=None):
         "binary_sha256_freeze": recorded_binary,
         "head_measured": head_measured,
         "head_freeze": head_freeze,
+        "head_parent_measured": head_parent,
         "head_attestation": attestation,
+        "seal_footprint": footprint,
         "manifest_path": _public_path(canonical_manifest),
         "manifest_state": common.manifest_state(canonical_manifest.parent),
         "endpoint_origin": {"scheme": endpoint["scheme"],
@@ -2475,6 +2768,7 @@ def main(argv=None):
     run.bank_path = bank_path
     run.config_path = config_path
     run.seal_evidence = seal_evidence
+    run.seal_base_url = base_url
     run.requested_arms = requested_arms
     run.run()
     print(json.dumps({"status": "ok", "mode": args.mode, "run_id": args.run_id,

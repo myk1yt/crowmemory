@@ -3536,22 +3536,6 @@ class PartnerBankV2IntegrityTests(unittest.TestCase):
             "do not match the shipped scripts/partner_utility tree; regenerate "
             "it at the final seal (IR5-KIMI-01 / IR5-GLM-06)")
 
-        # Checkout form (CR2-QWEN-03): every member must be pinned to a
-        # no-conversion checkout (-text), otherwise core.autocrlf=true
-        # materializes CRLF on clone/checkout and every pin breaks. Queried
-        # through git check-attr, which reads .gitattributes without touching
-        # the working tree.
-        members = [str(P0_SCRIPTS / name) for name in required]
-        attr = subprocess.run(["git", "check-attr", "text", "--"] + members,
-                              capture_output=True, text=True, timeout=60,
-                              cwd=str(P0_ROOT))
-        self.assertEqual(attr.returncode, 0, attr.stderr)
-        lines = attr.stdout.splitlines()
-        self.assertEqual(len(lines), len(required), attr.stdout)
-        for line in lines:
-            self.assertTrue(line.endswith(": text: unset"),
-                            "%r is not pinned to a byte-exact checkout" % line)
-
         self.assertEqual(len(P0_ALL_NODES), 13)
         self.assertEqual({unit: len(nodes) for unit, nodes in P0_EXPECTED_NODES.items()},
                          {"P0-A": 4, "P0-B": 5, "P0-C": 4})
@@ -3612,6 +3596,67 @@ class PartnerBankV2IntegrityTests(unittest.TestCase):
                                       foreign["target"]["key"],
                                       foreign["target"]["value"]))
         self.assertTrue(common.assert_r_selection(mutant, selections))
+
+
+class PartnerManifestCheckoutTests(unittest.TestCase):
+    """LIVE3-MANIFEST-EOL-01: byte-exact checkout of the eight attested files.
+
+    Outside ``PartnerBankV2IntegrityTests`` so the frozen 4/5/4 collection
+    gates keep their approved node tables (LIVE4-PINS-01).
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-eol-attr-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+
+    def test_attested_files_autocrlf_fresh_checkout(self):
+        common = _p0_common()
+        required = common.REQUIRED_MANIFEST_MEMBERS
+        members = [str(P0_SCRIPTS / name)
+                   for name in list(required) + [common.MANIFEST_NAME]]
+        attr = subprocess.run(["git", "check-attr", "text", "--"] + members,
+                              capture_output=True, text=True, timeout=60,
+                              cwd=str(P0_ROOT))
+        self.assertEqual(attr.returncode, 0, attr.stderr)
+        lines = attr.stdout.splitlines()
+        self.assertEqual(len(lines), len(members), attr.stdout)
+        for line in lines:
+            self.assertTrue(line.endswith(": text: unset"),
+                            "%r is not pinned to a byte-exact checkout" % line)
+
+        checkout = self.root / "autocrlf-checkout"
+        _p0_write_exact(checkout / ".gitattributes",
+                        P0_ROOT.joinpath(".gitattributes").read_bytes())
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True,
+                       capture_output=True, text=True, timeout=60)
+        subprocess.run(["git", "-C", str(checkout), "config", "core.autocrlf",
+                        "true"], check=True, capture_output=True, timeout=60)
+        for name in list(required) + [common.MANIFEST_NAME]:
+            _p0_write_exact(checkout / "scripts" / "partner_utility" / name,
+                            (P0_SCRIPTS / name).read_bytes())
+        subprocess.run(["git", "-C", str(checkout), "add", "."], check=True,
+                       capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(checkout), "commit", "-q", "-m",
+                        "byte checkout"], check=True, capture_output=True,
+                       timeout=60, env=dict(os.environ,
+                                            GIT_AUTHOR_NAME="p0-eol-test",
+                                            GIT_AUTHOR_EMAIL="p0@example.invalid",
+                                            GIT_COMMITTER_NAME="p0-eol-test",
+                                            GIT_COMMITTER_EMAIL="p0@example.invalid"))
+        subprocess.run(["git", "-C", str(checkout), "rm", "-r", "-q", "--cached",
+                        "."], check=True, capture_output=True, timeout=60)
+        for name in list(required) + [common.MANIFEST_NAME]:
+            (checkout / "scripts" / "partner_utility" / name).unlink()
+        subprocess.run(["git", "-C", str(checkout), "reset", "--hard", "-q",
+                        "HEAD"], check=True, capture_output=True, timeout=60)
+        for name in list(required) + [common.MANIFEST_NAME]:
+            path = checkout / "scripts" / "partner_utility" / name
+            self.assertEqual(path.read_bytes(), (P0_SCRIPTS / name).read_bytes(),
+                             "%s changed under autocrlf=true" % name)
+        checkout_pins = common.seal_manifest(checkout / "scripts" / "partner_utility")
+        self.assertTrue(common.verify_manifest(
+            checkout / "scripts" / "partner_utility", paths=list(required)))
 
 
 class PartnerEvalStubTests(unittest.TestCase):
@@ -4650,7 +4695,8 @@ class PartnerEvalStubTests(unittest.TestCase):
                              {"CROW_EVAL_BASE_URL": "https://api.example.com",
                               "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE"}):
             live = runner.LiveTransport(
-                {"roles": {"answer": {"endpoint_path": "/v1/chat/completions"}},
+                {"roles": {"answer": {"endpoint_path": "/v1/chat/completions"},
+                           "judge": {"endpoint_path": "/v1/chat/completions"}},
                  "transport": {"max_response_bytes": 64, "retries": 0}})
             self.assertEqual(live.accepted_origin,
                              {"scheme": "https", "host": "api.example.com"})
@@ -4750,8 +4796,16 @@ class PartnerEvalStubTests(unittest.TestCase):
                               capture_output=True, text=True,
                               timeout=30).stdout.strip()
         self.assertTrue(head)
+        # LIVE1-HEAD-01: freeze.head_commit is the reviewed source parent and
+        # actual HEAD is the dedicated seal commit, its direct child. The
+        # fixture pins the real source parent of this tree's HEAD.
+        head_parent = subprocess.run(
+            ["git", "-C", str(P0_ROOT), "rev-parse", "--verify", "HEAD^"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        self.assertTrue(head_parent)
+        self.assertNotEqual(head_parent, head)
 
-        def _complete_config(binary_sha256=binary_sha, head_commit=head,
+        def _complete_config(binary_sha256=binary_sha, head_commit=None,
                              endpoint="https://api.example.com"):
             return {
                 "roles": {"answer": {"model": "m",
@@ -4765,7 +4819,8 @@ class PartnerEvalStubTests(unittest.TestCase):
                            "binary_sha256": binary_sha256,
                            "measured_model_bytes": "1",
                            "measured_parameter_count": "64000000",
-                           "head_commit": head_commit,
+                           "head_commit": (head_parent if head_commit is None
+                                           else head_commit),
                            "semantic_review": "reviewer 2026-12-02"},
             }
 
@@ -4774,8 +4829,7 @@ class PartnerEvalStubTests(unittest.TestCase):
                     "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE",
                     "CROW_EVAL_ANSWER_MODEL": "m",
                     "CROW_EVAL_JUDGE_MODEL": "j"}
-        ok_attestation = {"head_commit": head, "untracked_members": [],
-                          "dirty_members": [], "attested": True}
+        ok_attestation = _p0_attestation_record(head)
 
         def _live_args(**over):
             fields = {"mode": "live", "freeze": None, "manifest": None,
@@ -4812,7 +4866,9 @@ class PartnerEvalStubTests(unittest.TestCase):
                     "the refusal must land before any scored work")
 
         with mock.patch.object(common, "assert_sealed_manifest",
-                              return_value=True):
+                               return_value=True), \
+                mock.patch.object(runner, "_git_tree_diff",
+                                  return_value=list(_P0_SEAL_FOOTPRINT_OK)):
             # freeze substitution and every other override are refused by the
             # live gate itself as well (a direct caller cannot bypass main)
             for attr, value in (("freeze", str(substitution)),
@@ -4844,9 +4900,11 @@ class PartnerEvalStubTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, 2)
                 with mock.patch.object(
                         runner, "head_attestation",
-                        return_value={"head_commit": head,
-                                      "untracked_members": ["eval_llm_utility.py"],
-                                      "dirty_members": [], "attested": False}):
+                        return_value={"head_commit": head, "attested": False,
+                                      "members": {}, "divergent_members": [],
+                                      "missing_members": ["eval_llm_utility.py"],
+                                      "type_mismatch_members": [],
+                                      "git_error": None}):
                     with mock.patch.dict(os.environ, live_env):
                         with self.assertRaises(SystemExit) as caught:
                             runner.refuse_live(_live_args(), _complete_config())
@@ -4884,6 +4942,9 @@ class PartnerEvalStubTests(unittest.TestCase):
                 self.assertEqual(evidence["freeze_source"], "config")
                 self.assertEqual(evidence["binary_sha256_measured"], binary_sha)
                 self.assertEqual(evidence["head_measured"], head)
+                self.assertEqual(evidence["head_freeze"], head_parent.lower())
+                self.assertEqual(evidence["head_parent_measured"],
+                                 head_parent.lower())
                 self.assertEqual(evidence["endpoint_origin"],
                                  {"scheme": "https", "host": "api.example.com"})
                 self.assertEqual(evidence["endpoint_origin_freeze"],
@@ -5803,6 +5864,14 @@ class PartnerEvalStatsTests(unittest.TestCase):
             ["git", "-C", str(P0_ROOT), "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=30).stdout.strip()
         self.assertTrue(head)
+        # LIVE1-HEAD-01: in a live record head_commit_measured is the actual
+        # seal commit and freeze.head_commit its reviewed source parent
+        # (direct child rule), so the fixture pins the real source parent.
+        head_parent = subprocess.run(
+            ["git", "-C", str(P0_ROOT), "rev-parse", "--verify", "HEAD^"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        self.assertTrue(head_parent)
+        self.assertNotEqual(head_parent, head)
         full_meta = {"evidence": "ENGINEERING_ONLY", "mode": "stub",
                      "api_key_present": False, "counts": full_counts,
                      "judge_instruction_sha256": _p0_runner().JUDGE_INSTRUCTION_SHA256}
@@ -5878,12 +5947,21 @@ class PartnerEvalStatsTests(unittest.TestCase):
             meta = _meta("LIVE_RUN", "live", True,
                          live_digests if digests is None else digests)
             meta["binary_sha256_freeze"] = binary_sha
-            meta["head_commit_freeze"] = head
+            meta["head_commit_freeze"] = head_parent
             meta["seal_evidence"] = {
                 "freeze_source": "config",
                 "binary_sha256_measured": meta["source_digests"]
                 ["binary_sha256_measured"],
                 "head_measured": meta["source_digests"]["head_commit_measured"],
+                "head_freeze": head_parent,
+                "head_parent_measured": head_parent,
+                "head_attestation": canonical_attestation,
+                "seal_footprint": {"parent": head_parent,
+                                   "head": meta["source_digests"]
+                                   ["head_commit_measured"],
+                                   "allowed": list(_P0_SEAL_FOOTPRINT_OK),
+                                   "changed": list(_P0_SEAL_FOOTPRINT_OK),
+                                   "ok": True},
                 "endpoint_origin": frozen_origin,
                 "endpoint_origin_freeze": dict(frozen_origin),
                 "endpoint_prefix": frozen_prefix,
@@ -5897,9 +5975,25 @@ class PartnerEvalStatsTests(unittest.TestCase):
         frozen_prefix = "/v1"
         frozen_config["freeze"]["endpoint"] = "https://api.example.com/v1"
         frozen_config["freeze"]["binary_sha256"] = binary_sha
-        frozen_config["freeze"]["head_commit"] = head
+        frozen_config["freeze"]["head_commit"] = head_parent
         frozen_config["paths"] = {
             "artifact_source": "models/blink-multilingual-64M"}
+
+        # LIVE2 replay mirror (CONTENT/INDEX/PARENT): the local measured side
+        # of the new seal-evidence rows is fixed here (the real tree is mid
+        # remediation and does not attest), while every recorded claim comes
+        # from the fixture meta; the tamper cases below vary the claims.
+        runner_module = _p0_runner()
+        canonical_attestation = _p0_attestation_record(head)
+        attestation_patch = mock.patch.object(
+            runner_module, "head_attestation",
+            return_value=canonical_attestation)
+        attestation_patch.start()
+        self.addCleanup(attestation_patch.stop)
+        footprint_diff_patch = mock.patch.object(
+            report, "_git_tree_diff", return_value=list(_P0_SEAL_FOOTPRINT_OK))
+        footprint_diff_patch.start()
+        self.addCleanup(footprint_diff_patch.stop)
 
         run = _p0_run_tree(self.root / "ev-stub", votes=_main_votes(),
                            run_meta=_meta("ENGINEERING_ONLY", "stub", False,
@@ -5919,7 +6013,11 @@ class PartnerEvalStatsTests(unittest.TestCase):
         provenance_checks = {entry["check"]: entry for entry in
                              diagnostics["provenance"]["checks"]}
         for name in ("freeze.source", "sealed.freeze.binary_sha256",
-                     "sealed.freeze.head_commit", "endpoint_origin",
+                     "sealed.freeze.head_commit", "seal.commit_format",
+                     "seal_evidence.head_parent_measured",
+                     "seal_evidence.head_attestation",
+                     "seal_evidence.seal_footprint",
+                     "endpoint_origin",
                      "endpoint_origin_freeze", "transport.accepted_origin",
                      "endpoint_prefix", "endpoint_prefix_freeze",
                      "transport.accepted_prefix"):
@@ -5978,6 +6076,29 @@ class PartnerEvalStatsTests(unittest.TestCase):
                 "seal_evidence.endpoint_prefix_freeze", ""),
             "ev-live-transport-prefix": _changed(
                 "endpoint_prefix", "/tampered"),
+            # LIVE2 replay rows are consumed, not published unchecked: a
+            # tampered recorded parent measurement, a recorded attestation
+            # that is absent/unattested or names different member bytes, and
+            # a recorded footprint that names extra files or denies itself
+            # each contaminate the run (LIVE2-REPLAY-PARENT-01 /
+            # LIVE2-INDEX-01 / LIVE2-CONTENT-01)
+            "ev-live-seal-parent-measured": _changed(
+                "seal_evidence.head_parent_measured", "0" * 40),
+            "ev-live-seal-attestation-unattested": _changed(
+                "seal_evidence.head_attestation",
+                dict(canonical_attestation, attested=False)),
+            "ev-live-seal-attestation-members": _changed(
+                "seal_evidence.head_attestation",
+                dict(canonical_attestation, members={
+                    name: ("divergent" if name == "eval_llm_utility.py"
+                           else status)
+                    for name, status in
+                    canonical_attestation["members"].items()})),
+            "ev-live-seal-footprint-runner": _changed(
+                "seal_evidence.seal_footprint.changed",
+                ["scripts/partner_utility/eval_llm_utility.py"]),
+            "ev-live-seal-footprint-ok-false": _changed(
+                "seal_evidence.seal_footprint.ok", False),
         })
         missing_evidence = _live_meta()
         missing_evidence["seal_evidence"] = {}
@@ -5995,6 +6116,10 @@ class PartnerEvalStatsTests(unittest.TestCase):
             dict(live_digests, head_commit_measured="0" * 40))
         tampered_cases["ev-live-unavailable-binary"] = _changed(
             "binary", str(self.root / "no-such-crow.exe"))
+        # LIVE2-REPLAY-REV-01: a seal commit that is not a full 40-hex id is
+        # refused before any parent is derived from it
+        tampered_cases["ev-live-short-seal-commit"] = _live_meta(
+            dict(live_digests, head_commit_measured=head[:12]))
         for name, meta in tampered_cases.items():
             with self.subTest(case=name):
                 run = _p0_run_tree(self.root / name, votes=_main_votes(),
@@ -6244,6 +6369,1459 @@ class PartnerEvalStatsTests(unittest.TestCase):
                           / "model.safetensors").stat().st_size)
 
 
+_P0_SEAL_FOOTPRINT_OK = [
+    "scripts/partner_utility/PROTOCOL_v2.md",
+    "scripts/partner_utility/bank_v2.MANIFEST.sha256",
+    "scripts/partner_utility/eval_llm_config.json",
+]
+
+
+def _p0_attestation_record(commit):
+    """One canonical attested record (every member 'match') for fixtures."""
+    common = _p0_common()
+    members = list(common.REQUIRED_MANIFEST_MEMBERS) + [common.MANIFEST_NAME]
+    return {"head_commit": commit, "attested": True,
+            "members": {name: "match" for name in members},
+            "divergent_members": [], "missing_members": [],
+            "type_mismatch_members": [], "git_error": None}
+
+
+def _p0_scripted_git(head, parents, changed=None, divergent=(),
+                     missing_blob=(), broken=False, head_swaps=0,
+                     blob_read_error=None, type_mismatch=()):
+    """A ``subprocess.run`` stand-in for the seal-contract git authorities.
+
+    Answers the git calls the runner and report seal authorities make (all
+    issued with ``GIT_NO_REPLACE_OBJECTS=1`` by the production code under
+    test): ``rev-parse HEAD``, ``rev-list --parents -n 1 <commit>`` (a mapped
+    parent id, a parent tuple for a merge child, or None for unresolvable),
+    ``diff --name-only`` (the seal footprint) and ``cat-file -t`` /
+    ``cat-file blob`` per sealed member, where the blob bytes are this
+    tree's real working bytes unless the member is listed in ``divergent``
+    (byte drift), ``missing_blob`` (absent at HEAD) or ``type_mismatch``
+    (present at HEAD but not a blob). ``head`` other than ``head`` itself
+    models a swap after ``head_swaps`` reads. Real git is never invoked or
+    mutated here; the real-git evidence for content, footprint and
+    index-flag bypasses lives in ``PartnerLiveSealGitIntegrationTests``.
+    The returned callable exposes the live counters as ``.state`` so a test
+    can prove a refusal happened before any blob read.
+    """
+    parents = dict(parents)
+    state = {"heads": 0, "blobs": 0}
+    divergent = set(divergent)
+    missing_blob = set(missing_blob)
+    type_mismatch = set(type_mismatch)
+    if changed is None:
+        changed = list(_P0_SEAL_FOOTPRINT_OK)
+
+    def _result(stdout, code=0, text=True):
+        if not text and isinstance(stdout, str):
+            stdout = stdout.encode("utf-8")
+        if stdout is None:
+            stdout = "" if text else b""
+        return types.SimpleNamespace(returncode=code, stdout=stdout, stderr="")
+
+    def _run(argv, **kwargs):
+        text = kwargs.get("text", True)
+        if broken:
+            raise OSError("git unavailable")
+        args = [str(part) for part in argv]
+        if not args or args[0] != "git":
+            return _result(None, 1, text)
+        if "rev-parse" in args:
+            if args[-1] == "HEAD":
+                state["heads"] += 1
+                measured = head
+                if head_swaps and state["heads"] > head_swaps:
+                    measured = "f" * 40
+                return _result(measured, 0 if measured else 1, text)
+            return _result(None, 1, text)
+        if "rev-list" in args:
+            mapped = parents.get(args[-1])
+            if mapped is None:
+                return _result(None, 1, text)
+            if isinstance(mapped, tuple):
+                return _result(" ".join([args[-1]] + [str(p) for p in mapped]),
+                               0, text)
+            return _result("%s %s" % (args[-1], mapped), 0, text)
+        if "diff" in args and "--name-only" in args:
+            output = ("\0".join(changed) + ("\0" if changed else ""))
+            return _result(output, 0, False)
+        if "cat-file" in args:
+            spec = args[-1]
+            _commit, _colon, rel = spec.partition(":")
+            name = pathlib.PurePosixPath(rel).name
+            mode = args[args.index("cat-file") + 1]
+            if mode == "blob":
+                state["blobs"] += 1
+                if blob_read_error and state["blobs"] == 1:
+                    return types.SimpleNamespace(
+                        returncode=128, stdout=b"",
+                        stderr=b"fatal: transport failure reading loose object\n")
+            if name in missing_blob:
+                error = "fatal: path does not exist in commit\n"
+                return types.SimpleNamespace(
+                    returncode=1, stdout=b"" if not text else "",
+                    stderr=error.encode() if not text else error)
+            if mode == "-t":
+                if name in type_mismatch:
+                    return _result("tree\n", 0, text)
+                return _result("blob\n", 0, text)
+            try:
+                blob = (P0_SCRIPTS / name).read_bytes()
+            except OSError:
+                return _result(None, 1, False)
+            if name in divergent:
+                blob = blob + b" scripted-drift"
+            return _result(blob, 0, False if mode == "blob" else text)
+        return _result(None, 1, text)
+
+    _run.state = state
+    return _run
+
+
+class PartnerHeadSealContractTests(unittest.TestCase):
+    """LIVE1-HEAD-01: the seal-commit / source-parent contract.
+
+    ``freeze.head_commit`` is the reviewed source parent (a full 40-hex
+    commit id) and actual HEAD is accepted only as its direct child, exactly
+    one dedicated seal commit. The retired equality form is a cryptographic
+    self-reference deadlock: the freeze is hashed inside the sealed members,
+    so the commit carrying the final freeze bytes cannot name itself. Outside
+    the frozen 4/5/4 gate classes, so the collection gates stay 4/5/4.
+    """
+
+    SEAL = "b" * 40        # actual HEAD: the dedicated seal commit
+    PARENT = "a" * 40      # reviewed source parent (the freeze pin)
+    GRAND = "c" * 40       # grandparent of SEAL
+    UNRELATED = "d" * 40   # some other commit on unrelated history
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-head-seal-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.binary_path = self.root / "crow-fake.exe"
+        self.binary_bytes = b"synthetic-binary-for-head-seal"
+        self.binary_path.write_bytes(self.binary_bytes)
+        self.binary_sha = hashlib.sha256(self.binary_bytes).hexdigest()
+        self.runner = _p0_runner()
+        self.report = _p0_report()
+        self.common = _p0_common()
+
+    # -- fixtures --------------------------------------------------------
+
+    def _args(self):
+        return types.SimpleNamespace(
+            mode="live", freeze=None, manifest=None, binary=None,
+            scenarios=None, config=None, artifact_source=None,
+            output_dir=None, run_id="head-seal")
+
+    def _config(self, head_commit, endpoint="https://api.example.com"):
+        return {
+            "roles": {"answer": {"model": "m",
+                                 "endpoint_path": "/v1/chat/completions"},
+                      "judge": {"model": "j",
+                                "endpoint_path": "/v1/chat/completions"}},
+            "transport": {"scheme": "https"},
+            "freeze": {"answer_model": "m", "judge_model": "j",
+                       "endpoint": endpoint, "endpoint_honors_seed": "yes",
+                       "binary_sha256": self.binary_sha,
+                       "measured_model_bytes": "1",
+                       "measured_parameter_count": "64000000",
+                       "head_commit": head_commit,
+                       "semantic_review": "reviewer 2026-12-02"},
+        }
+
+    def _live_env(self):
+        return {"CROW_EVAL_LIVE": "1",
+                "CROW_EVAL_BASE_URL": "https://api.example.com",
+                "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE",
+                "CROW_EVAL_ANSWER_MODEL": "m",
+                "CROW_EVAL_JUDGE_MODEL": "j"}
+
+    def _refuse_live(self, git, head_commit):
+        """Run refuse_live against a scripted git; return (kind, value).
+
+        ``kind`` is ``"evidence"`` on acceptance or ``"exit"`` on refusal.
+        """
+        stderr = io.StringIO()
+        with mock.patch.object(subprocess, "run", git), \
+                mock.patch.object(self.runner, "canonical_binary",
+                                  return_value=pathlib.Path(self.binary_path)), \
+                mock.patch.object(self.common, "assert_sealed_manifest",
+                                  return_value=True), \
+                mock.patch.dict(os.environ, self._live_env()), \
+                contextlib.redirect_stderr(stderr):
+            try:
+                evidence = self.runner.refuse_live(self._args(),
+                                                   self._config(head_commit))
+            except SystemExit as caught:
+                return "exit", (caught.code, stderr.getvalue())
+        return "evidence", evidence
+
+    def _live_run(self, name, seal_commit, source_parent,
+                  freeze_head=None, evidence_head_freeze=None,
+                  evidence_head_measured=None, footprint_changed=None,
+                  evidence_attestation=None):
+        """One minimal LIVE_RUN artifact tree plus its frozen config.
+
+        ``freeze_head`` defaults to the source parent; the seal_evidence
+        claims default to the same pair (head_measured = the seal commit,
+        head_freeze = the source parent), a fully-matching attestation and
+        the canonical footprint. The measured local side of the replay is
+        fixed by ``_provenance`` to the same canonical values unless a test
+        overrides them.
+        """
+        freeze_head = source_parent if freeze_head is None else freeze_head
+        evidence_head_freeze = (source_parent if evidence_head_freeze is None
+                                else evidence_head_freeze)
+        evidence_head_measured = (
+            seal_commit if evidence_head_measured is None
+            else evidence_head_measured)
+        footprint_changed = (list(_P0_SEAL_FOOTPRINT_OK)
+                             if footprint_changed is None
+                             else footprint_changed)
+        evidence_attestation = (evidence_attestation if evidence_attestation
+                                is not None
+                                else _p0_attestation_record(
+                                    evidence_head_measured))
+        digests = {
+            "bank_sha256": self.common.sha256_file(self.common.BANK_PATH),
+            "protocol_sha256": self.common.sha256_file(
+                self.common.SCRIPTS / "PROTOCOL_v2.md"),
+            "config_sha256": self.common.sha256_file(
+                self.common.SCRIPTS / "eval_llm_config.json"),
+            "runner_sha256": self.common.sha256_file(
+                self.common.SCRIPTS / "eval_llm_utility.py"),
+            "binary_sha256_measured": self.binary_sha,
+            "head_commit_measured": seal_commit,
+        }
+        origin = {"scheme": "https", "host": "api.example.com"}
+        meta = {
+            "evidence": "LIVE_RUN",
+            "mode": "live",
+            "api_key_present": True,
+            "judge_instruction_sha256": self.runner.JUDGE_INSTRUCTION_SHA256,
+            "source_digests": digests,
+            "binary": str(self.binary_path),
+            "seal_evidence": {
+                "freeze_source": "config",
+                "binary_sha256_measured": self.binary_sha,
+                "head_measured": evidence_head_measured,
+                "head_freeze": evidence_head_freeze,
+                "head_parent_measured": source_parent,
+                "head_attestation": evidence_attestation,
+                "seal_footprint": {"parent": source_parent,
+                                   "head": evidence_head_measured,
+                                   "allowed": list(_P0_SEAL_FOOTPRINT_OK),
+                                   "changed": list(footprint_changed),
+                                   "ok": True},
+                "endpoint_origin": dict(origin),
+                "endpoint_origin_freeze": dict(origin),
+                "endpoint_prefix": "/v1",
+                "endpoint_prefix_freeze": "/v1",
+            },
+            "endpoint_origin": dict(origin),
+            "endpoint_prefix": "/v1",
+        }
+        run = _p0_run_tree(self.root / name, run_meta=meta, votes={}, answers=[])
+        config = {
+            "freeze": {"binary_sha256": self.binary_sha,
+                       "head_commit": freeze_head,
+                       "endpoint": "https://api.example.com/v1"},
+            "paths": {"artifact_source": "models/blink-multilingual-64M"},
+        }
+        return run, config
+
+    def _provenance(self, run, config, git, attestation=None):
+        """Replay ``run`` against the scripted git with the local byte
+        attestation fixed to the canonical record (the real tree is mid
+        remediation and does not attest)."""
+        if attestation is None:
+            attestation = _p0_attestation_record(self.SEAL)
+        with mock.patch.object(subprocess, "run", git), \
+                mock.patch.object(self.runner, "head_attestation",
+                                  return_value=attestation):
+            return self.report.corroborate_evidence(run, config)
+
+    def _checks(self, provenance):
+        return {entry["check"]: entry for entry in provenance["checks"]}
+
+    # -- refuse_live gate (DoD 1 and 2) ---------------------------------
+
+    def test_live_gate_accepts_source_parent_and_seal_child(self):
+        # head_commit = the reviewed source parent; HEAD = its direct child.
+        kind, evidence = self._refuse_live(
+            _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT}),
+            self.PARENT)
+        self.assertEqual(kind, "evidence", evidence)
+        self.assertEqual(evidence["head_measured"], self.SEAL)
+        self.assertEqual(evidence["head_freeze"], self.PARENT)
+        self.assertEqual(evidence["head_parent_measured"], self.PARENT)
+        # The intentional seal/parent split is accepted, never required to
+        # be equal: that equality is the impossible self-reference.
+        self.assertNotEqual(evidence["head_measured"], evidence["head_freeze"])
+        self.assertTrue(evidence["head_attestation"]["attested"])
+        self.assertEqual(evidence["head_attestation"]["head_commit"], self.SEAL)
+        self.assertEqual(evidence["head_attestation"]["divergent_members"], [])
+        # LIVE2-CONTENT-01: the measured footprint is recorded and only the
+        # three allowed seal files differ.
+        self.assertTrue(evidence["seal_footprint"]["ok"])
+        self.assertEqual(evidence["seal_footprint"]["changed"],
+                         list(_P0_SEAL_FOOTPRINT_OK))
+        self.assertNotIn("SECRET-BEARER-TOKEN-VALUE", json.dumps(evidence))
+
+    def test_live_gate_rejects_merge_and_root_children(self):
+        # LIVE2-MERGE-01: exactly one parent is required. A merge child
+        # (first parent equals the pin) and a root HEAD both refuse; the
+        # first-parent shortcut a ``HEAD^`` check would allow is closed.
+        for label, parents in (
+                ("merge", {self.SEAL: (self.PARENT, self.UNRELATED)}),
+                ("root", {self.SEAL: None})):
+            with self.subTest(child=label):
+                kind, value = self._refuse_live(
+                    _p0_scripted_git(self.SEAL, parents), self.PARENT)
+                self.assertEqual(kind, "exit", value)
+                self.assertEqual(value[0], 2)
+                self.assertIn("single direct parent", value[1])
+
+    def test_live_gate_rejects_self_reference_pin(self):
+        # The retired contract (head_measured == freeze.head_commit) names
+        # the seal commit itself: refused, and it can never be satisfied.
+        kind, value = self._refuse_live(
+            _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT}), self.SEAL)
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("source parent", value[1])
+
+    def test_live_gate_rejects_grandparent_pin(self):
+        kind, value = self._refuse_live(
+            _p0_scripted_git(self.SEAL,
+                             {self.SEAL: self.PARENT, self.PARENT: self.GRAND}),
+            self.GRAND)
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("wrong ancestry", value[1])
+
+    def test_live_gate_rejects_unrelated_commit_pin(self):
+        kind, value = self._refuse_live(
+            _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT}),
+            self.UNRELATED)
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("wrong ancestry", value[1])
+
+    def test_live_gate_rejects_wrong_pin_forms(self):
+        # A source-parent pin must be a valid full commit id: an
+        # abbreviation, a symbolic ref, non-hex or short spelling is refused
+        # at the head gate (DoD 1). An empty or missing pin is already
+        # refused earlier by the FREEZE-completeness gate, so it fails
+        # closed with that message instead (previous behavior kept).
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        for bad, needle in (("deadbeef", "full 40-hex commit id"),
+                            ("a" * 39, "full 40-hex commit id"),
+                            ("HEAD", "full 40-hex commit id"),
+                            ("z" * 40, "full 40-hex commit id"),
+                            ("a" * 41, "full 40-hex commit id"),
+                            ("", "FREEZE incomplete"),
+                            (None, "FREEZE incomplete")):
+            with self.subTest(head_commit=bad):
+                kind, value = self._refuse_live(git, bad)
+                self.assertEqual(kind, "exit", value)
+                self.assertEqual(value[0], 2)
+                self.assertIn(needle, value[1])
+
+    def test_live_gate_rejects_divergent_and_missing_blob_members(self):
+        # LIVE2-INDEX-01: the gate compares working bytes with HEAD blob
+        # bytes directly. A member whose bytes drifted, and a member whose
+        # HEAD blob is absent, both refuse; the index never enters the
+        # comparison, so no flag can hide the drift.
+        for label, kwargs in (
+                ("divergent", {"divergent": ("eval_llm_utility.py",)}),
+                ("missing_blob", {"missing_blob": ("eval_llm_utility.py",)})):
+            with self.subTest(members=label):
+                kind, value = self._refuse_live(
+                    _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT},
+                                     **kwargs),
+                    self.PARENT)
+                self.assertEqual(kind, "exit", value)
+                self.assertEqual(value[0], 2)
+                self.assertIn("does not attest", value[1])
+                self.assertIn("eval_llm_utility.py", value[1])
+
+    def test_head_swap_during_gate_refuses_before_transport(self):
+        """LIVE3-HEAD-RACE-01 / LIVE4-HEAD-TEST-NAME-01: no transport is built.
+
+        The scripted git swaps HEAD after the ancestry read, so the gate
+        refuses at the attestation. The assertion the test name claims is
+        that the refusal lands before a ``LiveTransport`` (and therefore
+        before any credentialled request) is ever constructed: the
+        constructor is replaced by a counter and must stay at zero.
+        """
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT},
+                               head_swaps=2)
+        constructed = []
+        with mock.patch.object(self.runner, "LiveTransport",
+                               side_effect=lambda *a, **k: constructed.append(a)):
+            kind, value = self._refuse_live(git, self.PARENT)
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("does not attest", value[1])
+        self.assertIn("head_changed_during_attestation", value[1])
+        self.assertEqual(constructed, [],
+                         "the gate must refuse before a LiveTransport exists")
+        # The swap lands after the member loop, at the final HEAD recheck;
+        # what the name claims, and what this asserts above, is that no
+        # transport (and hence no credentialled request) was ever built.
+
+    def test_attestation_pre_loop_branch_statuses(self):
+        """LIVE4-ATTEST-BRANCHES-01: the pre-loop refusals are distinct.
+
+        ``head_attestation`` can refuse before the member loop starts, and
+        each such refusal has its own typed ``git_error``: an ``expected_head``
+        that no longer matches HEAD (``head_changed``), an ``expected_head``
+        that is not a full commit id, an ``expected_head`` that HEAD cannot be
+        compared to, and a ``scripts_dir`` that escapes ``root``. None of
+        them reads a member blob, and all of them fail closed.
+        """
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        with mock.patch.object(subprocess, "run", git):
+            changed = self.runner.head_attestation(expected_head=self.GRAND)
+        self.assertFalse(changed["attested"])
+        self.assertEqual(changed["git_error"], "head_changed")
+        self.assertEqual(changed["head_commit"], self.SEAL)
+        self.assertEqual(changed["members"], {})
+
+        with mock.patch.object(subprocess, "run", git):
+            invalid = self.runner.head_attestation(
+                expected_head=self.SEAL[:12])
+        self.assertEqual(invalid["git_error"], "expected_head_invalid")
+
+        outside = pathlib.Path(self.tmp.name).parent / (
+            pathlib.Path(self.tmp.name).name + "-outside")
+        outside.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, str(outside), True)
+        with mock.patch.object(subprocess, "run", git):
+            escaped = self.runner.head_attestation(
+                root=self.root, scripts_dir=outside)
+        self.assertEqual(escaped["git_error"], "scripts_outside_root")
+        self.assertEqual(escaped["members"], {})
+
+        # A root whose HEAD git cannot answer has no measured head at all.
+        broken = _p0_scripted_git(None, {})
+        with mock.patch.object(subprocess, "run", broken):
+            headless = self.runner.head_attestation(root=self.root,
+                                                    scripts_dir=self.root)
+        self.assertEqual(headless["git_error"], "head_unavailable")
+        self.assertIsNone(headless["head_commit"])
+        self.assertEqual(git.state["blobs"], 0,
+                         "no pre-loop refusal may reach a blob read")
+
+    def test_attestation_working_member_missing_and_type_mismatch(self):
+        """LIVE4-ATTEST-BRANCHES-01: the two in-loop typed statuses.
+
+        A working member that is absent (``missing``, not ``divergent``) and a
+        HEAD object that exists but is not a blob (``type_mismatch``) are
+        separately bucketed, named in the record and refused by the gate.
+        """
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT},
+                               type_mismatch=("PROTOCOL_v2.md",))
+        with mock.patch.object(subprocess, "run", git):
+            typed = self.runner.head_attestation(expected_head=self.SEAL)
+        self.assertFalse(typed["attested"])
+        self.assertEqual(typed["members"]["PROTOCOL_v2.md"], "type_mismatch")
+        self.assertEqual(typed["type_mismatch_members"], ["PROTOCOL_v2.md"])
+        self.assertEqual(typed["divergent_members"], [])
+        self.assertIsNone(typed["git_error"])
+
+        missing_git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        scratch_scripts = self.root / "partial-scripts"
+        scratch_scripts.mkdir()
+        members = list(self.common.REQUIRED_MANIFEST_MEMBERS) \
+            + [self.common.MANIFEST_NAME]
+        for name in members:
+            _p0_write_exact(scratch_scripts / name,
+                            (P0_SCRIPTS / name).read_bytes())
+        absent_name = "PROTOCOL_v2.md"
+        (scratch_scripts / absent_name).unlink()
+        with mock.patch.object(subprocess, "run", missing_git):
+            working_missing = self.runner.head_attestation(
+                root=self.root, scripts_dir=scratch_scripts,
+                expected_head=self.SEAL)
+        self.assertFalse(working_missing["attested"])
+        self.assertEqual(working_missing["members"][absent_name], "missing")
+        self.assertEqual(working_missing["missing_members"], [absent_name])
+        self.assertEqual(working_missing["divergent_members"], [])
+        self.assertIsNone(working_missing["git_error"])
+
+        kind, value = self._refuse_live(
+            _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT},
+                             type_mismatch=("PROTOCOL_v2.md",)),
+            self.PARENT)
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("does not attest", value[1])
+        self.assertIn("PROTOCOL_v2.md", value[1])
+
+    def test_git_blob_transport_failure_is_not_missing_blob(self):
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT},
+                               blob_read_error=True)
+        with mock.patch.object(subprocess, "run", git):
+            record = self.runner.head_attestation(expected_head=self.SEAL)
+        self.assertFalse(record["attested"])
+        self.assertEqual(record["git_error"], "member_read_failed")
+        self.assertEqual(record["missing_members"], [])
+
+    def test_working_member_read_oserror_is_git_error(self):
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        with mock.patch.object(subprocess, "run", git), \
+                mock.patch.object(pathlib.Path, "read_bytes",
+                                  side_effect=OSError("unreadable")):
+            record = self.runner.head_attestation(expected_head=self.SEAL)
+        self.assertFalse(record["attested"])
+        self.assertEqual(record["members"]["eval_llm_utility.py"], "git_error")
+        self.assertEqual(record["git_error"], "member_read_failed")
+
+    def test_live_transport_refuses_missing_endpoint_path(self):
+        for role in ("answer", "judge"):
+            with self.subTest(role=role):
+                config = {"roles": {
+                    "answer": {"endpoint_path": "/v1/chat/completions"},
+                    "judge": {"endpoint_path": "/v1/chat/completions"}}}
+                del config["roles"][role]["endpoint_path"]
+                live = self.runner.LiveTransport(
+                    config, base_url="https://api.example.com")
+                with self.assertRaisesRegex(ValueError, "endpoint_path is required"):
+                    live._chat(role, "prompt")
+
+    def test_live_gate_rejects_missing_git(self):
+        # Missing git stays fail-closed, on every unresolvable leg.
+        for label, git in (
+                ("broken", _p0_scripted_git(self.SEAL,
+                                            {self.SEAL: self.PARENT},
+                                            broken=True)),
+                ("no-head", _p0_scripted_git(None, {})),
+                ("no-parent", _p0_scripted_git(self.SEAL, {self.SEAL: None}))):
+            with self.subTest(git=label):
+                kind, value = self._refuse_live(git, self.PARENT)
+                self.assertEqual(kind, "exit", value)
+                self.assertEqual(value[0], 2)
+                self.assertIn("git cannot report HEAD and its single direct "
+                              "parent", value[1])
+
+    # -- report replay/provenance (DoD 3) -------------------------------
+
+    def test_report_accepts_source_parent_pin_not_corruption(self):
+        # head_measured is the seal commit and head_freeze its source
+        # parent: the values differ by design and the report must verify the
+        # direct-parent rule instead of labeling that split corruption.
+        run, config = self._live_run("report-accept", self.SEAL, self.PARENT)
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        provenance = self._provenance(run, config, git)
+        self.assertTrue(provenance["ok"], provenance["checks"])
+        checks = self._checks(provenance)
+        self.assertEqual(checks["sealed.freeze.head_commit"]["status"],
+                         "match")
+        self.assertEqual(checks["sealed.freeze.head_commit"]["recorded"],
+                         self.PARENT)
+        self.assertEqual(checks["sealed.freeze.head_commit"]["measured"],
+                         self.PARENT)
+        for name in ("sealed.freeze.head_commit", "seal_evidence.head_freeze",
+                     "seal_evidence.head_measured"):
+            self.assertEqual(checks[name]["status"], "match", name)
+        self.assertNotEqual(
+            config["freeze"]["head_commit"],
+            run["run_meta"]["source_digests"]["head_commit_measured"],
+            "the fixture must exercise the intentional seal/parent split")
+
+    def test_report_rejects_self_reference_pin(self):
+        # freeze.head_commit naming the seal commit itself is the retired
+        # deadlock form: the report names it as a parent-rule mismatch.
+        run, config = self._live_run("report-self", self.SEAL, self.PARENT,
+                                     freeze_head=self.SEAL)
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        provenance = self._provenance(run, config, git)
+        self.assertFalse(provenance["ok"])
+        entry = self._checks(provenance)["sealed.freeze.head_commit"]
+        self.assertEqual(entry["recorded"], self.SEAL)
+        self.assertEqual(entry["measured"], self.PARENT)
+        self.assertEqual(entry["status"], "mismatch")
+
+    def test_report_rejects_wrong_parent_pins(self):
+        git = _p0_scripted_git(self.SEAL,
+                               {self.SEAL: self.PARENT, self.PARENT: self.GRAND})
+        for label, wrong in (("grandparent", self.GRAND),
+                             ("unrelated", self.UNRELATED)):
+            with self.subTest(pin=label):
+                run, config = self._live_run("report-wrong-" + label,
+                                             self.SEAL, self.PARENT,
+                                             freeze_head=wrong)
+                with mock.patch.object(subprocess, "run", git):
+                    provenance = self.report.corroborate_evidence(run, config)
+                self.assertFalse(provenance["ok"])
+                entry = self._checks(provenance)["sealed.freeze.head_commit"]
+                self.assertEqual(entry["recorded"], wrong)
+                self.assertEqual(entry["measured"], self.PARENT)
+                self.assertEqual(entry["status"], "mismatch")
+
+    def test_report_seal_evidence_head_freeze_binds_parent(self):
+        # The seal_evidence pair carries the same rule: head_freeze is the
+        # source parent of head_measured. A tampered or missing claim fails
+        # closed and is named.
+        run, config = self._live_run("report-evidence-ok", self.SEAL,
+                                     self.PARENT)
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        provenance = self._provenance(run, config, git)
+        self.assertTrue(provenance["ok"], provenance["checks"])
+        entry = self._checks(provenance)["seal_evidence.head_freeze"]
+        self.assertEqual(entry["recorded"], self.PARENT)
+        self.assertEqual(entry["measured"], self.PARENT)
+        self.assertEqual(entry["status"], "match")
+        for label, claim, status in (
+                ("self", self.SEAL, "mismatch"),
+                ("grandparent", self.GRAND, "mismatch")):
+            with self.subTest(claim=label):
+                run, config = self._live_run("report-evidence-" + label,
+                                             self.SEAL, self.PARENT,
+                                             evidence_head_freeze=claim)
+                with mock.patch.object(subprocess, "run", git):
+                    provenance = self.report.corroborate_evidence(run, config)
+                self.assertFalse(provenance["ok"])
+                entry = self._checks(provenance)["seal_evidence.head_freeze"]
+                self.assertEqual(entry["recorded"], claim)
+                self.assertEqual(entry["measured"], self.PARENT)
+                self.assertEqual(entry["status"], status)
+
+    def test_report_preserves_recorded_measured_orientation(self):
+        # recorded = the artifact's claim, measured = the local
+        # re-derivation (SEC6-KIMI-01 / SEC6-QWEN-01). The head rows keep
+        # that orientation: head_measured compares the recorded seal commit
+        # against the run_tree re-measurement, head_freeze and
+        # sealed.freeze.head_commit compare their source-parent claims
+        # against the parent re-derived from the measured seal commit.
+        run, config = self._live_run("report-orientation", self.SEAL,
+                                     self.PARENT,
+                                     evidence_head_measured=self.GRAND)
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        provenance = self._provenance(run, config, git)
+        checks = self._checks(provenance)
+        seal_row = checks["seal_evidence.head_measured"]
+        self.assertEqual(seal_row["recorded"], self.GRAND)
+        self.assertEqual(seal_row["measured"], self.SEAL)
+        self.assertEqual(seal_row["status"], "mismatch")
+        freeze_row = checks["sealed.freeze.head_commit"]
+        self.assertEqual(freeze_row["recorded"], self.PARENT)
+        self.assertEqual(freeze_row["measured"], self.PARENT)
+        self.assertEqual(freeze_row["status"], "match")
+        parent_row = checks["seal_evidence.head_freeze"]
+        self.assertEqual(parent_row["recorded"], self.PARENT)
+        self.assertEqual(parent_row["measured"], self.PARENT)
+        self.assertEqual(parent_row["status"], "match")
+
+    def test_report_fails_closed_on_unresolvable_seal_parent(self):
+        # A seal commit whose direct parent git cannot resolve, or a run
+        # that recorded no seal commit at all, never passes: the parent rule
+        # is unavailable/missing, not a tolerated gap.
+        run, config = self._live_run("report-unresolved", "0" * 40, self.PARENT,
+                                     evidence_head_measured="0" * 40)
+        git = _p0_scripted_git("0" * 40, {})
+        provenance = self._provenance(run, config, git)
+        self.assertFalse(provenance["ok"])
+        checks = self._checks(provenance)
+        self.assertEqual(checks["sealed.freeze.head_commit"]["status"],
+                         "unavailable")
+        self.assertEqual(checks["seal_evidence.head_freeze"]["status"],
+                         "unavailable")
+        self.assertEqual(checks["HEAD"]["status"], "match")
+        missing = dict(run["run_meta"])
+        missing["source_digests"] = dict(missing["source_digests"])
+        missing["source_digests"]["head_commit_measured"] = None
+        run_missing = _p0_run_tree(self.root / "report-missing-seal",
+                                   run_meta=missing, votes={}, answers=[])
+        provenance = self._provenance(run_missing, config, git)
+        self.assertFalse(provenance["ok"])
+        checks = self._checks(provenance)
+        self.assertEqual(checks["sealed.freeze.head_commit"]["status"],
+                         "missing")
+        self.assertEqual(checks["seal.commit_format"]["status"], "missing")
+
+    def test_report_verifies_recorded_parent_measurement(self):
+        # LIVE2-REPLAY-PARENT-01: the runner-recorded parent measurement is
+        # consumed and verified, not published unchecked.
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        run, config = self._live_run("report-parent-ok", self.SEAL, self.PARENT)
+        provenance = self._provenance(run, config, git)
+        entry = self._checks(provenance)["seal_evidence.head_parent_measured"]
+        self.assertEqual(entry["recorded"], self.PARENT)
+        self.assertEqual(entry["measured"], self.PARENT)
+        self.assertEqual(entry["status"], "match")
+        # A recorded parent that is not the re-derived sole parent fails.
+        run, config = self._live_run("report-parent-tampered", self.SEAL,
+                                     self.PARENT)
+        run["run_meta"]["seal_evidence"]["head_parent_measured"] = self.GRAND
+        provenance = self._provenance(run, config, git)
+        self.assertFalse(provenance["ok"])
+        entry = self._checks(provenance)["seal_evidence.head_parent_measured"]
+        self.assertEqual(entry["recorded"], self.GRAND)
+        self.assertEqual(entry["measured"], self.PARENT)
+        self.assertEqual(entry["status"], "mismatch")
+
+    def test_report_verifies_recorded_attestation(self):
+        # LIVE2-INDEX-01 replay: the recorded byte attestation must equal
+        # the locally re-derived member-by-member record.
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        run, config = self._live_run("report-att-ok", self.SEAL, self.PARENT)
+        provenance = self._provenance(run, config, git)
+        entry = self._checks(provenance)["seal_evidence.head_attestation"]
+        self.assertEqual(entry["status"], "match")
+        self.assertEqual(entry["recorded"], entry["measured"])
+        tampered = copy.deepcopy(entry["recorded"])
+        tampered["divergent_members"] = ["eval_llm_utility.py"]
+        tampered["members"] = dict(
+            tampered["members"], **{"eval_llm_utility.py": "divergent"})
+        absent = _p0_attestation_record(self.SEAL)
+        for label, claim, status in (("divergent-member", tampered, "mismatch"),
+                                     ("unattested", dict(tampered, attested=False),
+                                      "missing"),
+                                     ("absent", absent, "missing")):
+            with self.subTest(claim=label):
+                run, config = self._live_run("report-att-" + label,
+                                             self.SEAL, self.PARENT,
+                                             evidence_attestation=claim)
+                if label == "absent":
+                    run["run_meta"]["seal_evidence"]["head_attestation"] = None
+                provenance = self._provenance(run, config, git)
+                self.assertFalse(provenance["ok"])
+                entry = self._checks(provenance)[
+                    "seal_evidence.head_attestation"]
+                self.assertEqual(entry["status"], status)
+
+    def test_report_verifies_recorded_footprint(self):
+        # LIVE2-CONTENT-01 replay: the recorded parent..HEAD diff must equal
+        # the locally measured diff and stay inside the allowed seal files.
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        run, config = self._live_run("report-fp-ok", self.SEAL, self.PARENT)
+        provenance = self._provenance(run, config, git)
+        entry = self._checks(provenance)["seal_evidence.seal_footprint"]
+        self.assertEqual(entry["status"], "match")
+        self.assertEqual(entry["measured"]["parent"], self.PARENT)
+        self.assertEqual(entry["measured"]["head"], self.SEAL)
+        self.assertEqual(entry["measured"]["allowed"], list(_P0_SEAL_FOOTPRINT_OK))
+        self.assertEqual(entry["measured"]["changed"], list(_P0_SEAL_FOOTPRINT_OK))
+        # A recorded footprint that names the runner (outside the allowed
+        # set) or denies itself fails closed.
+        for label, changed in (("runner-file",
+                                ["scripts/partner_utility/eval_llm_utility.py"]),
+                               ("extra-file", list(_P0_SEAL_FOOTPRINT_OK)
+                                + ["docs/report.md"])):
+            with self.subTest(changed=label):
+                run, config = self._live_run("report-fp-" + label,
+                                             self.SEAL, self.PARENT,
+                                             footprint_changed=changed)
+                provenance = self._provenance(run, config, git)
+                self.assertFalse(provenance["ok"])
+                entry = self._checks(provenance)["seal_evidence.seal_footprint"]
+                self.assertEqual(entry["status"], "mismatch")
+
+    def test_report_verifies_complete_attestation_arrays_and_types(self):
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        canonical = _p0_attestation_record(self.SEAL)
+        mutations = {
+            "divergent-array": ("divergent_members", ["eval_llm_utility.py"]),
+            "missing-array": ("missing_members", [self.common.MANIFEST_NAME]),
+            "type-array": ("type_mismatch_members", ["PROTOCOL_v2.md"]),
+            "git-error": ("git_error", "member_read_failed"),
+            "missing-array-type": ("missing_members", {}),
+            "members-type": ("members", []),
+            "attested-type": ("attested", "true"),
+        }
+        for label, (field, value) in mutations.items():
+            with self.subTest(field=label):
+                claim = copy.deepcopy(canonical)
+                claim[field] = value
+                run, config = self._live_run("att-array-" + label, self.SEAL,
+                                             self.PARENT,
+                                             evidence_attestation=claim)
+                provenance = self._provenance(run, config, git)
+                entry = self._checks(provenance)["seal_evidence.head_attestation"]
+                self.assertFalse(provenance["ok"])
+                self.assertEqual(entry["status"], "mismatch")
+
+    def test_report_verifies_complete_footprint_metadata(self):
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        canonical = {
+            "parent": self.PARENT, "head": self.SEAL,
+            "allowed": list(_P0_SEAL_FOOTPRINT_OK),
+            "changed": list(_P0_SEAL_FOOTPRINT_OK), "ok": True,
+        }
+        mutations = {
+            "parent": ("parent", self.GRAND),
+            "head": ("head", self.GRAND),
+            "allowed": ("allowed", list(_P0_SEAL_FOOTPRINT_OK) + ["runner.py"]),
+            "changed": ("changed", []),
+            "ok": ("ok", "true"),
+        }
+        for label, (field, value) in mutations.items():
+            with self.subTest(field=label):
+                claim = copy.deepcopy(canonical)
+                claim[field] = value
+                run, config = self._live_run("fp-meta-" + label, self.SEAL,
+                                             self.PARENT)
+                run["run_meta"]["seal_evidence"]["seal_footprint"] = claim
+                provenance = self._provenance(run, config, git)
+                entry = self._checks(provenance)["seal_evidence.seal_footprint"]
+                self.assertFalse(provenance["ok"])
+                self.assertEqual(entry["status"], "mismatch")
+
+    def test_report_rejects_non_full_seal_commit_before_parent_resolution(self):
+        # LIVE2-REPLAY-REV-01: an abbreviated or symbolic recorded seal
+        # commit is refused before any parent is derived from it.
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        for label, recorded in (("short", self.SEAL[:12]),
+                                ("symbolic", "HEAD"),
+                                ("non-hex", "z" * 40)):
+            with self.subTest(seal_commit=label):
+                run, config = self._live_run("report-fmt-" + label,
+                                             recorded, self.PARENT)
+                provenance = self._provenance(run, config, git)
+                self.assertFalse(provenance["ok"])
+                entry = self._checks(provenance)["seal.commit_format"]
+                self.assertEqual(entry["recorded"], recorded)
+                self.assertIsNone(entry["measured"])
+                self.assertEqual(entry["status"], "missing")
+
+
+class PartnerLiveSealGitIntegrationTests(unittest.TestCase):
+    """LIVE2-CONTENT-01 / LIVE2-INDEX-01 / LIVE2-ENDPOINT-01: real git
+    evidence, no project git mutation.
+
+    Every scenario builds a throwaway git repository under the system temp
+    root and points the harness authorities at it; the project repository
+    is never the ``-C`` target and never receives objects, refs, config or
+    working-tree changes. These are the integration tests behind the seal
+    contract: a malicious direct child, a merge child, a sibling pin,
+    skip-worktree/assume-unchanged drift, manifest drift, replace refs and
+    the positive dedicated-seal accept all run against real git, while unit
+    mocks stay reserved for branch errors.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="p0-live-seal-git-")
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.scripts = self.repo / "scripts" / "partner_utility"
+        self.scripts.mkdir(parents=True)
+        self.common = _p0_common()
+        self.runner = _p0_runner()
+        self.report = _p0_report()
+        self.binary = self.repo / "build" / "crow.exe"
+        self.binary.parent.mkdir(parents=True)
+        self.binary.write_bytes(b"synthetic-binary-for-live-seal-integration")
+        self.binary_sha = hashlib.sha256(self.binary.read_bytes()).hexdigest()
+        self._member_bytes = {}
+        for name in list(self.common.REQUIRED_MANIFEST_MEMBERS) \
+                + [self.common.MANIFEST_NAME]:
+            self._member_bytes[name] = ("payload of %s\n" % name).encode()
+        init = subprocess.run(["git", "init", "-q", str(self.repo)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self._git("config", "core.autocrlf", "false")
+        self._git("config", "user.name", "p0-live-seal-test")
+        self._git("config", "user.email", "p0-live-seal-test@example.invalid")
+
+    # -- real-git helpers -------------------------------------------------
+
+    def _git(self, *args, check=True):
+        completed = subprocess.run(["git", "-C", str(self.repo)] + list(args),
+                                   capture_output=True, text=True, timeout=60)
+        if check and completed.returncode != 0:
+            self.fail("git %s failed: %s" % (list(args), completed.stderr))
+        return completed
+
+    def _commit_all(self, message):
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", message)
+        return self._git("rev-parse", "HEAD").stdout.strip()
+
+    def _write_members(self):
+        for name, blob in self._member_bytes.items():
+            _p0_write_exact(self.scripts / name, blob)
+
+    def _apply_seal_file_changes(self):
+        """The only working-tree changes a dedicated seal commit may carry."""
+        _p0_write_exact(
+            self.scripts / "eval_llm_config.json",
+            self._member_bytes["eval_llm_config.json"] + b"# freeze filled\n")
+        _p0_write_exact(
+            self.scripts / "PROTOCOL_v2.md",
+            self._member_bytes["PROTOCOL_v2.md"] + b"<!-- sealed -->\n")
+        self.common.seal_manifest(self.scripts)
+
+    def _build_sealed_repo(self):
+        """Commit A (reviewed source) -> commit B (dedicated seal)."""
+        self._write_members()
+        source = self._commit_all("reviewed source")
+        self._apply_seal_file_changes()
+        seal = self._commit_all("seal: regenerate pins and freeze")
+        return source, seal
+
+    def _config(self, head_commit, answer_path="/v1/chat/completions",
+                judge_path="/v1/chat/completions"):
+        roles = {"answer": {"model": "m"}, "judge": {"model": "j"}}
+        if answer_path is not None:
+            roles["answer"]["endpoint_path"] = answer_path
+        if judge_path is not None:
+            roles["judge"]["endpoint_path"] = judge_path
+        return {
+            "roles": roles,
+            "transport": {"scheme": "https"},
+            "freeze": {"answer_model": "m", "judge_model": "j",
+                       "endpoint": "https://api.example.com",
+                       "endpoint_honors_seed": "yes",
+                       "binary_sha256": self.binary_sha,
+                       "measured_model_bytes": "1",
+                       "measured_parameter_count": "64000000",
+                       "head_commit": head_commit,
+                       "semantic_review": "reviewer 2026-12-02"},
+        }
+
+    def _args(self):
+        return types.SimpleNamespace(
+            mode="live", freeze=None, manifest=None, binary=None,
+            scenarios=None, config=None, artifact_source=None,
+            output_dir=None, run_id="scratch-seal")
+
+    def _refuse_live(self, config, env_extra=None, trust_manifest=False):
+        """Run the full live gate against the scratch repository.
+
+        Only the canonical-path constants (``common.ROOT``/``common.SCRIPTS``)
+        and the canonical binary locator are pointed at the scratch tree so
+        ``refuse_live`` exercises its real manifest/binary/HEAD/footprint/
+        attestation authorities there; every git answer is real. ``trust_manifest``
+        bypasses only the earlier manifest authority so a malformed manifest
+        rename case still exercises the footprint refusal.
+        """
+        env = {"CROW_EVAL_LIVE": "1",
+               "CROW_EVAL_BASE_URL": "https://api.example.com",
+               "CROW_EVAL_API_KEY": "SECRET-SCRATCH-TOKEN",
+               "CROW_EVAL_ANSWER_MODEL": "m",
+               "CROW_EVAL_JUDGE_MODEL": "j"}
+        env.update(env_extra or {})
+        stderr = io.StringIO()
+        with mock.patch.object(self.common, "ROOT", self.repo), \
+                mock.patch.object(self.common, "SCRIPTS", self.scripts), \
+                mock.patch.object(self.runner, "canonical_binary",
+                                  return_value=self.binary), \
+                mock.patch.object(self.common, "assert_sealed_manifest",
+                                  return_value=True) if trust_manifest else \
+                mock.patch.object(self.common, "assert_sealed_manifest",
+                                  wraps=self.common.assert_sealed_manifest), \
+                mock.patch.dict(os.environ, env), \
+                contextlib.redirect_stderr(stderr):
+            try:
+                evidence = self.runner.refuse_live(self._args(), config)
+            except SystemExit as caught:
+                return "exit", (caught.code, stderr.getvalue())
+        return "evidence", evidence
+
+    # -- attestation over real bytes ---------------------------------------
+
+    def test_attestation_matches_clean_tree_and_detects_drift(self):
+        self._write_members()
+        self._commit_all("reviewed source")
+        record = self.runner.head_attestation(self.repo, self.scripts)
+        self.assertTrue(record["attested"], record)
+        self.assertEqual(record["git_error"], None)
+        for name, status in record["members"].items():
+            self.assertEqual(status, "match", name)
+        # Working-byte drift with no index involvement: the member is never
+        # staged, so status-only checks stay green while bytes differ.
+        target = self.scripts / "eval_llm_utility.py"
+        _p0_write_exact(target, target.read_bytes() + b"# drift\n")
+        record = self.runner.head_attestation(self.repo, self.scripts)
+        self.assertFalse(record["attested"], record)
+        self.assertEqual(record["members"]["eval_llm_utility.py"],
+                         "divergent")
+        self.assertEqual(record["divergent_members"], ["eval_llm_utility.py"])
+
+    def test_skip_worktree_and_assume_unchanged_drift_refused(self):
+        # LIVE2-INDEX-01: index flags cannot hide working-byte drift from
+        # the byte comparison, and the full live gate refuses even when the
+        # pins were regenerated over the drifted bytes (the status-only
+        # inference this test replaces would have called the tree clean).
+        for label, flag in (("skip-worktree", "--skip-worktree"),
+                            ("assume-unchanged", "--assume-unchanged")):
+            with self.subTest(flag=label):
+                source, seal = self._build_sealed_repo()
+                member = self.scripts / "eval_llm_report.py"
+                original = member.read_bytes()
+                try:
+                    _p0_write_exact(member, original + b"# drift\n")
+                    rel = str(member.relative_to(self.repo)).replace(os.sep,
+                                                                     "/")
+                    self._git("update-index", flag, rel)
+                    status = self._git("status", "--porcelain", "--", rel)
+                    self.assertEqual(status.stdout.strip(), "",
+                                     "the index flag must hide the drift "
+                                     "from status for the test to bite")
+                    # The attacker re-pins over the drifted bytes, so the
+                    # manifest authority passes and only the byte comparison
+                    # can catch the drift.
+                    self.common.seal_manifest(self.scripts)
+                    record = self.runner.head_attestation(self.repo,
+                                                          self.scripts)
+                    self.assertEqual(record["members"]["eval_llm_report.py"],
+                                     "divergent")
+                    kind, value = self._refuse_live(self._config(source))
+                    self.assertEqual(kind, "exit", value)
+                    self.assertEqual(value[0], 2)
+                    self.assertIn("does not attest", value[1])
+                    self.assertIn("eval_llm_report.py", value[1])
+                finally:
+                    self._git("update-index", "--no-" + flag.lstrip("-"), rel,
+                              check=False)
+                    _p0_write_exact(member, original)
+
+    def test_manifest_drift_refused(self):
+        # The manifest is attested as the eighth file. An appended-comment
+        # drift still parses as a seal, so the manifest authority passes
+        # and the byte attestation owns the refusal.
+        self._write_members()
+        source = self._commit_all("reviewed source")
+        self._apply_seal_file_changes()
+        self._commit_all("seal: regenerate pins and freeze")
+        manifest = self.scripts / self.common.MANIFEST_NAME
+        _p0_write_exact(manifest, manifest.read_bytes() + b"# drift\n")
+        record = self.runner.head_attestation(self.repo, self.scripts)
+        self.assertFalse(record["attested"], record)
+        self.assertIn(self.common.MANIFEST_NAME, record["divergent_members"])
+        kind, value = self._refuse_live(self._config(source))
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("does not attest", value[1])
+        self.assertIn(self.common.MANIFEST_NAME, value[1])
+
+    # -- seal-commit shape over real git -----------------------------------
+
+    def test_dedicated_seal_commit_accepted_end_to_end(self):
+        source, seal = self._build_sealed_repo()
+        kind, evidence = self._refuse_live(self._config(source))
+        self.assertEqual(kind, "evidence", evidence)
+        self.assertEqual(evidence["head_measured"], seal)
+        self.assertEqual(evidence["head_freeze"], source)
+        self.assertEqual(evidence["head_parent_measured"], source)
+        self.assertTrue(evidence["head_attestation"]["attested"])
+        self.assertEqual(evidence["seal_footprint"]["changed"],
+                         sorted(evidence["seal_footprint"]["changed"]))
+        self.assertTrue(evidence["seal_footprint"]["ok"])
+        self.assertNotIn("SECRET-SCRATCH-TOKEN", json.dumps(evidence))
+
+    def test_malicious_direct_child_changing_runner_refused(self):
+        # LIVE2-CONTENT-01: a direct child of the source parent that also
+        # changes the runner is not a dedicated seal commit. The attacker
+        # even re-pins the manifest over the drifted bytes, so the refusal
+        # must come from the footprint, not the manifest authority.
+        self._write_members()
+        source = self._commit_all("reviewed source")
+        self._apply_seal_file_changes()
+        runner_file = self.scripts / "eval_llm_utility.py"
+        _p0_write_exact(runner_file, runner_file.read_bytes() + b"# evil\n")
+        self.common.seal_manifest(self.scripts)
+        self._commit_all("seal: regenerate pins and freeze")
+        footprint = self.runner._seal_footprint(
+            self.repo, source,
+            self._git("rev-parse", "HEAD").stdout.strip(),
+            scripts_dir=self.scripts)
+        self.assertFalse(footprint["ok"])
+        self.assertIn("scripts/partner_utility/eval_llm_utility.py",
+                      footprint["changed"])
+        kind, value = self._refuse_live(self._config(source))
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("seal footprint", value[1])
+        self.assertIn("eval_llm_utility.py", value[1])
+
+    def test_merge_child_refused(self):
+        # LIVE2-MERGE-01: two parents, even with the pin as first parent.
+        self._write_members()
+        source = self._commit_all("reviewed source")
+        _p0_write_exact(self.repo / "side.txt", b"side line\n")
+        side = self._commit_all("side work")
+        self._git("checkout", "-q", source)
+        self._apply_seal_file_changes()
+        self._commit_all("seal work")
+        self._git("merge", "-q", "--no-ff", "-m", "merge side", side)
+        self.assertIsNone(self.runner._git_head_parents(self.repo))
+        kind, value = self._refuse_live(self._config(source))
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("single direct parent", value[1])
+
+    def test_sibling_pin_refused(self):
+        # The pin names a sibling line of the real parent: wrong ancestry
+        # even though HEAD itself is a single-parent child of the source.
+        _p0_write_exact(self.repo / "base.txt", b"base line\n")
+        grandparent = self._commit_all("base")
+        _p0_write_exact(self.repo / "sibling.txt", b"sibling line\n")
+        sibling = self._commit_all("sibling line")
+        self._git("checkout", "-q", grandparent)
+        self._write_members()
+        source = self._commit_all("reviewed source")
+        self.assertNotEqual(source, sibling)
+        self._apply_seal_file_changes()
+        self._commit_all("seal: regenerate pins and freeze")
+        kind, value = self._refuse_live(self._config(sibling))
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("wrong ancestry", value[1])
+
+    def test_root_head_refused(self):
+        # A repository whose HEAD is a root commit cannot satisfy the
+        # single-parent seal proof whatever the pin says.
+        self._write_members()
+        self.common.seal_manifest(self.scripts)
+        self._commit_all("root")
+        self.assertIsNone(self.runner._git_head_parents(self.repo))
+        kind, value = self._refuse_live(self._config("0" * 40))
+        self.assertEqual(kind, "exit", value)
+        self.assertIn("single direct parent", value[1])
+
+    def test_replace_ref_cannot_rewrite_the_seal_parent(self):
+        # LIVE2-REPLACE-01: a refs/replace/* mapping of the seal commit to an
+        # evil direct child rewrites naive object content (blob bytes and
+        # parent walks that resolve through the replaced object), but the
+        # gate's GIT_NO_REPLACE_OBJECTS=1 reads still see the real seal
+        # commit, and the drifted working bytes refuse at the attestation.
+        source, seal = self._build_sealed_repo()
+        # Evil line: a different direct child of the source parent whose
+        # seal file bytes differ from the real seal commit.
+        self._git("checkout", "-q", source)
+        self._apply_seal_file_changes()
+        evil_config = self.scripts / "eval_llm_config.json"
+        _p0_write_exact(evil_config,
+                        evil_config.read_bytes() + b"# evil freeze\n")
+        self.common.seal_manifest(self.scripts)
+        evil = self._commit_all("evil seal work")
+        self.assertNotEqual(evil, seal)
+        self._git("replace", seal, evil)
+        try:
+            rel = "scripts/partner_utility/eval_llm_config.json"
+            naive = subprocess.run(
+                ["git", "-C", str(self.repo), "cat-file", "blob",
+                 "%s:%s" % (seal, rel)],
+                capture_output=True, timeout=60)
+            honest = subprocess.run(
+                ["git", "-C", str(self.repo), "cat-file", "blob",
+                 "%s:%s" % (seal, rel)],
+                capture_output=True, timeout=60,
+                env=dict(os.environ, GIT_NO_REPLACE_OBJECTS="1"))
+            self.assertEqual(naive.returncode, 0)
+            self.assertEqual(honest.returncode, 0)
+            self.assertNotEqual(naive.stdout, honest.stdout,
+                                "the replace ref must rewrite naive content "
+                                "for the test to bite")
+            # Materialize the evil bytes in the working tree through the
+            # replaced object, as the attacker would.
+            self._git("reset", "--hard", "-q", seal)
+            self.assertEqual(self.runner._git_head_parents(self.repo),
+                             (seal, source))
+            record = self.runner.head_attestation(self.repo, self.scripts)
+            self.assertFalse(record["attested"], record)
+            self.assertEqual(record["members"]["eval_llm_config.json"],
+                             "divergent")
+            kind, value = self._refuse_live(self._config(source))
+            self.assertEqual(kind, "exit", value)
+            self.assertEqual(value[0], 2)
+            self.assertIn("does not attest", value[1])
+        finally:
+            self._git("replace", "-d", seal, check=False)
+
+    def _repo_relative(self, path):
+        return str(pathlib.Path(path).relative_to(self.repo)).replace(os.sep,
+                                                                     "/")
+
+    def _reset_scratch_repo(self):
+        """Return the scratch repo to one empty baseline commit.
+
+        Each rename fixture needs a parent that does not already carry the
+        destination, so the iteration starts from the same root commit
+        instead of inheriting the previous iteration's files.
+        """
+        if getattr(self, "_base_commit", None) is None:
+            _p0_write_exact(self.repo / "baseline.txt", b"baseline\n")
+            self._base_commit = self._commit_all("baseline")
+        self._git("reset", "--hard", "-q", self._base_commit)
+        self._git("clean", "-q", "-f", "-d", check=False)
+        return self._base_commit
+
+    def _build_true_rename_repo(self, destination,
+                                forbidden="eval_llm_utility.py"):
+        """One commit pair where the destination is ABSENT in the parent.
+
+        The parent commit carries the forbidden source and every member
+        except ``destination``, so ``git mv forbidden destination`` is a
+        genuine 100 % rename rather than a modify-existing-path. Returns
+        ``(parent, rename_commit)``.
+        """
+        self._reset_scratch_repo()
+        for name, blob in self._member_bytes.items():
+            if name == destination:
+                continue
+            _p0_write_exact(self.scripts / name, blob)
+        parent = self._commit_all("source without %s" % destination)
+        self._git("mv", self._repo_relative(self.scripts / forbidden),
+                  self._repo_relative(self.scripts / destination))
+        rename = self._commit_all("true rename forbidden -> %s" % destination)
+        return parent, rename
+
+    def test_forbidden_source_renamed_to_each_seal_path_refused(self):
+        """LIVE3-RENAME-01 / LIVE4-RENAME-TEST-01: a TRUE rename is caught.
+
+        Each fixture renames the forbidden runner into an allowed seal
+        destination that does NOT exist in the parent commit, so git records
+        a 100 % rename (``R100``) and not a content rewrite. A flagless diff
+        then reports only the destination and hides the forbidden source:
+        that is the old defect. The production helper, which passes
+        ``--no-renames --no-ext-diff``, still lists the forbidden path and
+        both the footprint record and the live gate refuse.
+        """
+        for destination in self.runner.SEAL_FOOTPRINT_ALLOWED:
+            with self.subTest(destination=destination):
+                source, rename = self._build_true_rename_repo(destination)
+                forbidden_rel = self._repo_relative(
+                    self.scripts / "eval_llm_utility.py")
+                destination_rel = self._repo_relative(
+                    self.scripts / destination)
+                try:
+                    # The fixture must be a real rename, and the destination
+                    # must be absent in the parent (otherwise a modify of an
+                    # existing seal file would be indistinguishable).
+                    status = self._git("diff", "--name-status", "-M",
+                                       source, rename).stdout.split("\t")
+                    self.assertEqual(status[0].strip(), "R100", status)
+                    self.assertEqual([status[1].strip(), status[2].strip()],
+                                     [forbidden_rel, destination_rel])
+                    absent = subprocess.run(
+                        ["git", "-C", str(self.repo), "cat-file", "-e",
+                         "%s:%s" % (source, destination_rel)],
+                        capture_output=True, text=True, timeout=60)
+                    self.assertNotEqual(absent.returncode, 0,
+                                        "the destination must be absent in "
+                                        "the parent for the rename to be the "
+                                        "defect under test")
+                    # Flagless control: default rename detection hides the
+                    # forbidden source and reports only the destination.
+                    flagless = self._git("diff", "--name-only", source,
+                                         rename).stdout.split()
+                    self.assertEqual(flagless, [destination_rel])
+                    self.assertNotIn(forbidden_rel, flagless,
+                                     "the old flagless diff hid the forbidden "
+                                     "source; without that the test is vacuous")
+                    # Production helpers: runner and replay both stay
+                    # rename-blind and list the forbidden source.
+                    runner_changed = self.runner._git_tree_diff(
+                        self.repo, source, rename)
+                    replay_changed = self.report._git_tree_diff(
+                        self.repo, source, rename)
+                    self.assertEqual(runner_changed, replay_changed)
+                    self.assertIn(forbidden_rel, runner_changed)
+                    footprint = self.runner._seal_footprint(
+                        self.repo, source, rename, scripts_dir=self.scripts)
+                    self.assertFalse(footprint["ok"])
+                    self.assertIn(forbidden_rel, footprint["changed"])
+                    self.assertEqual(footprint["changed"], runner_changed)
+                    replay_allowed = self.report._seal_footprint_allowed()
+                    self.assertFalse(set(replay_changed) <= set(replay_allowed))
+                    kind, value = self._refuse_live(self._config(source),
+                                                    trust_manifest=True)
+                    self.assertEqual(kind, "exit", value)
+                    self.assertEqual(value[0], 2)
+                    self.assertIn("seal footprint", value[1])
+                finally:
+                    self._reset_scratch_repo()
+
+    def test_missing_role_endpoint_path_refused(self):
+        # LIVE2-ENDPOINT-01: no silent default; the freeze step must set the
+        # role paths explicitly.
+        source, seal = self._build_sealed_repo()
+        for role in ("answer", "judge"):
+            with self.subTest(role=role):
+                config = self._config(source, answer_path="/v1/chat/completions",
+                                      judge_path="/v1/chat/completions")
+                del config["roles"][role]["endpoint_path"]
+                kind, value = self._refuse_live(config)
+                self.assertEqual(kind, "exit", value)
+                self.assertEqual(value[0], 2)
+                self.assertIn("roles.%s.endpoint_path is required" % role,
+                              value[1])
+
+
+class PartnerFinalLiveReattestationTests(unittest.TestCase):
+    """LIVE3-TOCTOU-TEST-01: final drift fails before artifact writes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-final-live-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.runner = _p0_runner()
+
+    def _run(self, evidence):
+        run = object.__new__(self.runner.HarnessRun)
+        run.args = types.SimpleNamespace(mode="live")
+        run.run_id = "final-live-test"
+        run.config = {"freeze": {"head_commit": "a" * 40}}
+        run.transport = types.SimpleNamespace(live=True,
+                                              evidence=self.runner.EVIDENCE_LIVE)
+        run.seal_evidence = evidence
+        run.seal_base_url = "https://api.example.com"
+        run.run_dir = self.root / "must-not-exist"
+        run.counts = {}
+        run.latency = {}
+        run.map = {}
+        run.drops = {}
+        run.db_link_modes = {}
+        run.records = {"votes": {}, "harm": {}, "preflight": [],
+                       "scan": [], "blocks": [], "hook_raw": [],
+                       "recall_raw": [], "answers": [], "judgments": []}
+        run.requested_arms = self.runner.ARMS
+        run.seeded_rows = []
+        run.t_empty_blocks = []
+        run.bank = {}
+        run.binary = self.root / "crow"
+        run.home_root = self.root / "home"
+        run.db_store = self.root / "db"
+        run.artifact_source = self.root / "artifact"
+        return run
+
+    def _evidence(self):
+        return {
+            "head_measured": "b" * 40,
+            "binary_sha256_measured": "1" * 64,
+            "head_attestation": _p0_attestation_record("b" * 40),
+            "seal_footprint": {"parent": "a" * 40, "head": "b" * 40,
+                               "allowed": ["a"], "changed": [], "ok": True},
+        }
+
+    def test_unchanged_live_seal_writes(self):
+        evidence = self._evidence()
+        run = self._run(evidence)
+        with mock.patch.object(self.runner, "refuse_live",
+                               return_value=copy.deepcopy(evidence)), \
+                mock.patch.object(self.runner.HarnessRun, "source_digests",
+                                  return_value={}), \
+                mock.patch.object(self.runner.HarnessRun, "seeded_rows_by_arm",
+                                  return_value={}), \
+                mock.patch.object(self.runner, "r_volume_notes",
+                                  return_value=[]):
+            run.write_artifacts()
+        self.assertTrue((run.run_dir / "run_meta.json").is_file())
+
+    def test_divergent_facts_exit_three_before_final_writes(self):
+        recorded = self._evidence()
+        mutations = {
+            "HEAD": ("head_measured", "c" * 40),
+            "member": ("head_attestation", dict(
+                _p0_attestation_record("b" * 40),
+                members={"eval_llm_utility.py": "divergent"})),
+            "manifest": ("head_attestation", dict(
+                _p0_attestation_record("b" * 40),
+                members=dict(_p0_attestation_record("b" * 40)["members"],
+                             **{"bank_v2.MANIFEST.sha256": "divergent"}))),
+            "binary": ("binary_sha256_measured", "2" * 64),
+            "footprint": ("seal_footprint", dict(recorded["seal_footprint"],
+                                                 changed=["runner.py"],
+                                                 ok=False)),
+        }
+        for label, (field, value) in mutations.items():
+            with self.subTest(drift=label):
+                fresh = copy.deepcopy(recorded)
+                fresh[field] = value
+                run = self._run(recorded)
+                with mock.patch.object(self.runner, "refuse_live",
+                                       return_value=fresh), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as caught:
+                        run.write_artifacts()
+                self.assertEqual(caught.exception.code, 3)
+                self.assertFalse(run.run_dir.exists())
+
+    def test_oserror_is_typed_contamination_and_stub_bypasses(self):
+        run = self._run(self._evidence())
+        with mock.patch.object(self.runner, "refuse_live",
+                               side_effect=OSError("unreadable")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                run.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertFalse(run.run_dir.exists())
+        stub = self._run(None)
+        stub.transport.live = False
+        with mock.patch.object(self.runner, "refuse_live") as gate, \
+                mock.patch.object(self.runner.HarnessRun, "source_digests",
+                                  return_value={}), \
+                mock.patch.object(self.runner.HarnessRun, "seeded_rows_by_arm",
+                                  return_value={}), \
+                mock.patch.object(self.runner, "r_volume_notes",
+                                  return_value=[]):
+            stub.write_artifacts()
+        gate.assert_not_called()
+
+    def test_preclaimed_empty_run_dir_survives_with_no_final_artifact(self):
+        """LIVE4-RUN-DIR-DOC-01: contamination writes no final artifact.
+
+        A live run claims its run directory before the first scored call
+        (``main`` calls ``claim_run_dir``), so a mid-run contamination cannot
+        remove that directory: deleting a claimed path would race another
+        writer and would also destroy the operator's evidence that the id was
+        used. What contamination must guarantee is that the directory stays
+        empty of run artifacts. This exercises the real ``claim_run_dir``
+        instead of the "directory never existed" shape of the sibling tests.
+        """
+        recorded = self._evidence()
+        claimed = self.root / "runs" / "preclaimed"
+        self.runner.claim_run_dir(claimed)
+        self.assertTrue(claimed.is_dir())
+        self.assertEqual(list(claimed.iterdir()), [])
+        with self.assertRaises(SystemExit) as caught:
+            self.runner.claim_run_dir(claimed)
+        self.assertEqual(caught.exception.code, 2,
+                         "the pre-claimed id is not re-claimable")
+
+        drift = copy.deepcopy(recorded)
+        drift["head_measured"] = "c" * 40
+        run = self._run(recorded)
+        run.run_dir = claimed
+        stderr = io.StringIO()
+        with mock.patch.object(self.runner, "refuse_live",
+                               return_value=drift), \
+                contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                run.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertIn("head_measured", stderr.getvalue())
+        self.assertTrue(claimed.is_dir(),
+                        "the pre-claimed directory may remain")
+        self.assertEqual(sorted(path.name for path in claimed.iterdir()), [],
+                         "contamination must leave no final artifact")
+
+    def test_preclaimed_run_dir_stays_empty_on_unreadable_reattestation(self):
+        """The same guarantee on the ``OSError`` path (LIVE3-TOCTOU-OSERROR-01)."""
+        claimed = self.root / "runs" / "preclaimed-oserror"
+        self.runner.claim_run_dir(claimed)
+        run = self._run(self._evidence())
+        run.run_dir = claimed
+        with mock.patch.object(self.runner, "refuse_live",
+                               side_effect=OSError("unreadable")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                run.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertTrue(claimed.is_dir())
+        self.assertEqual(sorted(path.name for path in claimed.iterdir()), [])
+
+
 class PartnerReplayEvidenceContractTests(unittest.TestCase):
     """Report-side replay bindings, outside the frozen 4/5/4 classes."""
 
@@ -6367,6 +7945,222 @@ class PartnerReplayEvidenceContractTests(unittest.TestCase):
                          "match")
         self.assertIn("- calibration_pair_count: match",
                       self.report.render_markdown(built_clean))
+
+    def test_missing_source_pin_is_typed_missing_without_traceback(self):
+        """LIVE4-REPLAY-MISSING-01: an unreadable source pin is a typed row.
+
+        ``source_digests`` names the four shipped members. If the member file
+        is gone, or cannot be read, the replay publishes the recorded pin
+        with a ``missing`` status and ``ok=False`` instead of raising out of
+        ``corroborate_evidence``. Non-``OSError`` programming errors are not
+        swallowed by that conversion.
+        """
+        meta = {"source_digests": {
+            "bank_sha256": "0" * 64,
+            "protocol_sha256": "1" * 64,
+            "config_sha256": "2" * 64,
+            "runner_sha256": "3" * 64,
+        }}
+        gone = self.root / "gone-source"
+        with mock.patch.object(self.common, "SCRIPTS", gone):
+            provenance = self.report.corroborate_evidence(
+                self._run("pin-gone", meta))
+        self.assertFalse(provenance["ok"])
+        checks = {entry["check"]: entry for entry in provenance["checks"]}
+        for name in ("scenarios_v2.json", "PROTOCOL_v2.md",
+                     "eval_llm_config.json", "eval_llm_utility.py"):
+            self.assertEqual(checks[name]["status"], "missing", name)
+            self.assertIsNone(checks[name]["measured"], name)
+
+        # A permission-style OSError on an existing file is the same typed row.
+        real_sha = self.common.sha256_file
+        live_meta = {"source_digests": {
+            name_label: real_sha(P0_SCRIPTS / member)
+            for name_label, member in self.report.SOURCE_PIN_BINDINGS}}
+
+        def _unreadable(path, *args, **kwargs):
+            if pathlib.Path(path).name == "PROTOCOL_v2.md":
+                raise OSError("permission denied")
+            return real_sha(path, *args, **kwargs)
+
+        with mock.patch.object(self.common, "sha256_file",
+                               side_effect=_unreadable):
+            provenance = self.report.corroborate_evidence(
+                self._run("pin-unreadable", live_meta))
+        checks = {entry["check"]: entry for entry in provenance["checks"]}
+        self.assertFalse(provenance["ok"])
+        self.assertEqual(checks["PROTOCOL_v2.md"]["status"], "missing")
+        self.assertEqual(checks["PROTOCOL_v2.md"]["recorded"],
+                         live_meta["source_digests"]["protocol_sha256"])
+        self.assertEqual(checks["scenarios_v2.json"]["status"], "match")
+        self.assertEqual(checks["eval_llm_utility.py"]["status"], "match")
+
+    def test_artifact_manifest_keys_are_confined_to_the_run_tree(self):
+        """LIVE4-REPLAY-PATH-01: a hostile member key is refused, not followed.
+
+        ``artifact_manifest.json`` is self-declared, so its keys are untrusted
+        input. Absolute paths, ``..`` traversal, drive-qualified paths and any
+        key that resolves outside the run directory are ``invalid_path``; a
+        member whose bytes cannot be read is ``unreadable``. Neither raises,
+        and every one of them fails provenance closed.
+        """
+        run_dir = self.root / "confine" / "run-fixture"
+        outside = self.root / "outside-secret.txt"
+        _p0_write_exact(outside, b"host file the replay must never hash\n")
+        outside_sha = hashlib.sha256(outside.read_bytes()).hexdigest()
+        run = _p0_run_tree(self.root / "confine", manifest={})
+        run_dir = run["run_dir"]
+        hostile = {
+            "absolute": str(outside),
+            "absolute-posix": outside.as_posix(),
+            "traversal": "../../outside-secret.txt",
+            "nested-traversal": "nested/../../outside-secret.txt",
+            "drive": "C:/Windows/win.ini",
+            "drive-backslash": "C:\\Windows\\win.ini",
+            "backslash": "..\\..\\outside-secret.txt",
+            "unc": "//server/share/x.json",
+            "unnormalized": "./votes.json",
+        }
+        for label, key in hostile.items():
+            with self.subTest(key=label):
+                manifest = {key: outside_sha, "votes.json": "0" * 64}
+                _p0_write_json(run_dir / "artifact_manifest.json", manifest)
+                reloaded = self.report.load_run(run_dir)
+                provenance = self.report.corroborate_evidence(reloaded)
+                members = provenance["artifact_members"]
+                self.assertEqual(members[key]["status"], "invalid_path", label)
+                self.assertIsNone(members[key]["measured"], label)
+                self.assertFalse(provenance["ok"])
+
+        # A confined member that exists but cannot be read is typed, and a
+        # confined matching member still verifies.
+        _p0_write_json(run_dir / "artifact_manifest.json", {})
+        votes_sha = hashlib.sha256(
+            (run_dir / "votes.json").read_bytes()).hexdigest()
+        _p0_write_json(run_dir / "artifact_manifest.json",
+                       {"votes.json": votes_sha, "sub/votes.json": votes_sha})
+        (run_dir / "sub").mkdir()
+        _p0_write_exact(run_dir / "sub" / "votes.json", b"{}\n")
+        real_sha = self.common.sha256_file
+
+        def _unreadable(path, *args, **kwargs):
+            if pathlib.Path(path).name == "votes.json" \
+                    and pathlib.Path(path).parent.name == "sub":
+                raise OSError("permission denied")
+            return real_sha(path, *args, **kwargs)
+
+        with mock.patch.object(self.common, "sha256_file",
+                               side_effect=_unreadable):
+            provenance = self.report.corroborate_evidence(
+                self.report.load_run(run_dir))
+        members = provenance["artifact_members"]
+        self.assertEqual(members["votes.json"]["status"], "match")
+        self.assertEqual(members["sub/votes.json"]["status"], "unreadable")
+        self.assertIsNone(members["sub/votes.json"]["measured"])
+        self.assertFalse(provenance["ok"])
+
+    def test_symlink_loop_manifest_member_is_invalid_path(self):
+        """LIVE5-SYMLINK-LOOP-01: a symlink loop is a typed invalid_path row.
+
+        A manifest member that resolves through a symlink loop used to raise
+        RuntimeError out of ``corroborate_evidence`` (only OSError/ValueError
+        were converted). The member is now refused as ``invalid_path`` with
+        ``ok=False``: no traceback, and the outside secret a loop could
+        smuggle in is never hashed. Where the platform or the interpreter
+        cannot raise RuntimeError from a real loop (no symlink privilege, or
+        an interpreter that resolves loops without raising), the same
+        production catch is exercised by injecting RuntimeError at the
+        member's ``Path.resolve``.
+        """
+        run = _p0_run_tree(self.root / "loop", manifest={})
+        run_dir = run["run_dir"]
+        outside = self.root / "loop-outside-secret.txt"
+        _p0_write_exact(outside, b"host bytes the loop must never expose\n")
+        outside_sha = hashlib.sha256(outside.read_bytes()).hexdigest()
+        link = run_dir / "loop.json"
+        real_resolve = pathlib.Path.resolve
+        try:
+            link.symlink_to("loop.json")  # self-referential loop
+        except OSError:
+            loop_raises = False  # no symlink privilege: inject instead
+        else:
+            try:
+                real_resolve(link)
+            except RuntimeError:
+                loop_raises = True
+            except (OSError, ValueError):
+                loop_raises = False
+            else:
+                loop_raises = False  # interpreter resolves loops silently
+        if not loop_raises:
+            def _looping(path, *args, **kwargs):
+                if pathlib.Path(path) == link:
+                    raise RuntimeError("symlink loop")
+                return real_resolve(path, *args, **kwargs)
+            context = mock.patch.object(pathlib.Path, "resolve", new=_looping)
+        else:
+            context = contextlib.nullcontext()
+        real_sha = self.common.sha256_file
+        hashed = []
+
+        def _spy(path, *args, **kwargs):
+            hashed.append(pathlib.Path(path))
+            return real_sha(path, *args, **kwargs)
+
+        _p0_write_json(run_dir / "artifact_manifest.json",
+                       {"loop.json": outside_sha})
+        with context, mock.patch.object(self.common, "sha256_file",
+                                        side_effect=_spy):
+            provenance = self.report.corroborate_evidence(
+                self.report.load_run(run_dir))
+        member = provenance["artifact_members"]["loop.json"]
+        self.assertEqual(member["status"], "invalid_path")
+        self.assertIsNone(member["measured"])
+        self.assertFalse(provenance["ok"])
+        self.assertNotIn(outside, hashed)
+        self.assertNotIn(link, hashed)
+
+    def test_is_file_oserror_manifest_member_is_unreadable(self):
+        """LIVE5-ISFILE-OSERROR-01: is_file() failures are typed rows.
+
+        Interpreters that propagate OSError out of ``Path.is_file()`` (or a
+        member path malformed enough to raise ValueError) used to crash the
+        replay. The member is now published as ``unreadable`` with
+        ``ok=False`` instead of a traceback, and no hash is attempted.
+        """
+        for error_type in (OSError, ValueError):
+            with self.subTest(error_type=error_type):
+                run = _p0_run_tree(
+                    self.root / ("isfile-" + error_type.__name__), manifest={})
+                run_dir = run["run_dir"]
+                votes_sha = hashlib.sha256(
+                    (run_dir / "votes.json").read_bytes()).hexdigest()
+                real_is_file = pathlib.Path.is_file
+
+                def _deny(path):
+                    if pathlib.Path(path).name == "votes.json":
+                        raise error_type("permission denied")
+                    return real_is_file(path)
+
+                real_sha = self.common.sha256_file
+                hashed = []
+
+                def _spy(path, *args, **kwargs):
+                    hashed.append(pathlib.Path(path))
+                    return real_sha(path, *args, **kwargs)
+
+                _p0_write_json(run_dir / "artifact_manifest.json",
+                               {"votes.json": votes_sha})
+                loaded = self.report.load_run(run_dir)
+                with mock.patch.object(pathlib.Path, "is_file", new=_deny), \
+                        mock.patch.object(self.common, "sha256_file",
+                                          side_effect=_spy):
+                    provenance = self.report.corroborate_evidence(loaded)
+                member = provenance["artifact_members"]["votes.json"]
+                self.assertEqual(member["status"], "unreadable")
+                self.assertIsNone(member["measured"])
+                self.assertFalse(provenance["ok"])
+                self.assertEqual(hashed, [])
 
 
 class PartnerJudgeContractTests(unittest.TestCase):
