@@ -3525,14 +3525,13 @@ class PartnerBankV2IntegrityTests(unittest.TestCase):
         self.assertFalse(common.verify_manifest(duplicate))
 
         # Tracked-manifest invariant: the manifest must pin exactly the frozen
-        # seven-member set and byte-match the shipped tree at all times; the
-        # state stays PRE-FREEZE until the P0-D final seal regenerates the pins.
-        self.assertEqual(common.manifest_state(P0_SCRIPTS), "PRE-FREEZE")
+        # seven-member set and byte-match the shipped tree before and after seal.
+        self.assertIn(common.manifest_state(P0_SCRIPTS), {"PRE-FREEZE", "SEALED"})
         shipped = common.read_manifest(P0_SCRIPTS)
         self.assertEqual(set(shipped), set(common.REQUIRED_MANIFEST_MEMBERS))
         self.assertTrue(common.verify_manifest(
             P0_SCRIPTS, paths=list(common.REQUIRED_MANIFEST_MEMBERS)),
-            "tracked PRE-FREEZE manifest pins "
+            "tracked manifest pins "
             "do not match the shipped scripts/partner_utility tree; regenerate "
             "it at the final seal (IR5-KIMI-01 / IR5-GLM-06)")
 
