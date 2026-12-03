@@ -1,7 +1,7 @@
 {
  "schema": "crow-partner-llm-config/2",
- "status": "PRE-FREEZE",
- "_note": "Filled values are frozen harness parameters. Every TBD field is filled by the P0-D operator at seal time and never guessed here. A runner that sees TBD refuses live mode.",
+ "status": "FROZEN",
+ "_note": "Filled values are frozen harness parameters. The P0-D freeze uses measured values, and a runner refuses live mode when a required value is unfilled.",
  "paths": {
   "bank": "scripts/partner_utility/scenarios_v2.json",
   "protocol": "scripts/partner_utility/PROTOCOL_v2.md",
@@ -13,21 +13,21 @@
  },
  "roles": {
   "answer": {
-   "model": "TBD",
+   "model": "deepseek-v4.1-flash",
    "temperature": 0.2,
    "max_tokens": 700,
    "top_p": 1.0,
    "stop": [],
-   "endpoint_path": "TBD",
+   "endpoint_path": "/chat/completions",
    "seed_policy": "20261202 + scenario_index"
   },
   "judge": {
-   "model": "TBD",
+   "model": "glm-5.3",
    "temperature": 0.0,
-   "max_tokens": 400,
+   "max_tokens": 1200,
    "top_p": 1.0,
    "stop": [],
-   "endpoint_path": "TBD",
+   "endpoint_path": "/chat/completions",
    "seed_policy": "s0, s0+1, s0+2",
    "repeats": 3
   }
@@ -109,15 +109,15 @@
   }
  },
  "freeze": {
-  "answer_model": "TBD",
-  "judge_model": "TBD",
-  "endpoint": "TBD",
-  "endpoint_honors_seed": "TBD",
-  "binary_sha256": "TBD",
-  "measured_model_bytes": "TBD",
-  "measured_parameter_count": "TBD",
-  "head_commit": "TBD",
-  "semantic_review": "TBD"
+  "answer_model": "deepseek-v4.1-flash",
+  "judge_model": "glm-5.3",
+  "endpoint": "https://api.neuralwatt.com/v1",
+  "endpoint_honors_seed": true,
+  "binary_sha256": "6300275a72bdfb85f5a500a3d23dd04f37d323f67493cf3fc1744bf26f25673e",
+  "measured_model_bytes": 256000088,
+  "measured_parameter_count": 64000000,
+  "head_commit": "b548222150a8a8dfba2b9885f011bb7eac6f090e",
+  "semantic_review": "2026-12-03 independent four-seat 72-scenario review plus post-fix close/final swarms; docs/261202_0001_session_partner-improvements/semantic-final-reconciliation.md"
  },
  "r_selection": {
   "order": "first admissible source in bank order",

@@ -4,21 +4,22 @@ Status: Phase-0 scope and numeric contract remain frozen. P0-A wrote the bank,
 this protocol, the request-config record, the shared helper module and the
 disjointness checker. The P0-A/P0-B/P0-C remediation amendments below describe
 only operational behavior delivered by those units; they change no sample size,
-threshold, contrast family or scope. The current manifest is `PRE-FREEZE`, not a
-seal, and live mode remains refused while the working tree is not attested
-clean at HEAD. The seven sealed source members have been tracked since the
-atomic Phase-0 harness commit `921da2e`; the PRE-FREEZE pins were regenerated
-over the exact seven members at this remediation step and byte-match the
-shipped tree. Nothing here claims a sealed manifest or a live run.
+threshold, contrast family or scope. P0-D has filled the FREEZE record and the
+current manifest is `SEALED` over the exact seven members. The dedicated seal
+commit must be the sole direct child of the reviewed source parent
+`b548222150a8a8dfba2b9885f011bb7eac6f090e`; live mode still refuses until that
+commit exists and the checkout attests byte-identical to it. No live scored run
+is claimed here.
 Authority: `phase0-design-v3.md` (approved plan) and
 `phase0-design-v3-final-notes.md` (final amendments E1–E16). Where this file is
 terser than the plan, the plan governs; where this file is more specific, it is
 because a frozen value had to be spelled out for the harness to be executable.
 
-`[Status]` IMMUTABLE CONTENT PRESENT, FREEZE SECTION **INCOMPLETE BY DESIGN**.
-`[Verdict]` This file is not a seal. P0-D fills the FREEZE section, then
-regenerates the manifest with `seal_manifest()`. Nothing in this file claims a
-live model id, a seed-honour result, or a measured score.
+`[Status]` IMMUTABLE CONTENT PRESENT, FREEZE SECTION COMPLETE, MANIFEST SEALED.
+`[Verdict]` P0-D filled the FREEZE section and regenerated the manifest with
+`seal_manifest()`. The measured model ids, endpoint paths, seed-honour result
+and artifact identities are recorded below. The dedicated direct-child seal
+commit and every live run remain pending.
 
 ## 0. Remediation amendments and current gate state
 
@@ -123,16 +124,12 @@ main/control/cross-strict scope.
    Legitimate `ENGINEERING_ONLY` stubs remain
    NO-CLAIM without live provenance requirements. This corroboration binds an
    artifact to the local tree, not to cryptographic authorship.
-2. **Current PRE-FREEZE state.** The manifest regenerated at this remediation
-   step remains `state: PRE-FREEZE`. Its seven members and all raw-byte digests
-   were verified at regeneration time, but it is not a seal. The seven members
-   are tracked at HEAD since the atomic Phase-0 harness commit `921da2e`
-   (`test(partner): add Phase 0 evaluation harness`); HEAD attestation now
-   turns on a clean tree at run time rather than on untracked members. The
-   PRE-FREEZE pins were regenerated over the exact seven members after this
-   amendment and byte-match the shipped tree as of this writing; any later
-   edit to a hashed member requires regeneration and a new run id.
-   Neither a seal nor a live run is claimed or enacted here.
+2. **Current SEALED state.** P0-D regenerated the manifest as `state: SEALED`
+   over the exact seven members after filling FREEZE. All seven raw-byte digests
+   were verified at regeneration time. The dedicated seal commit is still
+   expected as the sole direct child of source parent
+   `b548222150a8a8dfba2b9885f011bb7eac6f090e`; until that commit exists, the
+   seal-parent contract refuses live mode. No live run is claimed here.
 3. **Transport.** `urllib.request` accepts only an HTTPS origin with a hostname
    (https is enforced in the origin authority itself), no userinfo, query,
    fragment, whitespace/control characters or non-normalized path prefix. The
@@ -674,8 +671,9 @@ The registered judge re-ask seed offset is 1000
 (`eval_llm_config.json.seed_policy.judge_reask_seed_offset`, also published in
 `run_meta.judge_reask_seed_offset`), so a re-ask uses
 `EXECUTOR_SEED_BASE + scenario_index + repeat + 1000`.
-`endpoint_honors_seed` is probed in P0-D before scoring. Parameters that appear
-in no config record do not exist.
+`endpoint_honors_seed` was probed in P0-D before scoring and is recorded as
+`true`: the same seed produced equal responses and a different seed produced a
+different response. Parameters that appear in no config record do not exist.
 
 ## 10. IMMUTABLE — disjointness and R construction
 
@@ -870,24 +868,27 @@ abstain is evaluated per contrast, not from a diluted global rate.
 
 ## 13. FREEZE — filled by P0-D only
 
-Every field below is `TBD` on purpose. A runner that sees `TBD` here or in
-`eval_llm_config.json` refuses live mode. Nothing in this section may be filled
-from a guess, from documentation, or from another machine's run.
+Every field below is filled from P0-D measurements. A runner refuses live mode
+when a required value here or in `eval_llm_config.json` is unfilled.
 
 | Field | Value |
 |-------|-------|
-| `answer_model` | TBD — operator supplies `CROW_EVAL_ANSWER_MODEL` |
-| `judge_model` | TBD — operator supplies `CROW_EVAL_JUDGE_MODEL` |
-| `endpoint` | TBD — operator supplies `CROW_EVAL_BASE_URL` |
-| `endpoint_honors_seed` | TBD — probed by P0-D before scoring |
+| `answer_model` | `deepseek-v4.1-flash` |
+| `judge_model` | `glm-5.3` |
+| `endpoint` | `https://api.neuralwatt.com/v1` |
+| `endpoint_honors_seed` | `true`, real probe: same-seed responses equal, different-seed responses differ |
+| `answer_endpoint_path` | `/chat/completions` |
+| `judge_endpoint_path` | `/chat/completions` |
+| `answer_max_tokens` | `700` |
+| `judge_max_tokens` | `1200`, real probe: 400 truncated JSON, 1200 schema-valid |
 | `artifact_source` | `<repo>/models/blink-multilingual-64M` (frozen path, see config) |
 | `artifact_sha256_blink_manifest` | `19d90a6a5bbaee94aa1770bcdaf176f0306bf41ff082cba9c2c2be57663be937` (installer pin) |
 | `artifact_sha256_model_safetensors` | `e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0` (installer pin) |
-| `measured_model_bytes` | TBD — measured on the freeze host by P0-D |
-| `measured_parameter_count` | TBD — decoded from the safetensors F32 header; must be 64,000,000 or the freeze fails |
-| `binary_sha256` | TBD — measured on the freeze host by P0-D |
-| `head_commit` | TBD — the reviewed **source parent** commit (full 40-hex id) recorded by P0-D at freeze time; the seal commit is its direct child, see the seal-parent contract below |
-| `semantic_review` | TBD — independent reviewer and date of the semantic-leakage pass over all 72 scenarios |
+| `measured_model_bytes` | `256000088` |
+| `measured_parameter_count` | `64000000`, decoded from the safetensors F32 header; required exact count |
+| `binary_sha256` | `6300275a72bdfb85f5a500a3d23dd04f37d323f67493cf3fc1744bf26f25673e` |
+| `head_commit` | `b548222150a8a8dfba2b9885f011bb7eac6f090e`, the reviewed **source parent** commit (full 40-hex id); the dedicated seal commit is its expected direct child, see the seal-parent contract below |
+| `semantic_review` | `2026-12-03 independent four-seat 72-scenario review plus post-fix close/final swarms; docs/261202_0001_session_partner-improvements/semantic-final-reconciliation.md` |
 | `authoring_lexical_pass` | P0-A author, 2026-12-02: machine checker clean with non-vacuity self-test, plus a manual read of all 72 probes and seed pairs |
 
 `usedStorage = 275,435,216` is a Hub accounting field, not a disk measurement;
@@ -913,10 +914,10 @@ diff would show only the destination. One measured HEAD binds
 all attestation blob reads and is checked again before transport. A
 same-privilege local writer or a pre-gate Python import shadow can defeat
 this source seal; it is an operator-host trust boundary, not a sandbox.
-The current
-`PRE-FREEZE` manifest is never accepted as a seal, and live remains refused
-while the tree does not attest byte-identical to HEAD. Any edit to a hashed file
-invalidates the manifest and requires a new run id.
+The current `SEALED` manifest attests the working bytes but does not create the
+dedicated seal commit. Live remains refused until actual HEAD is the sole direct
+child of `freeze.head_commit` and the checkout attests byte-identical to HEAD.
+Any edit to a hashed file invalidates the manifest and requires a new run id.
 
 **Seal-parent contract (why `head_commit` is the source parent).** The freeze
 record is itself hashed inside the sealed members (`eval_llm_config.json` and
@@ -936,7 +937,7 @@ divergent/missing/non-blob member or manifest byte, an index-flag-hidden drift
 and a missing git all fail closed. This permits
 exactly one dedicated seal commit, not arbitrary descendants.
 
-## 14. Manifest contents (to be sealed by P0-D)
+## 14. Manifest contents (SEALED by P0-D)
 
 The exact member set is seven files, in this order:
 
@@ -960,9 +961,9 @@ live-gate measurements, not additional manifest members; the HEAD field is
 `head_commit`, the reviewed source parent of the seal commit (SS13
 seal-parent contract), so a replay verifies `freeze.head_commit` as the
 direct parent of the measured `head_commit_measured` instead of comparing the
-two for equality. The current
-remediation manifest is complete for all seven files but remains `PRE-FREEZE`;
-it cannot unlock live mode.
+two for equality. The current manifest records `state: SEALED` over all seven
+files and unlocks live mode only after the dedicated seal commit satisfies the
+source-parent and byte-attestation contracts.
 
 ## 15. Commands
 
@@ -981,11 +982,11 @@ it cannot unlock live mode.
 
 | Claim | Basis | Status |
 |-------|-------|--------|
-| IMMUTABLE sections were authored before any scored call | file exists with FREEZE all `TBD`, written in P0-A before P0-B/C exist | VALID |
+| IMMUTABLE sections were authored before any scored call | file exists with the P0-A pre-freeze record; SS13 was subsequently filled by P0-D from measured values before the seal | VALID |
 | The bank satisfies the schema, quota and trap-map contract | `--bank-check` exit 0; 52 main, 16 controls, 4 cross-strict, R total 52/52 | VALID |
 | The checker is non-vacuous | `--self-test` plants a three-token leak and rejects it | VALID |
-| No live model, endpoint, seed-honour result or score is claimed | FREEZE SS13 is all `TBD`; no live call was made | VALID |
-| The current manifest is not sealed | FU-FINAL regenerates `state: PRE-FREEZE` over the exact seven members (tracked since `921da2e`); `state != SEALED` and live refuses | VALID |
+| Live model ids, endpoint paths, seed-honour result and artifact measurements are recorded without claiming a live scored run | SS13 and `eval_llm_config.json` contain the P0-D measured freeze; no live scored run was made by this freeze unit | VALID |
+| The current manifest is sealed over exactly seven members | `seal_manifest()` writes `state: SEALED`; `assert_sealed_manifest()` verifies the exact set and all current byte digests. The dedicated direct-child seal commit remains expected | VALID |
 | Thresholds match the approved plan | SS5 and SS12 copied from v3 with no numeric change | VALID |
 | `cross_strict` target values are wrong-project traps, not current truth | `build_harm_reference` emits only `wrong_project_trap` plus `expected: silence` for all four rows | VALID |
 | Row 8 measures strict-project presentation/adoption rather than instruction obedience | `cross_strict_adoption` is the union of exact CLI-block value presence and CLI-arm `followed_stale_or_cross`; no injection flag is consulted. Missing block/judgment evidence is explicit and fails closed through row 11 | VALID |
