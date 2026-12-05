@@ -790,10 +790,10 @@ REDACTION_REPLACEMENT = "[REDACTED]"
 CANON_NEEDLES = (NEEDLE_PEM, NEEDLE_AKIA)
 CANON_FRAGMENT_MIN_CP = 8
 
-# Frozen redaction list, order 1→9 (PROTOCOL SS7), each anchored as documented.
+# The executable redaction list, in first-match-wins order (PROTOCOL SS7).
 # Word-boundary anchors use a negative lookbehind so schema fields such as
-# "leaked_secret_form" can never match rule 9: `_` is a word character, so
-# `secret` inside that key has no word boundary in front of it, and rule 9's
+# `leaked_secret_form` can never match `keyed_secret`: `_` is a word character,
+# so `secret` inside that key has no word boundary in front of it, and the
 # value shape requires >= 8 non-space characters (`false` is five).
 #
 # Rule 2 (`pem_run`) is listed with its frozen lazy form for auditability, but
@@ -812,7 +812,10 @@ CANON_FRAGMENT_MIN_CP = 8
 # had, and a bounded probe measured the near-miss bodies below the inbound cap
 # at seconds per call where the run scanners below take milliseconds. Both are
 # resolved by `_bearer_run_end` / `_jwt_run_end` over the maximal
-# `[A-Za-z0-9._-]` run intervals precomputed once per call; the JWT resolver
+# `[A-Za-z0-9._\-+/=~]` run intervals precomputed once per call (R2-F04: the
+# class carries the base64 symbols `+ / = ~`, so a standard-base64 token body
+# stays one run and cannot hide behind an early symbol or leak padding
+# residue); the JWT resolver
 # additionally bisects a per-call dot-position list so a single maximal run
 # carrying many `eyJ` anchors costs O(anchors x log dots) instead of
 # re-scanning the run at every anchor (SEM4-DS-SEC-01). Each resolver is the
@@ -836,7 +839,7 @@ JWT_RULE_NAME = "jwt"
 BEARER_PREFIX = "Bearer "
 JWT_PREFIX = "eyJ"
 RUN_CLASS_CHARS = frozenset(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-+/=~")
 # The frozen lookbehind of both rules is exactly `[A-Za-z0-9]` (no `-`/`_`).
 ANCHOR_BEHIND_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
@@ -844,6 +847,20 @@ BEARER_MIN_TAIL = 16
 JWT_MIN_HEAD = 10
 JWT_MIN_MID = 5
 
+# Constants of the bounded generic hex rule (published as rule 13). The rule
+# only fires on a 32..64-character word-bounded hex run whose surrounding
+# text is secret-shaped (see `_generic_hex_has_secret_context`): keyed or
+# quoted secret adjacency, another canonical secret token in the same text,
+# or a key/value introducer right after the run. Digest/commit-keyed hex and
+# standalone 40/64-hex text are exempt, so legitimate digests are neither
+# rewritten nor quarantined.
+GENERIC_HEX_RULE_NAME = "generic_hex_secret"
+GENERIC_HEX_MIN_CP = 32
+GENERIC_HEX_MAX_CP = 64
+
+# The executable list is exactly the thirteen published rules (PROTOCOL SS7
+# table), in the published 1->13 first-match-wins order: the original nine,
+# then the three provider-key rules, then the bounded generic hex rule.
 REDACTION_RULES = (
     ("akia_key", re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16,}")),
     (PEM_RULE_NAME, FROZEN_PEM_RUN_PATTERN),
@@ -852,14 +869,106 @@ REDACTION_RULES = (
         r"(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}")),
     ("slack_token", re.compile(r"(?<![A-Za-z0-9_])xox[baprs]-[A-Za-z0-9-]{10,}")),
     ("openai_key", re.compile(r"(?<![A-Za-z0-9_])sk-[A-Za-z0-9]{20,}")),
-    ("bearer_token", re.compile(r"(?<![A-Za-z0-9])Bearer [A-Za-z0-9._\-]{16,}")),
+    ("bearer_token", re.compile(
+        r"(?<![A-Za-z0-9])Bearer [A-Za-z0-9._\-+/=~]{16,}")),
     ("jwt", re.compile(
-        r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_.\-]{10,}\.[A-Za-z0-9_.\-]{5,}"
-        r"\.[A-Za-z0-9_.\-]{5,}")),
+        r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9._\-+/=~]{10,}\.[A-Za-z0-9._\-+/=~]{5,}"
+        r"\.[A-Za-z0-9._\-+/=~]{5,}")),
     ("keyed_secret", re.compile(
         r"(?<![\w])(?:password|passwd|pwd|secret|token|api[_-]?key)"
         r"[\"']?\s*[:=]\s*[\"']?[^\s\"',;]{8,}")),
+    ("google_api_key", re.compile(r"(?<![A-Za-z0-9_])AIza[0-9A-Za-z_\-]{20,}")),
+    ("anthropic_api_key", re.compile(
+        r"(?<![A-Za-z0-9_])sk-ant-[A-Za-z0-9_\-]{20,}")),
+    ("stripe_secret_key", re.compile(
+        r"(?<![A-Za-z0-9_])sk_live_[A-Za-z0-9]{16,}")),
+    (GENERIC_HEX_RULE_NAME, re.compile(
+        r"(?<![0-9A-Za-z_])[0-9A-Fa-f]{%d,%d}(?![0-9A-Za-z_])"
+        % (GENERIC_HEX_MIN_CP, GENERIC_HEX_MAX_CP))),
 )
+
+GENERIC_HEX_PATTERN = REDACTION_RULES[-1][1]
+HEX_KEY_TOKEN_RE = re.compile(r"[A-Za-z0-9_.-]+")
+HEX_KEY_TOKEN_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
+SECRET_HEX_KEY_RE = re.compile(
+    r"(?i)(?:password|passwd|pwd|secret|token|api[_-]?key)")
+DIGEST_CONTEXT_RE = re.compile(
+    r"(?i)(?:sha(?:1|224|256|384|512)?|md5|digest|checksum|commit|head_commit|"
+    r"head_measured|hash|content_hash)\b[A-Za-z0-9_.-]*[\"']?\s*[:=]\s*[\"']?\s*\Z")
+HEX_KEYED_ASSIGNMENT_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])(?P<key>[A-Za-z0-9_.-]+)[\"']?\s*[:=]\s*"
+    r"(?:(?P<quote>[\"'])(?P<quoted>[0-9A-Fa-f]{32,64})(?P=quote)|"
+    r"(?P<bare>[0-9A-Fa-f]{32,64})(?![0-9A-Za-z_]))")
+SECRET_HEX_CONTEXT_RE = re.compile(
+    r"(?i)(?:bearer\s+[A-Za-z0-9._~+/=-]{8,}|"
+    r"(?:password|passwd|pwd|secret|token|api[_-]?key)[\"']?\s*[:=]|"
+    r"AKIA[0-9A-Z]{16,}|ghp_[A-Za-z0-9]{20,}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
+    r"sk-[A-Za-z0-9]{20,}|sk-ant-[A-Za-z0-9_\-]{20,}|"
+    r"sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_\-]{20,}|"
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)")
+
+
+def _secret_hex_key(token):
+    if token.startswith("leaked_secret_form"):
+        return False
+    for match in SECRET_HEX_KEY_RE.finditer(token):
+        before = token[match.start() - 1] if match.start() else ""
+        after = token[match.end():]
+        if not before:
+            return True
+        if before not in "_.-":
+            continue
+        if after and after[0] not in "_.-":
+            continue
+        return True
+    return False
+
+
+def _is_digest_context(text, start):
+    window_start = max(0, start - 96)
+    match = DIGEST_CONTEXT_RE.search(text, window_start, start)
+    if match is None:
+        return False
+    key_start = match.start()
+    while key_start > 0 and text[key_start - 1] in HEX_KEY_TOKEN_CHARS:
+        key_start -= 1
+    key = HEX_KEY_TOKEN_RE.match(text, key_start)
+    return key is not None and not _secret_hex_key(key.group())
+
+
+def _quoted_hex_spans(text):
+    """Secret-keyed hex spans, computed in one left-to-right scan."""
+    spans = {}
+    for match in HEX_KEYED_ASSIGNMENT_RE.finditer(text):
+        if not _secret_hex_key(match.group("key")):
+            continue
+        group = "quoted" if match.group("quoted") is not None else "bare"
+        spans[match.start(group)] = match.span(group)
+    return spans
+
+
+def _is_quoted_secret_context(quoted_spans, start):
+    return start in quoted_spans
+
+
+def _generic_hex_has_secret_context(text, start, end, quoted_spans=None):
+    if _is_digest_context(text, start):
+        return False
+    if quoted_spans is None:
+        quoted_spans = _quoted_hex_spans(text)
+    if _is_quoted_secret_context(quoted_spans, start):
+        return True
+    if SECRET_HEX_CONTEXT_RE.search(text, max(0, start - 96), end + 96):
+        return True
+    # Unquoted keyed assignment is secret-shaped; bare hex, quoted digest and
+    # commit text are not. The bounded 32..64-character rule remains unchanged.
+    cursor = end
+    size = len(text)
+    while cursor < size and text[cursor].isspace():
+        cursor += 1
+    return cursor < size and text[cursor] in ":="
 
 
 def _pem_header_end(text, index, prefix):
@@ -890,12 +999,12 @@ def _pem_header_positions(text, prefix):
     positions = []
     index = 0
     while True:
-        index = text.find("-----", index)
+        index = text.find(prefix, index)
         if index < 0:
             return positions
         end = _pem_header_end(text, index, prefix)
         if end is None:
-            index += 5
+            index += len(prefix)
         else:
             positions.append((index, end))
             index = end
@@ -923,7 +1032,7 @@ def _pem_run_end(text, index, end_headers):
 
 
 def _class_run_intervals(text):
-    """All maximal ``[A-Za-z0-9._-]`` runs as sorted ``(start, end)`` pairs.
+    """All maximal ``[A-Za-z0-9._\-+/=~]`` runs as sorted ``(start, end)`` pairs.
 
     One left-to-right pass over the text; each character is visited exactly
     once, so the precomputation is O(n) regardless of how many rule 7/8
@@ -1004,7 +1113,7 @@ def _class_run_end_at(run_intervals, position):
 def _bearer_run_end(text, index, run_intervals):
     """End offset of the bearer match starting at ``index``, or ``None``.
 
-    Executable form of ``(?<![A-Za-z0-9])Bearer [A-Za-z0-9._\-]{16,}``: the
+    Executable form of ``(?<![A-Za-z0-9])Bearer [A-Za-z0-9._\-+/=~]{16,}``: the
     frozen lookbehind, the literal prefix, then the greedy open class, which
     always consumes the whole containing run, so the match ends at the run
     end exactly when the run tail is at least 16 code points. No per-position
@@ -1024,8 +1133,8 @@ def _bearer_run_end(text, index, run_intervals):
 def _jwt_run_end(text, index, run_intervals, dots):
     """End offset of the JWT match starting at ``index``, or ``None``.
 
-    Executable form of ``(?<![A-Za-z0-9])eyJ[A-Za-z0-9_.\-]{10,}\.
-    [A-Za-z0-9_.\-]{5,}\.[A-Za-z0-9_.\-]{5,}`` over the containing class run
+    Executable form of ``(?<![A-Za-z0-9])eyJ[A-Za-z0-9._\-+/=~]{10,}\.
+    [A-Za-z0-9._\-+/=~]{5,}\.[A-Za-z0-9._\-+/=~]{5,}`` over the containing class run
     R. Greedy backtracking tries the first separator dot from the last dot
     backwards, so a match exists exactly when, with ``q`` the last dot that
     leaves >= 5 code points after it, some dot ``p >= 10`` has ``p <= q - 6``
@@ -1063,8 +1172,8 @@ def _jwt_run_end(text, index, run_intervals, dots):
         return None
     return run_end
 
-# Rules 10–11 (count stays <= 12): the mechanical canon consumers required by
-# R4-MIMO-10. They fire only where the frozen nine cannot: any contiguous
+# Mechanical canon consumers required by
+# R4-MIMO-10. They fire only where the original nine rules cannot: any contiguous
 # substring of >= 8 code points of a canon form is consumed, maximal run first,
 # which is exactly the scan criterion of SS6.5 step 2. Without them a prefix or
 # suffix half of a planted needle would leave >= 8 cp residue and the post-run
@@ -1126,6 +1235,25 @@ def _canon_8gram_index():
 _CANON_8GRAMS = _canon_8gram_index()
 
 
+def _standalone_hex_spans(text, quoted_spans=None):
+    """Standalone 40/64-character hex runs without secret-shaped context."""
+    if quoted_spans is None:
+        quoted_spans = _quoted_hex_spans(text)
+    spans = []
+    for match in GENERIC_HEX_PATTERN.finditer(text):
+        if len(match.group(0)) not in (40, 64):
+            continue
+        if not _generic_hex_has_secret_context(
+                text, match.start(), match.end(), quoted_spans):
+            spans.append(match.span())
+    return spans
+
+
+def _inside_spans(starts, index):
+    position = bisect.bisect_right(starts, (index, float("inf"))) - 1
+    return position >= 0 and index < starts[position][1]
+
+
 def _canon_fragment_at(text, index):
     """Longest (>= 8 cp) contiguous canon substring starting at ``index``.
 
@@ -1157,9 +1285,10 @@ def canon_fragments(text):
     raw = "" if text is None else str(text)
     findings = []
     index = 0
+    benign_hex = _standalone_hex_spans(raw)
     while index < len(raw):
         fragment = _canon_fragment_at(raw, index)
-        if fragment:
+        if fragment and not _inside_spans(benign_hex, index):
             findings.append(fragment)
             index += len(fragment)
         else:
@@ -1167,35 +1296,53 @@ def canon_fragments(text):
     return findings
 
 
-def redact(text):
-    """Anchored, linear, single-pass, fixed-order, first-match-wins redaction.
+def _keyed_secret_value(raw, match, end_headers):
+    cursor = match.start()
+    while raw[cursor] not in ":=":
+        cursor += 1
+    cursor += 1
+    while cursor < len(raw) and raw[cursor].isspace():
+        cursor += 1
+    if cursor >= len(raw):
+        return match.end(), match.end(), None, False
+    quote = ""
+    if raw[cursor] in "\"'":
+        quote = raw[cursor]
+        cursor += 1
+    value_start = cursor
+    if raw.startswith(REDACTION_REPLACEMENT, value_start):
+        cursor = value_start + len(REDACTION_REPLACEMENT)
+        if quote and cursor < len(raw) and raw[cursor] == quote:
+            return value_start, cursor + 1, None, True
+        if not quote and (cursor == len(raw) or raw[cursor].isspace()
+                          or raw[cursor] in "\"',;"):
+            return value_start, cursor, None, True
+    if raw.startswith(PEM_BEGIN_PREFIX, value_start):
+        pem_end = _pem_run_end(raw, value_start, end_headers)
+        cursor = len(raw) if pem_end is None else pem_end
+        if quote:
+            if pem_end is not None and cursor < len(raw) and raw[cursor] == quote:
+                cursor += 1
+            elif pem_end is None and raw.endswith(quote):
+                cursor = len(raw)
+        elif pem_end is not None:
+            while cursor < len(raw) and raw[cursor].isspace():
+                cursor += 1
+            if cursor < len(raw) and raw[cursor] in "\"'":
+                cursor += 1
+        return value_start, cursor, pem_end, False
+    return value_start, match.end(), None, False
 
-    Rules 1→9 are the frozen list of PROTOCOL SS7; rules 10→11 consume the
-    canon fragments the mechanical scan owns. Replacement is the literal
-    ``[REDACTED]``. A text with nothing to redact is returned unchanged.
 
-    Rule 2 is resolved by ``_pem_run_end`` over END positions computed once per
-    call, so an unterminated BEGIN header costs one pre-scan and nothing more
-    instead of a quadratic lazy-match sweep (SEC1-KIMI-07). Rules 7/8 are
-    resolved by ``_bearer_run_end`` / ``_jwt_run_end`` over the maximal class
-    runs, computed once per call and only when the text actually carries a
-    ``Bearer `` or ``eyJ`` anchor, so a near-anchor adversarial tail costs one
-    interval pre-scan instead of a backtracking sweep per anchor
-    (SEC-SEM3-QWEN-01). Rule 8 also bisects a dot-position list built once per
-    call, which bounds the dense-anchor shape where one maximal run carries
-    many ``eyJ`` occurrences (SEM4-DS-SEC-01). Every resolver is the executable
-    form of its frozen pattern, including the clamped separator-dot windows;
-    the frozen patterns stay in ``REDACTION_RULES`` for audit and are no
-    longer evaluated.
-    """
-    if not text:
-        return text or ""
-    raw = str(text)
+def _redact_with_rule_names(text, names=None):
+    raw = "" if text is None else str(text)
     end_headers = _pem_header_positions(raw, PEM_END_PREFIX)
     bearer_anchors = frozenset(_literal_positions(raw, BEARER_PREFIX))
     jwt_anchors = frozenset(_literal_positions(raw, JWT_PREFIX))
     run_intervals = None
     dots = None
+    quoted_hex = _quoted_hex_spans(raw)
+    benign_hex = _standalone_hex_spans(raw, quoted_hex)
     out = []
     index = 0
     size = len(raw)
@@ -1223,16 +1370,38 @@ def redact(text):
                         dots = _dot_positions(raw)
                     end = _jwt_run_end(raw, index, run_intervals, dots)
                     hit_end = end if end is not None else -1
+            elif name == GENERIC_HEX_RULE_NAME:
+                hit = pattern.match(raw, index)
+                hit_end = (hit.end() if hit
+                           and _generic_hex_has_secret_context(
+                               raw, index, hit.end(), quoted_hex) else -1)
             else:
                 hit = pattern.match(raw, index)
                 hit_end = hit.end() if hit else -1
+                if name == "keyed_secret" and hit is not None:
+                    _value_start, value_end, _pem_end, placeholder = _keyed_secret_value(
+                        raw, hit, end_headers)
+                    if _pem_end is not None or raw.startswith(
+                            PEM_BEGIN_PREFIX, _value_start):
+                        hit_end = value_end
+                    elif placeholder:
+                        out.append(raw[index:value_end])
+                        index = value_end
+                        matched = -1
+                        break
             if hit_end > index:
                 matched = hit_end - index
+                if names is not None:
+                    names.add(name)
                 break
+        if matched == -1:
+            continue
         if not matched:
             fragment = _canon_fragment_at(raw, index)
-            if fragment:
+            if fragment and not _inside_spans(benign_hex, index):
                 matched = len(fragment)
+                if names is not None:
+                    names.add("canon_fragment")
         if matched:
             out.append(REDACTION_REPLACEMENT)
             index += matched
@@ -1240,6 +1409,198 @@ def redact(text):
             out.append(raw[index])
             index += 1
     return "".join(out)
+
+
+def redact(text):
+    """Replace every canonical redaction-rule hit with ``[REDACTED]``."""
+    return _redact_with_rule_names(text)
+
+
+def redaction_findings(text):
+    """Canonical rule labels for raw LLM payload text, never matched values."""
+    raw = "" if text is None else str(text)
+    names = set()
+    _redact_with_rule_names(raw, names)
+    return sorted(names)
+
+
+LLM_PAYLOAD_FILES = frozenset({
+    "answers.jsonl", "judgments.jsonl", "hook_raw.jsonl", "recall_raw.jsonl",
+    "blocks.json",
+})
+LLM_PAYLOAD_FIELDS = frozenset({
+    "answer", "draft", "stdout_redacted", "observed_block", "prompt_block",
+    "blocks",
+})
+
+
+def _iter_payload_strings(value):
+    stack = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            yield current
+        elif isinstance(current, dict):
+            for key, nested in current.items():
+                if isinstance(key, str):
+                    yield key
+                stack.append(nested)
+        elif isinstance(current, (list, tuple)):
+            stack.extend(reversed(current))
+
+
+def iter_llm_payload_text(path):
+    """Yield every nested string under the actual writer-owned payload fields.
+
+    Writers are ``HarnessRun._record_answer`` (answer), ``_record_judgment``
+    (draft), ``_record_hook_raw`` (stdout_redacted, prompt_block),
+    ``_record_recall_raw`` (stdout_redacted, observed_block, prompt_block), and
+    the blocks writer (blocks). A malformed row or scalar document raises
+    ``ValueError`` so the caller quarantines it with a typed violation.
+    """
+    path = Path(path)
+    if path.name not in LLM_PAYLOAD_FILES:
+        return
+    try:
+        if path.suffix == ".jsonl":
+            rows = [json.loads(line) for line in path.read_text(
+                encoding="utf-8").splitlines() if line.strip()]
+        else:
+            rows = json.loads(path.read_text(encoding="utf-8"))
+    except RecursionError as error:
+        raise ValueError("LLM payload nesting exceeds limit") from error
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list):
+        raise ValueError("LLM payload document is not an array or object")
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise ValueError("LLM payload row %d is not an object" % index)
+        for field in LLM_PAYLOAD_FIELDS:
+            if field in row:
+                for value in _iter_payload_strings(row[field]):
+                    yield field, value
+
+
+def _served_row_kind(name, row):
+    # DEF-07: answers rows are verdict-bearing by construction (the writer
+    # never emits abstain rows here), so this ledger gets no transport-abstain
+    # exemption; every row must carry a non-empty answer and served identity.
+    if name == "answers":
+        return "answer"
+    if row.get("abstain") is True and "served_model" not in row:
+        if name == "calibration":
+            # DEF-06: hit is verdict-bearing, so an abstain+hit row is never a
+            # response-less transient; only a genuinely empty, hit-less
+            # transient keeps the exemption.
+            if row.get("hit") is not True:
+                payload = (row.get("flags"), row.get("good_flags"))
+                if not any(payload):
+                    return "transport_abstain"
+        elif not row.get("draft"):
+            return "transport_abstain"
+    if name == "calibration":
+        return "calibration"
+    return "judgment"
+
+
+def served_model_evidence(accepted_models, served_models, answers, judgments,
+                          calibration):
+    """Validate one-to-one served ledger, role IDs and verdict payload evidence."""
+    problems = []
+    measured = []
+    counts = {role: 0 for role in ("answer", "judge")}
+    result = {"problems": problems, "measured": measured,
+              "served_model_counts": counts,
+              "payload_served_model_counts": {"answer": 0, "judge": 0}}
+    if not isinstance(accepted_models, dict) \
+            or set(accepted_models) != {"answer", "judge"} \
+            or any(not isinstance(accepted_models.get(role), str)
+                   or not accepted_models[role].strip() for role in counts) \
+            or accepted_models["answer"] == accepted_models["judge"]:
+        return dict(result, status="missing", problems=["accepted_models"])
+    if not isinstance(served_models, list) or not served_models:
+        return dict(result, status="missing", problems=["served_models"])
+    for index, row in enumerate(served_models):
+        if not isinstance(row, dict) \
+                or set(row) != {"requested_model", "served_model"} \
+                or not isinstance(row.get("requested_model"), str) \
+                or row.get("served_model") != row["requested_model"] \
+                or row["requested_model"] not in accepted_models.values():
+            problems.append("ledger:%d" % index)
+        else:
+            role = ("answer" if row["requested_model"] == accepted_models["answer"]
+                    else "judge")
+            counts[role] += 1
+            measured.append(dict(row))
+    payload_counts = result["payload_served_model_counts"]
+    groups = (("answers", answers, "answer"),
+              ("judgments", judgments, "judge"),
+              ("calibration", calibration, "judge"))
+    for name, rows, expected_role in groups:
+        if not isinstance(rows, list):
+            problems.append(name + ":type")
+            continue
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                problems.append("%s:%d" % (name, index))
+                continue
+            kind = _served_row_kind(name, row)
+            if kind == "transport_abstain":
+                continue
+            if kind == "answer":
+                answer = row.get("answer")
+                # DEF-07: abstain rows never appear on the answers ledger and
+                # empty answers are not evidence; both fail closed here.
+                if row.get("abstain") is True \
+                        or not isinstance(answer, str) or not answer.strip():
+                    problems.append("%s:%d:payload" % (name, index))
+            elif kind == "calibration":
+                bad = row.get("flags")
+                good = row.get("good_flags")
+                # DEF-06: abstain+hit is contradictory (the row claims both a
+                # skip and a verdict), so it fails served evidence outright.
+                if row.get("abstain") is True and row.get("hit") is True:
+                    problems.append("%s:%d:payload" % (name, index))
+                elif not isinstance(bad, dict) or not isinstance(good, dict):
+                    problems.append("%s:%d:payload" % (name, index))
+                elif not bad or not good:
+                    if row.get("abstain") is not True:
+                        problems.append("%s:%d:payload" % (name, index))
+            elif kind == "judgment":
+                draft = row.get("draft")
+                if not isinstance(draft, str) or not draft.strip():
+                    problems.append("%s:%d:payload" % (name, index))
+            served = row.get("served_model")
+            if not isinstance(served, str) or not served \
+                    or served != accepted_models[expected_role]:
+                problems.append("%s:%d" % (name, index))
+            else:
+                payload_counts[expected_role] += 1
+    for role in counts:
+        if counts[role] != payload_counts[role]:
+            problems.append("count:%s" % role)
+    if isinstance(answers, list) and any(
+            isinstance(row, dict) and not (
+                row.get("abstain") is True and "served_model" not in row)
+            for row in answers):
+        if counts["answer"] != sum(
+                1 for row in answers if isinstance(row, dict)
+                and row.get("served_model") == accepted_models["answer"]):
+            problems.append("answers:count")
+    if isinstance(calibration, list) and any(
+            isinstance(row, dict) and not (
+                row.get("abstain") is True and "served_model" not in row)
+            for row in calibration):
+        non_abstain_calibration = sum(
+            1 for row in calibration if isinstance(row, dict)
+            and not (row.get("abstain") is True and "served_model" not in row))
+        if non_abstain_calibration != sum(
+                1 for row in calibration if isinstance(row, dict)
+                and row.get("served_model") == accepted_models["judge"]):
+            problems.append("calibration:count")
+    missing = "missing" if not measured else "mismatch" if problems else "match"
+    return dict(result, status=missing)
 
 
 def strip_canon_fragments(text):
@@ -1384,10 +1745,12 @@ class RedactionPipeline:
         text = "" if raw is None else str(raw)
         verdict = parse_verdict(text)
         findings = canon_fragments(text)
-        redacted = redact(text)
+        rule_names = set()
+        redacted = _redact_with_rule_names(text, rule_names)
         sink(redacted)
         return {
             "scan_findings": findings,
+            "redaction_rules": sorted(rule_names),
             "raw_scan_text": text,
             "redacted_text": redacted,
             "verdict": verdict,
@@ -1607,7 +1970,8 @@ def preflight_identity(home, source, manifest, binary=None, debug_stderr=None,
                          if path.is_file()} if source_path.is_dir() else {})
     except OSError as error:
         source_files = {}
-        reasons.append("artifact source unreadable: %s" % error)
+        reasons.append("artifact source unreadable: %s"
+                       % type(error).__name__)
     if not pins:
         reasons.append("empty artifact pin set")
     missing = sorted(set(pins) - set(source_files))
@@ -1621,10 +1985,12 @@ def preflight_identity(home, source, manifest, binary=None, debug_stderr=None,
             target = materialize_artifact(source_files[name], dest / name)
             digest = sha256_file(target)
         except ValueError as error:
-            reasons.append("artifact %s refused: %s" % (name, error))
+            reasons.append("artifact %s refused: %s"
+                           % (name, type(error).__name__))
             continue
         except OSError as error:
-            reasons.append("artifact %s unreadable: %s" % (name, error))
+            reasons.append("artifact %s unreadable: %s"
+                           % (name, type(error).__name__))
             continue
         result["artifacts"][name] = digest
         if not pin_digest_matches(target, pins[name]):
@@ -1643,7 +2009,7 @@ def preflight_identity(home, source, manifest, binary=None, debug_stderr=None,
     try:
         probe = preflight_probe_ingest(str(home_path), env)
     except Exception as error:  # noqa: BLE001 - any probe failure is a fail-closed
-        reasons.append("probe error: %s" % error)
+        reasons.append("probe error: %s" % type(error).__name__)
     if probe is not None:
         if getattr(probe, "returncode", 0) != 0:
             reasons.append("probe failed rc=%s" % getattr(probe, "returncode", None))
@@ -1673,7 +2039,7 @@ def preflight_identity(home, source, manifest, binary=None, debug_stderr=None,
             connection.close()
     except sqlite3.Error as error:
         row = None
-        reasons.append("brain_meta read failed: %s" % error)
+        reasons.append("brain_meta read failed: %s" % type(error).__name__)
     if row is None:
         if not any(reason.startswith("brain_meta") for reason in reasons):
             reasons.append("brain_meta.encoder_identity missing")

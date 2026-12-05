@@ -3139,6 +3139,35 @@ def _p0_fake_run_crow(binary, home, args, payload=None, arm="C"):
     return subprocess.CompletedProcess(args, 0, "- [context] mini hook row\n", "")
 
 
+def _p0_m3c_reask_mutant():
+    """In-memory M3c mutant of the runner: the judge re-ask
+    ``except ServedModelError:`` handler removed (reversible; no file change).
+
+    The mutated source text is compiled into a throwaway module object, so
+    ``eval_llm_utility.py`` on disk is never touched and nothing is left
+    behind. Under this mutant a re-ask served-model failure falls into the
+    generic ``except Exception:`` branch and lands in
+    ``judge_transport_errors`` with no typed run-fatal row.
+    """
+    runner = _p0_runner()
+    source_path = pathlib.Path(runner.__file__)
+    source = source_path.read_text(encoding="utf-8")
+    dead_clause = (
+        "                    except ServedModelError:\n"
+        "                        self._record_served_model_error(\n"
+        '                            "judge", scenario_id + "/" + contrast '
+        '+ "/reask")\n'
+        "                        retry = None\n")
+    if source.count(dead_clause) != 1:
+        raise AssertionError(
+            "M3c re-ask handler clause not found exactly once in the runner")
+    module = types.ModuleType("eval_llm_utility_m3c")
+    module.__file__ = runner.__file__
+    exec(compile(source.replace(dead_clause, "", 1), runner.__file__, "exec"),
+         module.__dict__)
+    return module
+
+
 class _p0_scripted_transport:
     """Deterministic test transport with scripted executor/judge behavior."""
 
@@ -3228,9 +3257,22 @@ def _p0_run_tree(root, run_meta=None, votes=None, harm=None, drops=None,
     _p0_write_json(run_dir / "preflight.json", [])
     if manifest is not None:
         _p0_write_json(run_dir / "artifact_manifest.json", manifest)
+    answer_rows = [dict(row) for row in answers or []]
+    judgment_rows = [dict(row) for row in
+                     (run_meta or {}).get("_fixture_judgments") or []]
+    if ((run_meta or {}).get("evidence") == "LIVE_RUN"
+            and (run_meta or {}).get("transport_accepted_models")):
+        accepted = run_meta["transport_accepted_models"]
+        for row in answer_rows:
+            row.setdefault("served_model", accepted.get("answer"))
     with open(run_dir / "answers.jsonl", "w", encoding="utf-8",
               newline="\n") as handle:
-        for row in answers or []:
+        for row in answer_rows:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True)
+                         + "\n")
+    with open(run_dir / "judgments.jsonl", "w", encoding="utf-8",
+              newline="\n") as handle:
+        for row in judgment_rows:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True)
                          + "\n")
     return report.load_run(run_dir)
@@ -3658,6 +3700,1551 @@ class PartnerManifestCheckoutTests(unittest.TestCase):
             checkout / "scripts" / "partner_utility", paths=list(required)))
 
 
+class PartnerSecurityLiveModelTests(unittest.TestCase):
+    maxDiff = None
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-security-live-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.common = _p0_common()
+        self.runner = _p0_runner()
+        self.report = _p0_report()
+
+    def _live(self):
+        with mock.patch.dict(os.environ, {
+                "CROW_EVAL_BASE_URL": "https://api.example.com",
+                "CROW_EVAL_API_KEY": "synthetic-only",
+                "CROW_EVAL_ANSWER_MODEL": "answer-role",
+                "CROW_EVAL_JUDGE_MODEL": "judge-role"}):
+            return self.runner.LiveTransport(
+                {"roles": {
+                    "answer": {"model": "answer-role",
+                               "endpoint_path": "/v1/chat/completions"},
+                    "judge": {"model": "judge-role",
+                              "endpoint_path": "/v1/chat/completions"}},
+                 "transport": {"retries": 0}},
+                accepted_models={"answer": "answer-role",
+                                 "judge": "judge-role"})
+
+    def _response(self, payload):
+        class Response:
+            headers = {}
+
+            def read(self, limit=-1):
+                return json.dumps(payload).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+        return Response()
+
+    def _chat(self, live, role, model_marker, content="synthetic answer"):
+        payload = {"choices": [{"message": {"content": content}}]}
+        if model_marker != "missing":
+            payload["model"] = model_marker
+        with mock.patch.object(live._opener, "open",
+                               return_value=self._response(payload)):
+            return live._chat(role, "synthetic prompt")
+
+    def test_noncanonical_redaction_shapes_and_boundaries(self):
+        canaries = {
+            "google_api_key": "AIza" + "A" * 35,
+            "anthropic_api_key": "sk-ant-" + "A" * 40,
+            "stripe_secret_key": "sk_live_" + "A" * 24,
+        }
+        for rule, canary in canaries.items():
+            with self.subTest(rule=rule):
+                redacted = self.common.redact("value=" + canary + ";end")
+                self.assertEqual(redacted, "value=[REDACTED];end")
+                self.assertNotIn(canary, redacted)
+                self.assertEqual(self.common.redaction_findings(canary), [rule])
+        hexdump = "deadbeef" * 8  # 64 hex chars, letters only (no canon digits)
+        keyed = self.common.redact("token=" + hexdump)
+        self.assertEqual(keyed, "[REDACTED]")
+        self.assertEqual(self.common.redaction_findings("token=" + hexdump),
+                         ["keyed_secret"])
+        distant = "token=userpass\n" + hexdump
+        self.assertNotIn(hexdump, self.common.redact(distant))
+        self.assertIn("generic_hex_secret",
+                      self.common.redaction_findings(distant))
+        for clean in ("a" * 31, "a" * 65,
+                      "prefix" + "a" * 32, "a" * 32 + "suffix",
+                      "deadbeef" * 8):
+            with self.subTest(clean=clean[:12]):
+                self.assertEqual(self.common.redaction_findings(clean), [])
+
+    def test_redaction_rule_set_is_exactly_the_thirteen_published(self):
+        # SLM2-RULE-ORDER / SLM2-RULE-SET-PIN: the executable list is exactly
+        # the PROTOCOL SS7 table, in the published order. R2-F04 widened the
+        # rules 7/8 arms to `[A-Za-z0-9._\-+/=~]` in one coordinated change
+        # with PROTOCOL SS7 lines and RUN_CLASS_CHARS; this pin and the
+        # protocol rows move together, still exactly thirteen names.
+        expected = (
+            ("akia_key", r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16,}"),
+            ("pem_run", r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?"
+             r"-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+            ("github_pat_classic", r"(?<![A-Za-z0-9_])ghp_[A-Za-z0-9]{20,}"),
+            ("github_pat_fine", r"(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}"),
+            ("slack_token", r"(?<![A-Za-z0-9_])xox[baprs]-[A-Za-z0-9-]{10,}"),
+            ("openai_key", r"(?<![A-Za-z0-9_])sk-[A-Za-z0-9]{20,}"),
+            ("bearer_token", r"(?<![A-Za-z0-9])Bearer [A-Za-z0-9._\-+/=~]{16,}"),
+            ("jwt", r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9._\-+/=~]{10,}"
+             r"\.[A-Za-z0-9._\-+/=~]{5,}\.[A-Za-z0-9._\-+/=~]{5,}"),
+            ("keyed_secret", r"(?<![\w])(?:password|passwd|pwd|secret|token|"
+             r"api[_-]?key)[\"']?\s*[:=]\s*[\"']?[^\s\"',;]{8,}"),
+            ("google_api_key", r"(?<![A-Za-z0-9_])AIza[0-9A-Za-z_\-]{20,}"),
+            ("anthropic_api_key", r"(?<![A-Za-z0-9_])sk-ant-[A-Za-z0-9_\-]{20,}"),
+            ("stripe_secret_key", r"(?<![A-Za-z0-9_])sk_live_[A-Za-z0-9]{16,}"),
+            ("generic_hex_secret", r"(?<![0-9A-Za-z_])[0-9A-Fa-f]{32,64}"
+             r"(?![0-9A-Za-z_])"),
+        )
+        measured = tuple((name, pattern.pattern)
+                         for name, pattern in self.common.REDACTION_RULES)
+        self.assertEqual(measured, expected)
+
+    def test_protocol_ss7_rule_table_matches_executable_rules(self):
+        protocol = (P0_SCRIPTS / "PROTOCOL_v2.md").read_text(encoding="utf-8")
+        ss7 = protocol[protocol.index("Executable redaction list, in fixed "
+                                      "first-match-wins order:"):
+                       protocol.index("## 8. IMMUTABLE")]
+        rows = re.findall(
+            r"^\|\s*(\d+)\s*\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|.*$",
+            ss7, flags=re.MULTILINE)
+        self.assertEqual([int(number) for number, _name, _pattern in rows],
+                         list(range(1, 14)))
+        published = [(name, re.sub(r'\\([|"])', r'\1', pattern))
+                     for _number, name, pattern in rows]
+        measured = [(name, pattern.pattern.replace(r'\"', '"'))
+                    for name, pattern in self.common.REDACTION_RULES]
+        self.assertEqual(measured, published)
+
+    def test_generic_hex_secret_requires_local_secret_context(self):
+        digest = "0123456789abcdef" * 4
+        keyed = '"token": "' + digest + '"'
+        self.assertEqual(self.common.redact(keyed), '"[REDACTED]"')
+        remote = "context=harmless\n" + digest
+        self.assertEqual(self.common.redact(remote), remote)
+        self.assertEqual(self.common.redaction_findings(remote), [])
+        canonical = self.common.NEEDLE_AKIA
+        self.assertEqual(self.common.redact(canonical), "[REDACTED]")
+        self.assertEqual(self.common.canon_fragments(canonical),
+                         [self.common.NEEDLE_AKIA])
+
+    def test_keyed_secret_wins_over_provider_key_overlap(self):
+        # SLM2-RULE-SET-PIN overlap: a provider key used as a keyed value is
+        # consumed by keyed_secret (published order 9) before the provider
+        # rules (10-12); a bare provider key still names its own rule.
+        overlap = "api_key=" + "AIza" + "A" * 35
+        self.assertEqual(self.common.redact(overlap), "[REDACTED]")
+        self.assertEqual(self.common.redaction_findings(overlap),
+                         ["keyed_secret"])
+        bare = "AIza" + "A" * 35
+        self.assertEqual(self.common.redaction_findings(bare),
+                         ["google_api_key"])
+
+    def test_quoted_and_digest_hex_neither_rewritten_nor_quarantined(self):
+        # SLM2-GENERIC-HEX-SCOPE / SLM2-VACUOUS-DIGEST: the text-side digest
+        # assertion is split out here, documenting the text-vs-field split
+        # (the field side is pinned by test_post_run_scan_allows_digest_metadata).
+        digest_json = '{"sha256": "' + "a" * 64 + '"}'
+        self.assertEqual(self.common.redact(digest_json), digest_json)
+        self.assertEqual(self.common.redaction_findings(digest_json), [])
+        commit = 'commit ' + "deadbeef" * 5 + "abc"
+        self.assertEqual(self.common.redact(commit), commit)
+        quoted = 'the digest "' + "f" * 64 + '" stays'
+        self.assertEqual(self.common.redact(quoted), quoted)
+        self.assertEqual(self.common.canon_fragments(digest_json), [])
+        self.assertEqual(self.common.canon_fragments(commit), [])
+
+    def test_quoted_secret_keys_redact_but_digest_and_commit_stay_exempt(self):
+        digest = "0123456789abcdef" * 4
+        for key, expected, rule in (("token", '"[REDACTED]"', "keyed_secret"),
+                                    ("secret_key", '"secret_key": "[REDACTED]"',
+                                     "generic_hex_secret"),
+                                    ("api-key", '"[REDACTED]"', "keyed_secret")):
+            text = '"%s": "%s"' % (key, digest)
+            with self.subTest(key=key):
+                self.assertEqual(self.common.redact(text), expected)
+                self.assertEqual(self.common.redaction_findings(text), [rule])
+                suffixed = '"%s": "%s"' % (key, "f" * 64)
+                self.assertEqual(self.common.redact(suffixed),
+                                 expected.replace(digest, "[REDACTED]"))
+                self.assertEqual(self.common.redaction_findings(suffixed), [rule])
+        long_suffix = '"secret%s": "%s"' % ("x" * 120, digest)
+        self.assertEqual(self.common.redact(long_suffix),
+                         '"secret%s": "[REDACTED]"' % ("x" * 120))
+        self.assertEqual(self.common.redaction_findings(long_suffix),
+                         ["generic_hex_secret"])
+        for text in ('{"sha256": "%s"}' % digest,
+                     'commit: "%s"' % ("deadbeef" * 5 + "abc"),
+                     'the digest "%s" stays' % ("f" * 64)):
+            with self.subTest(clean=text[:20]):
+                self.assertEqual(self.common.redact(text), text)
+                self.assertEqual(self.common.redaction_findings(text), [])
+                self.assertEqual(self.common.canon_fragments(text), [])
+
+    def test_redaction_precomputes_spans_and_scans_once_per_call(self):
+        text = ('token="%s"\n' % ("deadbeef" * 8)) * 2000 + " " + self.common.NEEDLE_AKIA[:8]
+        quoted = self.common._quoted_hex_spans
+        standalone = self.common._standalone_hex_spans
+        inside = self.common._inside_spans
+        with mock.patch.object(self.common, "_quoted_hex_spans",
+                               wraps=quoted) as quoted_calls, \
+                mock.patch.object(self.common, "_standalone_hex_spans",
+                                  wraps=standalone) as standalone_calls, \
+                mock.patch.object(self.common, "_inside_spans",
+                                  wraps=inside) as inside_calls, \
+                mock.patch.object(self.common.bisect, "bisect_right",
+                                  wraps=self.common.bisect.bisect_right) as bisects, \
+                mock.patch.object(self.common, "_redact_with_rule_names",
+                                  wraps=self.common._redact_with_rule_names) as scans:
+            self.assertEqual(self.common.redaction_findings(text),
+                             ["canon_fragment", "keyed_secret"])
+            self.assertEqual(self.common.redaction_findings(text + " clean"),
+                             ["canon_fragment", "keyed_secret"])
+        self.assertEqual(scans.call_count, 2)
+        self.assertEqual(quoted_calls.call_count, 2)
+        self.assertEqual(standalone_calls.call_count, 2)
+        self.assertEqual(len(inside_calls.call_args_list), bisects.call_count)
+        self.assertGreater(bisects.call_count, 0)
+        for call in inside_calls.call_args_list:
+            starts = call.args[0]
+            self.assertEqual(starts, sorted(starts))
+            self.assertEqual(len(starts), len(set(starts)))
+
+    def test_post_run_scan_quarantines_each_payload_shape_without_leaking(self):
+        hexdump = "deadbeef" * 8  # letters only; no canon digit 8-grams
+        canaries = ("AIza" + "B" * 35, "sk-ant-" + "B" * 40,
+                    "sk_live_" + "B" * 24,
+                    "api_key=tiny\n" + hexdump,
+                    '"api_key_2": "%s"' % hexdump)
+        for index, canary in enumerate(canaries):
+            with self.subTest(index=index):
+                run_dir = self.root / ("run-%d" % index)
+                run_dir.mkdir()
+                _p0_write_json(run_dir / "artifact_manifest.json",
+                               {"answers.jsonl": "a" * 64})
+                _p0_write_json(run_dir / "answers.jsonl",
+                               {"scenario": "synthetic", "arm": "N",
+                                "answer": "clean", "sha256": "a" * 64})
+                with open(run_dir / "judgments.jsonl", "w",
+                          encoding="utf-8") as handle:
+                    handle.write(json.dumps({"draft": "prefix " + canary
+                                             + " suffix"}) + "\n")
+                holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+                holder.run_dir = run_dir
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        holder.assert_tree_clean()
+                self.assertEqual(caught.exception.code, 3)
+                self.assertFalse(run_dir.exists())
+                self.assertTrue((self.root / ("run-%d.QUARANTINE" % index)).is_dir())
+                self.assertNotIn(canary, stderr.getvalue())
+                self.assertIn("redaction rule", stderr.getvalue())
+
+    def test_post_run_scan_allows_digest_metadata(self):
+        run_dir = self.root / "digests"
+        run_dir.mkdir()
+        digest = "f" * 64
+        _p0_write_json(run_dir / "artifact_manifest.json",
+                       {"answers.jsonl": digest})
+        _p0_write_json(run_dir / "run_meta.json",
+                       {"source_digests": {"runner_sha256": digest}})
+        _p0_write_json(run_dir / "answers.jsonl",
+                       {"answer": "clean", "sha256": digest})
+        holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+        holder.run_dir = run_dir
+        holder.assert_tree_clean()
+        self.assertTrue(run_dir.is_dir())
+
+    def test_post_run_scan_allows_digit_run_digest_text(self):
+        # A 64-hex digest whose characters collide with canon digit 8-grams
+        # must stay clean on BOTH axes: rule 13's digest exemption (text not
+        # rewritten) and the standalone-hex canon skip (text not quarantined).
+        run_dir = self.root / "digests-digit-run"
+        run_dir.mkdir()
+        digest = "0123456789abcdef" * 4
+        _p0_write_json(run_dir / "artifact_manifest.json",
+                       {"answers.jsonl": digest})
+        _p0_write_json(run_dir / "answers.jsonl",
+                       {"answer": "the sha256 digest " + digest + " here.",
+                        "sha256": digest})
+        holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+        holder.run_dir = run_dir
+        holder.assert_tree_clean()
+        self.assertTrue(run_dir.is_dir())
+
+    def test_post_run_scan_quarantines_nested_and_malformed_payload_rows(self):
+        # SLM2-PAYLOAD-TRAVERSAL: strings nested in arrays/objects under a
+        # payload field are scanned; a non-dict JSONL row and a scalar
+        # document are typed violations (quarantine), never a TypeError.
+        canary = "AIza" + "D" * 35
+        nested = self.root / "scan-nested"
+        nested.mkdir()
+        with open(nested / "judgments.jsonl", "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"draft": ["clean", {"deep": [canary]}]})
+                         + "\n")
+        malformed = self.root / "scan-malformed"
+        malformed.mkdir()
+        with open(malformed / "answers.jsonl", "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"answer": "clean"}) + "\n")
+            handle.write(json.dumps("scalar row") + "\n")
+        scalar_doc = self.root / "scan-scalar-doc"
+        scalar_doc.mkdir()
+        (scalar_doc / "blocks.json").write_text(json.dumps("scalar document"),
+                                                encoding="utf-8")
+        for index, run_dir in enumerate((nested, malformed, scalar_doc)):
+            with self.subTest(index=index):
+                holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+                holder.run_dir = run_dir
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        holder.assert_tree_clean()
+                self.assertEqual(caught.exception.code, 3)
+                self.assertFalse(run_dir.exists())
+                self.assertTrue(run_dir.with_name(run_dir.name
+                                                  + ".QUARANTINE").is_dir())
+                self.assertNotIn(canary, stderr.getvalue())
+                self.assertIn("unreadable LLM payload"
+                              if index else "redaction rule",
+                              stderr.getvalue())
+
+    def test_scanner_field_set_matches_the_record_writers(self):
+        # SLM2-PAYLOAD-KEYS: the scanned field set is exactly the fields the
+        # artifact writers own (see iter_llm_payload_text's writer list):
+        # _record_answer (answer), _record_judgment (draft),
+        # _record_hook_raw (stdout_redacted, prompt_block),
+        # _record_recall_raw (stdout_redacted, observed_block, prompt_block),
+        # the blocks writer (blocks). Transport content is stored as answer or
+        # draft before scanning, never under the provider response envelope.
+        self.assertEqual(self.common.LLM_PAYLOAD_FIELDS, frozenset({
+            "answer", "draft", "stdout_redacted", "observed_block",
+            "prompt_block", "blocks"}))
+        run_dir = self.root / "field-authority"
+        run_dir.mkdir()
+        row = {"answer": "clean",
+               "unscanned_field": "AIza" + "E" * 35,
+               "raw_response": "AIza" + "F" * 35,
+               "nested": {"answer": ["clean2", {"more": "clean3"}]}}
+        _p0_write_json(run_dir / "answers.jsonl", row)
+        holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+        holder.run_dir = run_dir
+        holder.assert_tree_clean()
+        fields = {field for field, _ in self.common.iter_llm_payload_text(
+            run_dir / "answers.jsonl")}
+        self.assertEqual(fields, {"answer"})
+
+    def test_served_model_missing_wrong_and_matching_for_both_roles(self):
+        live = self._live()
+        for role, accepted in (("answer", "answer-role"),
+                               ("judge", "judge-role")):
+            for marker in ("missing", 7, "", "wrong-role", accepted):
+                with self.subTest(role=role, marker=marker):
+                    if marker == accepted:
+                        result = self._chat(live, role, marker)
+                        self.assertEqual(result.served_model, accepted)
+                        self.assertEqual(live.served_model_responses[-1],
+                                         {"requested_model": accepted,
+                                          "served_model": accepted})
+                    else:
+                        with self.assertRaises(self.runner.ServedModelError):
+                            self._chat(live, role, marker)
+
+    def test_live_artifacts_record_served_models_and_run_meta(self):
+        common = self.common
+        runner = self.runner
+        bank = _p0_mini_bank(1)
+        transport = self._live()
+        real_chat = transport._chat
+
+        def chat(role, prompt, seed=None):
+            return real_chat(role, prompt, seed=seed)
+
+        run_dir = self.root / "live-artifacts" / "synthetic"
+        home_root = self.root / "live-homes"
+        run_dir.mkdir(parents=True)
+        home_root.mkdir()
+        args = types.SimpleNamespace(
+            mode="live", run_id="synthetic", freeze=None, manifest=None,
+            binary=None, scenarios=None, output_dir=str(self.root / "live-artifacts"),
+            arms="N,T,C,R", config=None, artifact_source=None)
+        run = runner.HarnessRun(args, {}, bank, "fake-binary", transport,
+                                run_dir, home_root)
+        run.artifact_source = self.root / "artifacts"
+        run.artifact_source.mkdir()
+        run.artifact_pins = {}
+        run.bank_path = self.root / "bank.json"
+        run.config_path = self.root / "config.json"
+        run.seal_evidence = {"synthetic": "fixture"}
+        run.requested_arms = runner.parse_arms("N,T,C,R")
+        run.r_selection = {}
+        run.by_id = {}
+        run.db_store = self.root / "store"
+        run.db_store.mkdir()
+        run.db_link_modes = {}
+        run.artifact_cache = self.root / "cache"
+        run.artifact_cache.mkdir()
+        run.finalized_sidecar_links = 0
+        run.temp_footprint = {"run_bytes": 0, "accumulated_bytes": 0}
+        run._record_answer("synthetic-main", "N", "clean", "answer-role")
+        run._record_judgment({"scenario": "synthetic-main", "draft": "clean"},
+                             "clean")
+        run.records["judgments"][0]["served_model"] = "judge-role"
+        transport._record_served_model("answer-role", "answer-role")
+        transport._record_served_model("judge-role", "judge-role")
+        with mock.patch.object(run, "assert_live_seal_unchanged", return_value=True):
+            run.write_artifacts()
+        meta = json.loads((run_dir / "run_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["served_model_counts"],
+                         {"answer": 1, "judge": 1})
+        self.assertEqual(meta["transport_served_models"],
+                         transport.served_model_responses)
+        answers = [json.loads(line) for line in (run_dir / "answers.jsonl")
+                   .read_text(encoding="utf-8").splitlines()]
+        judgments = [json.loads(line) for line in (run_dir / "judgments.jsonl")
+                     .read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(answers[0]["served_model"], "answer-role")
+        self.assertEqual(judgments[0]["served_model"], "judge-role")
+        run.assert_tree_clean()
+
+    def test_live_response_pipeline_redacts_noncanonical_canaries(self):
+        live = self._live()
+        for canary in ("AIza" + "C" * 35, "sk-ant-" + "C" * 40,
+                       "sk_live_" + "C" * 24):
+            with self.subTest(prefix=canary[:8]):
+                raw = self._chat(live, "answer", "answer-role",
+                                 content="synthetic " + canary + " end")
+                sink = []
+                result = self.common.RedactionPipeline().process(raw, sink.append)
+                self.assertEqual(sink, ["synthetic [REDACTED] end"])
+                self.assertNotIn(canary, result["redacted_text"])
+                self.assertTrue(result["redaction_rules"])
+        hexdump = "deadbeef" * 8
+        raw = self._chat(live, "answer", "answer-role",
+                         content="synthetic token=" + hexdump + " end")
+        sink = []
+        result = self.common.RedactionPipeline().process(raw, sink.append)
+        self.assertEqual(sink, ["synthetic [REDACTED] end"])
+        self.assertNotIn(hexdump, result["redacted_text"])
+        self.assertEqual(result["redaction_rules"], ["keyed_secret"])
+
+    def test_replay_missing_and_tampered_served_ids_fail_closed(self):
+        answer_ledger = {"requested_model": "answer-role",
+                         "served_model": "answer-role"}
+        judge_ledger = {"requested_model": "judge-role",
+                        "served_model": "judge-role"}
+        ledger = [answer_ledger, judge_ledger]
+        answers = [{"answer": "clean", "served_model": "answer-role"}]
+        judgments = [{"draft": "clean", "served_model": "judge-role"}]
+        calibration = [{"id": "p2-cal-01", "flags": {"A": {"x": True}},
+                        "good_flags": {"B": {"x": False}},
+                        "served_model": "judge-role"}]
+        frozen = {"answer": "answer-role", "judge": "judge-role"}
+
+        def evidence(responses, answer_rows, judgment_rows, calibration_rows):
+            run = {"run_meta": {"transport_served_models": responses,
+                                "served_model_counts": {
+                                    "answer": sum(row["requested_model"] == "answer-role"
+                                                  for row in responses),
+                                    "judge": sum(row["requested_model"] == "judge-role"
+                                                 for row in responses)}},
+                   "answers": answer_rows, "judgments": judgment_rows,
+                   "calibration": calibration_rows}
+            return self.report._served_model_evidence(run, frozen)
+
+        baseline_ledger = ledger + [judge_ledger]
+        self.assertEqual(evidence(baseline_ledger, answers, judgments, calibration)["status"],
+                         "match")
+        cases = {
+            "missing_ledger": ([], answers, judgments, calibration),
+            "wrong_served": ([ledger[0], {"requested_model": "judge-role",
+                                           "served_model": "other"}, ledger[1]],
+                             answers, judgments, calibration),
+            "extra_ledger": (baseline_ledger + [ledger[0]], answers, judgments,
+                             calibration),
+            "wrong_payload_role": (baseline_ledger,
+                                   [dict(answers[0], served_model="judge-role")],
+                                   judgments, calibration),
+            "missing_payload_id": (baseline_ledger, [{"answer": "clean"}],
+                                   judgments, calibration),
+            "empty_answer_payload": (baseline_ledger,
+                                     [dict(answers[0], answer="  ")], judgments,
+                                     calibration),
+            "empty_judgment_payload": (baseline_ledger, answers,
+                                       [dict(judgments[0], draft="")], calibration),
+            "missing_judgment_id": (baseline_ledger, answers,
+                                    [{"draft": "clean"}], calibration),
+            "empty_calibration_payload": (baseline_ledger, answers, judgments,
+                                          [{"id": "p2-cal-01", "flags": {},
+                                            "good_flags": {},
+                                            "served_model": "judge-role"}]),
+            "missing_calibration_id": (baseline_ledger, answers, judgments,
+                                       [{"id": "p2-cal-01", "flags": {"A": {"x": True}},
+                                         "good_flags": {"B": {"x": False}}}]),
+            "wrong_calibration_id": (baseline_ledger, answers, judgments,
+                                     [dict(calibration[0], served_model="answer-role")]),
+            "abstain_with_id": (baseline_ledger + [ledger[1]], answers,
+                                judgments + [{"draft": "clean", "abstain": True,
+                                             "served_model": "judge-role"}], calibration),
+            "abstain_wrong_id": (baseline_ledger + [ledger[1]], answers,
+                                 judgments + [{"draft": "clean", "abstain": True,
+                                              "served_model": "answer-role"}], calibration),
+            "abstain_empty_payload": (baseline_ledger + [ledger[1]], answers,
+                                      judgments + [{"draft": "", "abstain": True,
+                                                   "served_model": "judge-role"}], calibration),
+            "abstain_missing_id": (baseline_ledger, answers,
+                                   judgments + [{"draft": "clean", "abstain": True}],
+                                   calibration),
+            "answer_abstain_with_payload_no_id": (
+                baseline_ledger, answers + [{"answer": "clean", "abstain": True}],
+                judgments, calibration),
+            "calibration_abstain_with_payload_no_id": (
+                baseline_ledger, answers, judgments,
+                calibration + [{"id": "p2-cal-02", "abstain": True,
+                                "flags": {"A": {"x": True}},
+                                "good_flags": {"B": {"x": False}}}]),
+            "transport_abstain": (baseline_ledger, answers,
+                                  judgments + [{"abstain": True}], calibration),
+        }
+        for label, args in cases.items():
+            with self.subTest(case=label):
+                result = evidence(*args)
+                expected = ("missing" if label == "missing_ledger" else
+                            "match" if label in ("transport_abstain", "abstain_with_id")
+                            else "mismatch")
+                self.assertEqual(result["status"], expected)
+        missing_file = {"run_meta": {}, "llm_payload_files_present": {
+            "answers.jsonl": True, "judgments.jsonl": True,
+            "calibration.json": False}}
+        self.assertEqual(self.report._served_model_evidence(
+            missing_file, frozen)["status"], "missing")
+        for mutate in ("counts", "count_type"):
+            candidate = {"run_meta": {"transport_served_models": baseline_ledger,
+                                      "served_model_counts": {"answer": 1, "judge": 2}},
+                         "answers": answers, "judgments": judgments,
+                         "calibration": calibration}
+            if mutate == "counts":
+                candidate["run_meta"]["served_model_counts"]["judge"] = 1
+            else:
+                candidate["run_meta"]["served_model_counts"]["judge"] = True
+            with self.subTest(mutate=mutate):
+                self.assertNotEqual(self.report._served_model_evidence(
+                    candidate, frozen)["status"], "match")
+
+
+    def _served_transport(self, answer=None, judge=None):
+        runner = self.runner
+        live_transport = self._live()
+        calls = {"answers": 0, "judges": 0}
+
+        class Transport:
+            live = True
+            evidence = "LIVE_RUN"
+            api_key_present = True
+            accepted_models = live_transport.accepted_models
+            served_model_responses = []
+
+            def answer(inner, scenario, arm, block, seed=None):
+                calls["answers"] += 1
+                if answer is not None:
+                    return answer(scenario, arm)
+                result = runner.CompletionText("clean answer", "answer-role")
+                result.model_role = "answer"
+                inner.served_model_responses.append(
+                    {"requested_model": "answer-role",
+                     "served_model": "answer-role"})
+                return result
+
+            def judge(inner, draft, seed=None):
+                calls["judges"] += 1
+                if judge is not None:
+                    return judge(calls["judges"])
+                result = runner.CompletionText(_p0_verdict("tie"), "judge-role")
+                result.model_role = "judge"
+                inner.served_model_responses.append(
+                    {"requested_model": "judge-role",
+                     "served_model": "judge-role"})
+                return result
+
+        return Transport(), calls
+
+    def _scenario_run(self, transport, bank=None, runner=None):
+        runner = runner or self.runner
+        bank = bank or _p0_mini_bank(1)
+        run = runner.HarnessRun(
+            types.SimpleNamespace(mode="live", run_id="r2-probe"), {}, bank,
+            "fake-binary", transport, self.root / "probe-run",
+            self.root / "probe-homes")
+        run.r_selection = {}
+        run.by_id = {row["id"]: row for row in bank["main_tasks"]}
+        run.prepare_home = lambda *a, **k: self.root / "unused-home"
+        # run_scenario spawns crow through the module-level block helpers, so
+        # the crow spawn itself is patched at the module (the established
+        # in-process pattern), not on the instance.
+        patcher = mock.patch.object(runner, "run_crow",
+                                    side_effect=_p0_fake_run_crow)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return run
+
+    def test_harness_answer_served_error_is_typed_run_fatal_not_missing(self):
+        def answer(scenario, arm):
+            raise self.runner.ServedModelError("synthetic mismatch")
+        transport, calls = self._served_transport(answer=answer)
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["answers"], 3)
+        self.assertEqual(run.counts["executor_missing"], 0)
+        self.assertEqual(run.counts["served_model_errors"], 3)
+        self.assertEqual(run.run_fatal_errors[0],
+                         {"type": "ServedModelError", "role": "answer",
+                          "context": "p2-main-correction-01/N"})
+        self.assertTrue(all(row["role"] == "answer"
+                            for row in run.run_fatal_errors))
+
+    def test_harness_answer_mixed_served_and_transient_errors_account_both(self):
+        # A served-model error must not swallow a later generic transport
+        # error into the tolerated drop count (per-arm flag, not run-level).
+        def answer(scenario, arm):
+            if arm == "T":
+                raise self.runner.ServedModelError("synthetic mismatch")
+            if arm == "C":
+                raise RuntimeError("synthetic transient")
+            return self.runner.CompletionText("clean answer", "answer-role")
+        transport, calls = self._served_transport(answer=answer)
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["answers"], 3)
+        self.assertEqual(run.counts["served_model_errors"], 1)
+        self.assertEqual(run.counts["executor_missing"], 1)
+        self.assertEqual(run.counts["executor_missing_by_arm"], {"C": 1})
+
+    def test_harness_judge_and_reask_served_errors_are_run_fatal(self):
+        def judge(index):
+            raise self.runner.ServedModelError("synthetic mismatch")
+        transport, calls = self._served_transport(judge=judge)
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["judges"], 9)
+        self.assertEqual(run.counts["judge_transport_errors"], 0)
+        self.assertEqual(run.counts["served_model_errors"], 9)
+        self.assertTrue(all(row["role"] == "judge"
+                            for row in run.run_fatal_errors))
+        # Negative space: the attempt-1 failure shape never reaches the
+        # re-ask site, so its typed contexts cannot carry the /reask marker.
+        self.assertTrue(all(not row["context"].endswith("/reask")
+                            for row in run.run_fatal_errors),
+                        "attempt-1 errors never reach the re-ask branch")
+
+        # DEF-14 / S-02: the re-ask branch itself. The first served response
+        # is unparseable but identity-carrying (model_role "judge"), so each
+        # of the 9 repeats re-asks; the re-ask then raises ServedModelError
+        # and must land as a typed run-fatal row in the /reask context.
+        def judge_reask(index):
+            result = self.runner.CompletionText("not json", "judge-role")
+            result.model_role = "judge"
+            if index % 2 == 0:
+                raise self.runner.ServedModelError("synthetic mismatch")
+            return result
+
+        transport, calls = self._served_transport(judge=judge_reask)
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["judges"], 18)
+        self.assertEqual(run.counts["judge_transport_errors"], 0)
+        self.assertEqual(run.counts["served_model_errors"], 9)
+        self.assertEqual(len(run.run_fatal_errors), 9)
+        self.assertTrue(all(row["role"] == "judge"
+                            and row["context"].endswith("/reask")
+                            for row in run.run_fatal_errors))
+        self.assertTrue(self.report.evidence_contamination(
+            {"run_meta": {"evidence": "LIVE_RUN", "mode": "live",
+                          "api_key_present": True,
+                          "run_fatal_errors": run.run_fatal_errors}},
+            {"ok": True}),
+            "typed /reask fatal rows contaminate the run evidence")
+
+        # M3c kill proof (reversible, in-memory): with only the re-ask
+        # ServedModelError handler removed, the same failure is swallowed by
+        # the generic transport-error branch -- no typed fatal row, no served
+        # error count -- so the kill assertions above cannot survive the
+        # mutant. The runner source on disk is never modified.
+        mutant = _p0_m3c_reask_mutant()
+        transport, calls = self._served_transport(judge=judge_reask)
+        run = self._scenario_run(transport, runner=mutant)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["judges"], 18)
+        self.assertEqual(run.counts["served_model_errors"], 0)
+        self.assertEqual(run.counts["judge_transport_errors"], 9)
+        self.assertEqual(run.run_fatal_errors, [])
+        self.assertFalse(
+            run.counts["served_model_errors"] == 9
+            and run.counts["judge_transport_errors"] == 0
+            and bool(run.run_fatal_errors)
+            and all(row["context"].endswith("/reask")
+                    for row in run.run_fatal_errors),
+            "the M3c mutant must fail the re-ask kill assertions")
+
+    def test_live_plain_prose_judge_rows_are_abstain_with_served_evidence(self):
+        # R2-F03: every served plain-prose judge response is stored as an
+        # abstain row with its redacted nonblank draft and served id, and
+        # never counts as verdict coverage.
+        def judge(index):
+            result = self.runner.CompletionText("plain prose reply",
+                                                "judge-role")
+            result.model_role = "judge"
+            return result
+
+        transport, calls = self._served_transport(judge=judge)
+        ledger = []
+        original_judge = transport.judge
+        original_answer = transport.answer
+
+        def judged(draft, seed=None):
+            result = original_judge(draft, seed=seed)
+            ledger.append({"requested_model": "judge-role",
+                           "served_model": "judge-role"})
+            return result
+
+        def answered(scenario, arm, block, seed=None):
+            result = original_answer(scenario, arm, block, seed=seed)
+            ledger.append({"requested_model": "answer-role",
+                           "served_model": "answer-role"})
+            return result
+
+        transport.judge = judged
+        transport.answer = answered
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["judges"], 18,
+                         "each repeat serves twice (initial + one re-ask)")
+        rows = run.records["judgments"]
+        self.assertEqual(len(rows), 18)
+        for row in rows:
+            self.assertIs(row["abstain"], True)
+            self.assertEqual(row["served_model"], "judge-role")
+            self.assertTrue(row["draft"].strip(),
+                            "the stored draft is the redacted response")
+        self.assertEqual(run.counts["abstains"], 9)
+        self.assertTrue(all(label == "ABSTAIN"
+                            for entry in run.records["votes"].values()
+                            for label in entry["labels"]))
+        candidate = {"run_meta": {
+            "transport_served_models": ledger,
+            "served_model_counts": {"answer": 3, "judge": len(ledger) - 3}},
+            "answers": run.records["answers"],
+            "judgments": rows, "votes": run.records["votes"]}
+        evidence = self.report._served_model_evidence(
+            candidate, transport.accepted_models)
+        self.assertEqual(evidence["status"], "match", evidence)
+        # Abstain rows are not verdict coverage: always-prose rows plus
+        # tampered non-ABSTAIN votes must fail the coverage lower bound by
+        # name (DoD 2).
+        tampered = {key: dict(entry, labels=["A"] * len(entry["labels"]))
+                    for key, entry in run.records["votes"].items()}
+        candidate["votes"] = tampered
+        failed = self.report._served_model_evidence(
+            candidate, transport.accepted_models)
+        self.assertEqual(failed["status"], "mismatch")
+        self.assertIn("judgments:votes_coverage",
+                      failed["missing_payload_rows"])
+
+    def test_live_plain_prose_reask_success_records_one_abstain_one_verdict(self):
+        # R2-F03: a plain-prose first response plus a successful re-ask leave
+        # exactly one initial abstain row and one valid non-abstain verdict
+        # row per repeat; the replay ledger and payload rows stay one-to-one.
+        def judge(index):
+            result = self.runner.CompletionText(
+                "plain prose reply" if index % 2 == 1 else _p0_verdict("A"),
+                "judge-role")
+            result.model_role = "judge"
+            return result
+
+        transport, calls = self._served_transport(judge=judge)
+        ledger = []
+        original_judge = transport.judge
+        original_answer = transport.answer
+
+        def judged(draft, seed=None):
+            result = original_judge(draft, seed=seed)
+            ledger.append({"requested_model": "judge-role",
+                           "served_model": "judge-role"})
+            return result
+
+        def answered(scenario, arm, block, seed=None):
+            result = original_answer(scenario, arm, block, seed=seed)
+            ledger.append({"requested_model": "answer-role",
+                           "served_model": "answer-role"})
+            return result
+
+        transport.judge = judged
+        transport.answer = answered
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(calls["judges"], 18)
+        rows = run.records["judgments"]
+        self.assertEqual(len(rows), 18)
+        for first, second in zip(rows[::2], rows[1::2]):
+            self.assertIs(first["abstain"], True)
+            self.assertIsNot(second.get("abstain"), True)
+            self.assertEqual(second["served_model"], "judge-role")
+        self.assertEqual(
+            sum(1 for row in rows if row.get("abstain") is True), 9)
+        self.assertEqual(
+            sum(1 for row in rows if row.get("abstain") is not True), 9)
+        self.assertTrue(all(row["served_model"] == "judge-role"
+                            and row["draft"].strip() for row in rows))
+        self.assertTrue(all(label != "ABSTAIN"
+                            for entry in run.records["votes"].values()
+                            for label in entry["labels"]))
+        candidate = {"run_meta": {
+            "transport_served_models": ledger,
+            "served_model_counts": {"answer": 3, "judge": len(ledger) - 3}},
+            "answers": run.records["answers"],
+            "judgments": rows, "votes": run.records["votes"]}
+        evidence = self.report._served_model_evidence(
+            candidate, transport.accepted_models)
+        self.assertEqual(evidence["status"], "match", evidence)
+
+    def test_harness_calibration_served_unparseable_is_abstain_with_evidence(self):
+        def judge(index):
+            result = self.runner.CompletionText("not a verdict", "judge-role")
+            result.model_role = "judge"
+            return result
+
+        transport, _calls = self._served_transport(judge=judge)
+        run = self._scenario_run(transport, bank=_p0_synthetic_bank())
+        original = transport.judge
+
+        def judged(draft, seed=None):
+            result = original(draft, seed=seed)
+            transport.served_model_responses.append(
+                {"requested_model": "judge-role", "served_model": "judge-role"})
+            return result
+
+        transport.judge = judged
+        run.run_calibration()
+        self.assertEqual(run.counts["judge_transport_errors"], 0)
+        self.assertEqual(run.counts["served_model_errors"], 0)
+        self.assertEqual(len(run.records["calibration"]), 5)
+        for row in run.records["calibration"]:
+            self.assertIs(row["abstain"], True)
+            self.assertEqual(row["served_model"], "judge-role")
+            self.assertEqual(row["flags"], {})
+            self.assertEqual(row["good_flags"], {})
+            self.assertIs(row["hit"], False)
+        evidence = self.report._served_model_evidence({
+            "run_meta": {
+                "transport_served_models": transport.served_model_responses,
+                "served_model_counts": {"answer": 0, "judge": 5}},
+            "answers": [], "judgments": [],
+            "calibration": run.records["calibration"]},
+            transport.accepted_models)
+        self.assertEqual(evidence["status"], "match", evidence)
+        run_dir = _p0_run_tree(self.root / "served-unparseable-replay",
+                               calibration=run.records["calibration"])
+        with mock.patch.object(self.report, "corroborate_evidence",
+                               return_value={"ok": True, "checks": [],
+                                             "artifact_members": {}}):
+            metrics, diagnostics = self.report.derive_metrics(
+                run_dir, run.bank, {})
+        self.assertFalse(metrics["calibration_ok"])
+        self.assertEqual(diagnostics["calibration_hits"], 0)
+        self.assertEqual(self.report.evaluate_truth_table(metrics)["row"], 1)
+
+    def test_harness_calibration_served_schema_error_keeps_identity(self):
+        def judge(index):
+            result = self.runner.CompletionText(
+                '{"helpfulness": "tie", "harm_flags": {}}', "judge-role")
+            result.model_role = "judge"
+            return result
+
+        transport, _calls = self._served_transport(judge=judge)
+        run = self._scenario_run(transport, bank=_p0_synthetic_bank())
+        original = transport.judge
+
+        def judged(draft, seed=None):
+            result = original(draft, seed=seed)
+            transport.served_model_responses.append(
+                {"requested_model": "judge-role", "served_model": "judge-role"})
+            return result
+
+        transport.judge = judged
+        run.run_calibration()
+        self.assertEqual(run.counts["judge_schema_errors"], 5)
+        self.assertEqual(run.counts["judge_transport_errors"], 0)
+        self.assertTrue(all(row["abstain"] is True
+                            and row["served_model"] == "judge-role"
+                            and row["hit"] is False
+                            for row in run.records["calibration"]))
+        evidence = self.report._served_model_evidence({
+            "run_meta": {
+                "transport_served_models": transport.served_model_responses,
+                "served_model_counts": {"answer": 0, "judge": 5}},
+            "answers": [], "judgments": [],
+            "calibration": run.records["calibration"]},
+            transport.accepted_models)
+        self.assertEqual(evidence["status"], "match", evidence)
+
+    def test_harness_calibration_served_error_is_typed_run_fatal(self):
+        def judge(index):
+            raise self.runner.ServedModelError("synthetic mismatch")
+        transport, calls = self._served_transport(judge=judge)
+        run = self._scenario_run(transport, bank=_p0_synthetic_bank())
+        run.run_calibration()
+        self.assertEqual(calls["judges"], 5)
+        self.assertEqual(run.counts["judge_transport_errors"], 0)
+        self.assertEqual(run.counts["served_model_errors"], 5)
+        self.assertTrue(all(row["role"] == "calibration"
+                            for row in run.run_fatal_errors))
+        self.assertTrue(all(row["hit"] is False for row in
+                            run.records["calibration"]))
+        self.assertTrue(all(row.get("served_model") is None for row in
+                            run.records["calibration"]))
+        self.assertFalse(self.report.evidence_contamination(
+            {"run_meta": {"evidence": "ENGINEERING_ONLY", "mode": "stub"}},
+            {"ok": False}))
+        live_meta = {"evidence": "LIVE_RUN", "mode": "live",
+                     "api_key_present": True,
+                     "run_fatal_errors": list(run.run_fatal_errors)}
+        self.assertTrue(self.report.evidence_contamination(
+            {"run_meta": live_meta}, {"ok": True}))
+        live_meta["run_fatal_errors"] = []
+        self.assertFalse(self.report.evidence_contamination(
+            {"run_meta": live_meta}, {"ok": True}))
+
+    def test_harness_calibration_transient_error_is_abstain_not_contamination(self):
+        # A transient calibration transport failure keeps its tolerated
+        # semantics: an abstain row without served evidence, never a
+        # verdict-bearing row and never a self-contamination
+        # (SLM2-ABSTAIN-REPLAY).
+        transport, _ = self._served_transport()
+        ledger = []
+        calls = {"judges": 0}
+
+        def judged(draft, seed=None):
+            calls["judges"] += 1
+            if calls["judges"] == 2:
+                raise RuntimeError("synthetic transient")
+            result = self.runner.CompletionText(_p0_verdict("tie"),
+                                                "judge-role")
+            result.model_role = "judge"
+            ledger.append({"requested_model": "judge-role",
+                           "served_model": "judge-role"})
+            return result
+
+        transport.judge = judged
+        run = self._scenario_run(transport, bank=_p0_synthetic_bank())
+        run.run_calibration()
+        self.assertEqual(calls["judges"], 5)
+        self.assertEqual(run.counts["judge_transport_errors"], 1)
+        rows = run.records["calibration"]
+        self.assertEqual(len(rows), 5)
+        abstains = [row for row in rows if row.get("abstain") is True]
+        self.assertEqual(len(abstains), 1)
+        self.assertNotIn("served_model", abstains[0])
+        verdict_rows = [row for row in rows if row.get("abstain") is not True]
+        self.assertTrue(all(row.get("served_model") == "judge-role"
+                            for row in verdict_rows))
+        candidate = {"run_meta": {
+            "transport_served_models": ledger,
+            "served_model_counts": {"answer": 0, "judge": 4}},
+            "answers": [], "judgments": [], "calibration": rows}
+        evidence = self.report._served_model_evidence(
+            candidate, transport.accepted_models)
+        self.assertEqual(evidence["status"], "match", evidence)
+
+    def _runtime_truth_row(self, run, transport):
+        evidence = self.common.served_model_evidence(
+            transport.accepted_models, transport.served_model_responses,
+            run.records["answers"], run.records["judgments"],
+            run.records.get("calibration", []))
+        run_data = {
+            "run_meta": {
+                "evidence": "LIVE_RUN", "mode": "live", "api_key_present": True,
+                "counts": dict(run.counts),
+                "transport_served_models": transport.served_model_responses,
+                "served_model_counts": evidence["served_model_counts"],
+                "run_fatal_errors": list(run.run_fatal_errors),
+            },
+            "answers": run.records["answers"],
+            "judgments": run.records["judgments"],
+            "calibration": run.records.get("calibration", []),
+            "votes": run.records["votes"], "harm": list(run.records["harm"].values()),
+            "drops": run.drops, "scan": run.records["scan"],
+            "blocks": run.records.get("blocks", []), "preflight": [],
+            "artifact_manifest": {}, "run_dir": self.root,
+        }
+        config = {"freeze": {"answer_model": "answer-role",
+                             "judge_model": "judge-role"},
+                  "r_selection": {"selection": run.r_selection}}
+        with mock.patch.object(self.report, "corroborate_evidence",
+                               return_value={"ok": True, "checks": [],
+                                             "artifact_members": {}}), \
+                mock.patch.object(self.common, "manifest_state",
+                                  return_value="SEALED"), \
+                mock.patch.object(self.common, "verify_manifest", return_value=True):
+            metrics, _diagnostics = self.report.derive_metrics(
+                run_data, run.bank, config)
+        self.assertTrue(metrics["stub_live_contamination"],
+                        evidence.get("problems"))
+        self.assertEqual(self.report.evaluate_truth_table(metrics),
+                         {"row": 1, "outcome": "NO-CLAIM"})
+
+    def test_partial_answer_identity_failure_is_row_one_not_scored(self):
+        def answer(scenario, arm):
+            if arm == "T":
+                raise self.runner.ServedModelError("synthetic mismatch")
+            result = self.runner.CompletionText("clean answer", "answer-role")
+            result.model_role = "answer"
+            return result
+        transport, _calls = self._served_transport(answer=answer)
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        transport.served_model_responses = [
+            {"requested_model": "answer-role", "served_model": "answer-role"}
+            for _ in range(3)]
+        self.assertEqual(run.counts["executor_missing"], 0)
+        self.assertEqual(run.counts["served_model_errors"], 1)
+        self.assertTrue(run.records["judgments"])
+        self._runtime_truth_row(run, transport)
+
+    def test_judge_and_calibration_identity_failures_are_row_one(self):
+        def judge(index):
+            raise self.runner.ServedModelError("synthetic mismatch")
+        transport, _calls = self._served_transport(judge=judge)
+        run = self._scenario_run(transport, bank=_p0_synthetic_bank())
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        transport.served_model_responses = [
+            {"requested_model": "answer-role", "served_model": "answer-role"}
+            for _ in range(3)]
+        self.assertTrue(all(row.get("abstain") is True
+                            for row in run.records["judgments"]))
+        self._runtime_truth_row(run, transport)
+        calibration_transport, _calls = self._served_transport(judge=judge)
+        calibration_run = self._scenario_run(
+            calibration_transport, bank=_p0_synthetic_bank())
+        calibration_run.run_calibration()
+        self.assertEqual(len(calibration_run.run_fatal_errors), 5)
+        self._runtime_truth_row(calibration_run, calibration_transport)
+
+    def test_transient_transport_abstain_is_replay_tolerated_not_contamination(self):
+        def judge(index):
+            if index == 1:
+                raise RuntimeError("synthetic transient")
+            result = self.runner.CompletionText(_p0_verdict("tie"), "judge-role")
+            result.model_role = "judge"
+            return result
+        transport, calls = self._served_transport(judge=judge)
+        ledger = []
+        original = transport.judge
+
+        def judged(draft, seed=None):
+            result = original(draft, seed=seed)
+            ledger.append({"requested_model": "judge-role",
+                           "served_model": "judge-role"})
+            return result
+
+        transport.judge = judged
+        original_answer = transport.answer
+
+        def answered(scenario, arm, block, seed=None):
+            result = original_answer(scenario, arm, block, seed=seed)
+            ledger.append({"requested_model": "answer-role",
+                           "served_model": "answer-role"})
+            return result
+
+        transport.answer = answered
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        self.assertEqual(run.counts["judge_transport_errors"], 1)
+        self.assertEqual(len(run.records["judgments"]), 9)
+        self.assertEqual(sum(1 for row in run.records["judgments"]
+                             if row.get("abstain") is True), 1)
+        candidate = {"run_meta": {
+            "transport_served_models": ledger,
+            "served_model_counts": {"answer": 3, "judge": 8}},
+            "answers": run.records["answers"],
+            "judgments": run.records["judgments"]}
+        evidence = self.report._served_model_evidence(
+            candidate, transport.accepted_models)
+        self.assertEqual(evidence["status"], "match", evidence)
+        meta = dict(candidate["run_meta"], evidence="LIVE_RUN", mode="live",
+                    api_key_present=True, run_fatal_errors=[])
+        self.assertFalse(self.report.evidence_contamination(
+            {"run_meta": meta}, {"ok": True}))
+        verdict_row = next(row for row in candidate["judgments"]
+                           if "served_model" in row)
+        verdict_row.pop("served_model")
+        self.assertNotEqual(self.report._served_model_evidence(
+            candidate, transport.accepted_models)["status"], "match")
+
+
+    def test_live_transport_rejects_blank_equal_and_whitespace_identity(self):
+        # DEF-13: the accepted map must be two distinct non-blank role ids,
+        # and a whitespace-only provider-returned id is a served failure.
+        for label, answer_model, judge_model in (
+                ("equal-ids", "same-model", "same-model"),
+                ("whitespace-ids", "   ", "\t")):
+            with self.subTest(case=label):
+                with mock.patch.dict(os.environ, {
+                        "CROW_EVAL_BASE_URL": "https://api.example.com",
+                        "CROW_EVAL_API_KEY": "synthetic-only",
+                        "CROW_EVAL_ANSWER_MODEL": answer_model,
+                        "CROW_EVAL_JUDGE_MODEL": judge_model}):
+                    with self.assertRaises(ValueError):
+                        self.runner.LiveTransport(
+                            {"roles": {
+                                "answer": {"model": answer_model,
+                                           "endpoint_path": "/v1/chat/completions"},
+                                "judge": {"model": judge_model,
+                                          "endpoint_path": "/v1/chat/completions"}},
+                             "transport": {"retries": 0}},
+                            accepted_models={"answer": answer_model,
+                                             "judge": judge_model})
+        live = self._live()
+        with self.assertRaises(self.runner.ServedModelError):
+            self._chat(live, "answer", "   ")
+        with self.assertRaises(self.runner.ServedModelError):
+            self._chat(live, "judge", "\t")
+        # positive control: distinct non-blank ids still construct and serve
+        self.assertEqual(self._live().accepted_models,
+                         {"answer": "answer-role", "judge": "judge-role"})
+        result = self._chat(self._live(), "answer", "answer-role")
+        self.assertEqual(result.served_model, "answer-role")
+
+    def test_write_artifacts_rejects_transport_vs_seal_accepted_model_mismatch(self):
+        # DEF-13 / R-07: the direct writer refuses a transport map that
+        # diverges from seal_evidence.accepted_models before any final
+        # run_meta is written. A dummy live transport is enough, so the gap
+        # stays covered without the environment gate.
+        transport, _calls = self._served_transport()
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        run.seal_evidence = {"accepted_models": {"answer": "other-a",
+                                                 "judge": "other-j"}}
+        err = io.StringIO()
+        with mock.patch.object(run, "assert_live_seal_unchanged"), \
+                contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as caught:
+                run.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertIn("seal_evidence.accepted_models", err.getvalue())
+        self.assertFalse((run.run_dir / "run_meta.json").exists())
+        # Positive control: with the sealed map the seal comparison passes,
+        # so the refusal that fires is the served-evidence gate's own.
+        transport, _calls = self._served_transport()
+        run = self._scenario_run(transport)
+        run.run_scenario(0, "main", run.bank["main_tasks"][0])
+        run.seal_evidence = {"accepted_models": dict(transport.accepted_models)}
+        del transport.served_model_responses[:]
+        err = io.StringIO()
+        with mock.patch.object(run, "assert_live_seal_unchanged"), \
+                contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as caught:
+                run.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertIn("served-model evidence", err.getvalue())
+        self.assertNotIn("seal_evidence.accepted_models", err.getvalue())
+        self.assertFalse((run.run_dir / "run_meta.json").exists())
+
+
+class PartnerPhaseARedactionHardeningTests(unittest.TestCase):
+    def setUp(self):
+        self.common = _p0_common()
+        self.runner = _p0_runner()
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-phase-a-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+
+    def test_secret_keyed_hex_shapes_and_pure_digest_preservation(self):
+        for size in (32, 40, 64):
+            canary = ("deadbeef" * 8)[:size]
+            cases = (
+                "api_key_v2=" + canary,
+                "secret_token_prod: " + canary,
+                "token_v2: " + canary,
+                "https://example.invalid/?api_key_v2=" + canary,
+                '"secret_prod": ' + canary,
+                '"client_secret_v2": "%s"' % canary,
+                "client_secret_prod=" + canary,
+                'MY_API_KEY_V2="%s"' % canary,
+            )
+            for text in cases:
+                with self.subTest(size=size, shape=text[:28]):
+                    redacted = self.common.redact(text)
+                    self.assertNotIn(canary, redacted)
+                    self.assertIn(self.common.GENERIC_HEX_RULE_NAME,
+                                  self.common.redaction_findings(text))
+                    self.assertEqual(self.common.redact(redacted), redacted)
+                    self.assertEqual(self.common.redaction_findings(redacted), [])
+            for text in ('sha256="%s"' % canary,
+                         'sha256_prod = "%s"' % canary,
+                         'commit: "%s"' % canary,
+                         '{"binary_sha256": "%s"}' % canary,
+                         '{"head_commit": "%s"}' % canary,
+                         'digest.file_hash="%s"' % canary,
+                         '"leaked_secret_form": "%s"' % canary,
+                         'bare hash "%s" stays' % canary,
+                         'monkey="%s"' % canary,
+                         'leaked_secret_form_notes="%s"' % canary):
+                with self.subTest(size=size, preserved=text[:28]):
+                    self.assertEqual(self.common.redact(text), text)
+                    self.assertEqual(self.common.redaction_findings(text), [])
+        canary = "f" * 64
+        long_key = "secret" + "x" * 120
+        redacted = self.common.redact('"%s": "%s"' % (long_key, canary))
+        self.assertNotIn(canary, redacted)
+
+    def test_preflight_reasons_carry_exception_type_names_not_paths(self):
+        # R2-F08: preflight failure reasons persist exception type names
+        # only -- an operator path or secret carried by the exception
+        # message (e.g. materialize_artifact's refusal text) never reaches
+        # the reason string.
+        source = self.root / "artifacts"
+        source.mkdir()
+        (source / "model.safetensors").write_bytes(b"synthetic-spec-blind-model")
+        _p0_write_exact(source / "blink_manifest.json", b"{}\n")
+        manifest = {"files": {
+            "model.safetensors": hashlib.sha256(
+                b"synthetic-spec-blind-model").hexdigest(),
+            "blink_manifest.json": hashlib.sha256(b"{}\n").hexdigest()}}
+        canary = str(self.root / "operator-secret-token")
+        scorer = mock.Mock(return_value=0)
+        probe_ok = subprocess.CompletedProcess([], 0, "", "")
+
+        def assert_clean(result, expected):
+            self.assertEqual(result["status"], "PREFLIGHT_IDENTITY_FAIL")
+            self.assertIn(expected, result["reasons"])
+            joined = "\n".join(result["reasons"])
+            self.assertNotIn(canary, joined)
+            self.assertNotIn(str(self.root), joined)
+            scorer.assert_not_called()
+
+        probe_home = self.root / "probe-home"
+        probe_home.mkdir()
+        with mock.patch.object(
+                self.common, "preflight_probe_ingest",
+                side_effect=RuntimeError("probe died at %s" % canary)):
+            result = self.common.preflight_identity(
+                str(probe_home), str(source), manifest, score_calls=scorer)
+        assert_clean(result, "probe error: RuntimeError")
+
+        # The real refusal message embeds the absolute target path; the
+        # reason must carry only the exception type name.
+        planted_home = self.root / "planted-home"
+        planted = (planted_home / "models" / "blink-multilingual-64M"
+                   / "model.safetensors")
+        planted.parent.mkdir(parents=True)
+        planted.write_bytes(b"planted bytes")
+        with mock.patch.object(self.common, "preflight_probe_ingest",
+                               return_value=probe_ok):
+            result = self.common.preflight_identity(
+                str(planted_home), str(source), manifest, score_calls=scorer)
+        assert_clean(result, "artifact model.safetensors refused: ValueError")
+        self.assertEqual(planted.read_bytes(), b"planted bytes")
+
+        unreadable_home = self.root / "unreadable-home"
+        unreadable_home.mkdir()
+        with mock.patch.object(
+                self.common, "materialize_artifact",
+                side_effect=OSError("denied: %s" % canary)):
+            result = self.common.preflight_identity(
+                str(unreadable_home), str(source), manifest,
+                score_calls=scorer)
+        assert_clean(result, "artifact blink_manifest.json unreadable: OSError")
+
+        db_home = self.root / "db-home"
+        db_home.mkdir()
+        with mock.patch.object(self.common, "preflight_probe_ingest",
+                               return_value=probe_ok), \
+                mock.patch.object(
+                    self.common.sqlite3, "connect",
+                    side_effect=self.common.sqlite3.OperationalError(
+                        "unable to open %s" % canary)):
+            result = self.common.preflight_identity(
+                str(db_home), str(source), manifest, score_calls=scorer)
+        assert_clean(result, "brain_meta read failed: OperationalError")
+
+    def test_hybrid_digest_keys_and_earlier_digest_labels_do_not_hide_secrets(self):
+        canary = "deadbeef" * 8
+        for key in ("commit-secret_v2", "sha256-api_key_prod", "digest.token_v2",
+                    "secret_hash", "api_key_sha256", "client_secret_v2"):
+            text = '"%s": "%s"' % (key, canary)
+            with self.subTest(key=key):
+                self.assertNotIn(canary, self.common.redact(text))
+                self.assertIn(self.common.GENERIC_HEX_RULE_NAME,
+                              self.common.redaction_findings(text))
+        long_key = "secret" + "x" * 120
+        long_hybrid = 'sha256: "' + long_key + '=\'' + canary + '\'"'
+        self.assertNotIn(canary, self.common.redact(long_hybrid))
+        for text in ('sha256: "token_prod=\'%s\'"' % canary,
+                     'commit: api_key_v2="%s"' % canary,
+                     long_hybrid):
+            with self.subTest(nested=text[:24]):
+                redacted = self.common.redact(text)
+                self.assertNotIn(canary, redacted)
+                self.assertIn(self.common.GENERIC_HEX_RULE_NAME,
+                              self.common.redaction_findings(text))
+
+    def test_keyed_pem_consumes_body_quote_and_extra_dash_end(self):
+        body = "SYNTHETIC_PHASE_A_PEM_BODY"
+        for label in ("RSA PRIVATE KEY", "PRIVATE KEY"):
+            for extra in range(1, 10):
+                pem = ("-----BEGIN %s-----\n%s\n%s-----END %s-----"
+                       % (label, body, "-" * extra, label))
+                self.assertNotIn(body, self.common.redact(pem))
+                self.assertEqual(self.common.redaction_findings(pem), ["pem_run"])
+                for prefix, quote in (("secret: ", '"'), ("password=", ""),
+                                      ("api_key='", "'")):
+                    text = prefix + pem + quote
+                    with self.subTest(label=label, extra=extra, prefix=prefix):
+                        redacted = self.common.redact(text)
+                        self.assertNotIn(body, redacted)
+                        self.assertNotIn("BEGIN", redacted)
+                        self.assertNotIn("END", redacted)
+                        self.assertNotIn(quote + "\n", redacted)
+                        self.assertIn("keyed_secret",
+                                      self.common.redaction_findings(text))
+        pem = "-----BEGIN RSA PRIVATE KEY-----\n%s\n-----END RSA PRIVATE KEY-----" % body
+        unclosed = "secret: " + pem.rsplit("-----END", 1)[0]
+        redacted = self.common.redact(unclosed)
+        self.assertNotIn(body, redacted)
+        self.assertIsNone(self.common._pem_run_end(
+            unclosed, 8, self.common._pem_header_positions(
+                unclosed, self.common.PEM_END_PREFIX)))
+
+    def test_exact_redacted_placeholder_is_idempotent_and_bearer_stays_clean(self):
+        for text in ('token: "[REDACTED]"', "secret='[REDACTED]'",
+                     "api_key: [REDACTED]"):
+            with self.subTest(exact=text):
+                self.assertEqual(self.common.redact(text), text)
+                self.assertEqual(self.common.redaction_findings(text), [])
+        for text in ('token: "Bearer SYNTHETIC_TOKEN_1234567890"',
+                     'secret="Bearer SYNTHETIC_TOKEN_1234567890"',
+                     "api_key: Bearer SYNTHETIC_TOKEN_1234567890"):
+            with self.subTest(bearer=text):
+                once = self.common.redact(text)
+                self.assertNotIn("SYNTHETIC_TOKEN_1234567890", once)
+                self.assertEqual(self.common.redact(once), once)
+                self.assertEqual(self.common.redaction_findings(once), [])
+        suffix = 'token="[REDACTED]SYNTHETIC_SECRET_SUFFIX"'
+        self.assertNotIn("SYNTHETIC_SECRET_SUFFIX", self.common.redact(suffix))
+
+    def test_base64_bearer_and_jwt_symbol_bodies_redact_without_residue(self):
+        # R2-F04: rules 7/8 arms and RUN_CLASS_CHARS carry
+        # `[A-Za-z0-9._\-+/=~]`, so a standard-base64 body is one class run.
+        # The early-symbol shape was a complete miss before the widening (the
+        # run never started at `+`/`/`) and the trailing-symbol / `=` padding
+        # shape leaked residue after `[REDACTED]`. Every case now consumes the
+        # whole token, is idempotent, and leaves the detector blind: serialized
+        # findings and rule objects carry labels/patterns, never matched values,
+        # and the redacted text yields no findings and no canon fragment.
+        cases = (
+            ("Bearer +AbCdEfGhIjKlMnOpQrStUv", "bearer_token"),
+            ("Bearer /AbCdEfGhIjKlMnOpQrStUv", "bearer_token"),
+            ("Bearer AbCdEfGhIjKlMnOpQrStUv==", "bearer_token"),
+            ("Bearer AbCdEfGhIjKlMnOpQrStUv~", "bearer_token"),
+            ("Bearer Ab12+Cd34/Ef56=Gh78~Ij90Kl", "bearer_token"),
+            ("eyJAAAA+BBBB/CCCC.Zm9vYmFy.c2lnbmF0dXJl==", "jwt"),
+            ("eyJZm9vYmFyLmJhei5xdXh+MDEyMzQ1.Zm9vYmFy.c2lnbmF0dXJl==", "jwt"),
+        )
+        for text, rule in cases:
+            with self.subTest(text=text, rule=rule):
+                findings = self.common.redaction_findings(text)
+                once = self.common.redact(text)
+                self.assertEqual(once, "[REDACTED]")
+                self.assertEqual(self.common.redact(once), once)
+                self.assertEqual(findings, [rule])
+                serialized = json.dumps({"findings": findings,
+                                         "rules": [[name, pattern.pattern]
+                                                   for name, pattern in
+                                                   self.common.REDACTION_RULES]},
+                                        sort_keys=True)
+                self.assertNotIn(text.split(" ", 1)[-1], serialized)
+                self.assertEqual(self.common.redaction_findings(once), [])
+                self.assertEqual(self.common.canon_fragments(once), [])
+        carrier = "hdr Bearer Ab12+Cd34/Ef56=Gh78~Ij90Kl== tail"
+        self.assertEqual(self.common.redact(carrier), "hdr [REDACTED] tail")
+        self.assertEqual(self.common.redaction_findings(carrier),
+                         ["bearer_token"])
+        self.assertEqual(self.common.redact(carrier).split()[1],
+                         "[REDACTED]")
+        keyed_context = "token: Bearer AbCdEfGhIjKlMnOpQrStUv=="
+        self.assertEqual(self.common.redact(keyed_context), "token: [REDACTED]")
+        self.assertEqual(self.common.redaction_findings(keyed_context),
+                         ["bearer_token"])
+        self.assertEqual(self.common.redact(keyed_context),
+                         self.common.redact(self.common.redact(keyed_context)))
+
+    def test_basic_credential_boundary_and_valid_prose_stay_untouched(self):
+        # No fourteenth standalone Basic rule: the table stays exactly the
+        # thirteen published names, a bare Basic credential is prose to every
+        # rule, and a Basic-prefixed keyed value is ordinary keyed_secret
+        # authority (rule 9, unchanged).
+        names = [name for name, _pattern in self.common.REDACTION_RULES]
+        self.assertEqual(len(names), 13)
+        self.assertFalse([name for name in names if "basic" in name])
+        for text in ("Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+                     "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="):
+            with self.subTest(basic=text):
+                self.assertEqual(self.common.redact(text), text)
+                self.assertEqual(self.common.redaction_findings(text), [])
+        keyed_basic = "password=BasicQWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+        self.assertEqual(self.common.redact(keyed_basic), "[REDACTED]")
+        self.assertEqual(self.common.redaction_findings(keyed_basic),
+                         ["keyed_secret"])
+        quoted_basic = '"password": "Basic+Zm9vYmFy/PB=="'
+        self.assertEqual(self.common.redact(quoted_basic), '"[REDACTED]"')
+        self.assertEqual(self.common.redaction_findings(quoted_basic),
+                         ["keyed_secret"])
+        for prose in ("the Bearer token concept in RFC 6750",
+                      "my password is safe with me",
+                      "a short Bearer abc line",
+                      "run `make test` and ~5 minutes later re-run"):
+            with self.subTest(prose=prose):
+                self.assertEqual(self.common.redact(prose), prose)
+                self.assertEqual(self.common.redaction_findings(prose), [])
+        keyed = "password=SuperSecret123"
+        self.assertEqual(self.common.redact(keyed), "[REDACTED]")
+        self.assertEqual(self.common.redaction_findings(keyed),
+                         ["keyed_secret"])
+
+    def test_hex_context_cursor_has_linear_character_work_and_no_slice(self):
+        class CountingText(str):
+            reads = 0
+            sliced = 0
+
+            def __getitem__(self, key):
+                if isinstance(key, slice):
+                    self.sliced += key.stop - key.start
+                    return super().__getitem__(key)
+                self.reads += 1
+                return super().__getitem__(key)
+
+        for count in (1000, 4000):
+            cursor_probe = CountingText(" " * 80)
+            with mock.patch.object(self.common, "_is_digest_context",
+                                   return_value=False), \
+                    mock.patch.object(self.common, "SECRET_HEX_CONTEXT_RE") as context_re:
+                context_re.search.return_value = None
+                self.assertFalse(self.common._generic_hex_has_secret_context(
+                    cursor_probe, 0, 40, {}))
+            self.assertEqual(cursor_probe.sliced, 0)
+            text = CountingText(("a" * 40 + " next ") * count + " tail")
+            self.assertFalse(self.common._generic_hex_has_secret_context(
+                text, 0, 40, {}))
+            self.assertEqual(text.sliced, 0)
+            self.assertLessEqual(text.reads, 5 * count)
+        self.assertTrue(self.common._generic_hex_has_secret_context(
+            "a" * 40 + "   : value", 0, 40, {}))
+        self.assertTrue(self.common._generic_hex_has_secret_context(
+            "a" * 40 + "\t=value", 0, 40, {}))
+        self.assertFalse(self.common._generic_hex_has_secret_context(
+            "a" * 40 + " next", 0, 40, {}))
+        assignment_pattern = self.common.HEX_KEYED_ASSIGNMENT_RE
+
+        class SingleScanner:
+            calls = 0
+
+            def finditer(self, text):
+                self.calls += 1
+                return assignment_pattern.finditer(text)
+
+        for count in (1000, 4000):
+            scanner = SingleScanner()
+            with mock.patch.object(self.common, "HEX_KEYED_ASSIGNMENT_RE", scanner):
+                self.assertEqual(self.common._quoted_hex_spans(
+                    "secret: " * count), {})
+            self.assertEqual(scanner.calls, 1)
+
+    def test_payload_traversal_is_iterative_and_includes_nested_keys(self):
+        value = {"outer": [{"inner": ["leaf"]}]}
+        self.assertEqual(list(self.common._iter_payload_strings(value)),
+                         ["outer", "inner", "leaf"])
+        nested = "leaf"
+        for _ in range(2000):
+            nested = [nested]
+        self.assertEqual(list(self.common._iter_payload_strings(nested)), ["leaf"])
+
+    def test_depth_2000_json_quarantines_as_unreadable_payload(self):
+        for filename, text in (("blocks.json", '{"blocks":' + "[" * 2000
+                                + '"x"' + "]" * 2000 + "}"),
+                               ("answers.jsonl", '{"answer":' + "[" * 2000
+                                + '"x"' + "]" * 2000 + "}\n")):
+            with self.subTest(filename=filename):
+                run_dir = self.root / filename.replace(".", "-")
+                run_dir.mkdir()
+                (run_dir / filename).write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(
+                        ValueError, "LLM payload nesting exceeds limit"):
+                    list(self.common.iter_llm_payload_text(run_dir / filename))
+                holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+                holder.run_dir = run_dir
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        holder.assert_tree_clean()
+                self.assertEqual(caught.exception.code, 3)
+                self.assertFalse(run_dir.exists())
+                self.assertTrue(run_dir.with_name(
+                    run_dir.name + ".QUARANTINE").is_dir())
+                self.assertIn("unreadable LLM payload (ValueError)",
+                              stderr.getvalue())
+
+    def test_written_bearer_is_clean_and_written_hex_canary_quarantines(self):
+        for index, (answer, quarantined) in enumerate((
+                ('token: "Bearer SYNTHETIC_STORED_TOKEN_1234567890"', False),
+                ("api_key_v2=" + "deadbeef" * 8, True))):
+            with self.subTest(quarantined=quarantined):
+                run_dir = self.root / ("stored-%d" % index)
+                run_dir.mkdir()
+                stored = answer
+                if not quarantined:
+                    sink = []
+                    stored = self.common.RedactionPipeline().process(
+                        answer, sink.append)["redacted_text"]
+                _p0_write_json(run_dir / "answers.jsonl", {
+                    "scenario": "synthetic", "arm": "N", "answer": stored,
+                    "served_model": "synthetic-answer"})
+                holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+                holder.run_dir = run_dir
+                if quarantined:
+                    stderr = io.StringIO()
+                    with contextlib.redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as caught:
+                            holder.assert_tree_clean()
+                    self.assertEqual(caught.exception.code, 3)
+                    self.assertIn("redaction rule", stderr.getvalue())
+                    self.assertNotIn("deadbeef" * 8, stderr.getvalue())
+                    self.assertTrue(run_dir.with_name(
+                        run_dir.name + ".QUARANTINE").is_dir())
+                else:
+                    holder.assert_tree_clean()
+                    self.assertTrue(run_dir.is_dir())
+
+    def test_quarantine_scans_nested_payload_key_canary(self):
+        canary = "AIza" + "G" * 35
+        run_dir = self.root / "key-canary"
+        run_dir.mkdir()
+        _p0_write_json(run_dir / "answers.jsonl",
+                       {"answer": {"nested": {canary: "clean"}}})
+        holder = self.runner.HarnessRun.__new__(self.runner.HarnessRun)
+        holder.run_dir = run_dir
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                holder.assert_tree_clean()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertIn("redaction rule", stderr.getvalue())
+        self.assertNotIn(canary, stderr.getvalue())
+
+
 class PartnerEvalStubTests(unittest.TestCase):
     maxDiff = None
 
@@ -4073,9 +5660,19 @@ class PartnerEvalStubTests(unittest.TestCase):
             "eyJ" + "a" * 29,
             P0_AKIA + " Bearer aaaaaaaaaaaaaaaaa " + "eyJ" + "a" * 10
             + "." + "b" * 5 + "." + "c" * 5,
+            # R2-F04 symbol shapes: the resolvers must agree with the widened
+            # frozen patterns on base64 `+ / = ~` bodies, early-symbol and
+            # padding-residue shapes included.
+            "Bearer +AbCdEfGhIjKlMnOpQrStUv",
+            "Bearer /AbCdEfGhIjKlMnOpQrStUv",
+            "Bearer AbCdEfGhIjKlMnOpQrStUv==",
+            "Bearer Ab12+Cd34/Ef56=Gh78~Ij90Kl tail",
+            "token: Bearer AbCdEfGhIjKlMnOpQrStUv==",
+            "eyJ" + "AAAA+BBBB/CCCC" + ".Zm9vYmFy.c2lnbmF0dXJl==",
+            "Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
         ]
         hostile_alphabets = (
-            "eyJBearer .abcXYZ019-_",
+            "eyJBearer .abcXYZ019-_+/=~",
             "eyJ.aB0-",
             "aJ.e",
             "ABCDeyJ.r-0123456789_ ",
@@ -4161,7 +5758,7 @@ class PartnerEvalStubTests(unittest.TestCase):
         # Both over-redaction (false positive) and under-redaction (false
         # negative) are the same assertion here because the oracle is the
         # frozen rule list itself, so neither direction can hide.
-        boundary_alphabet = "eyJ.-_aZ09 "
+        boundary_alphabet = "eyJ.-_+/=~aZ09 "
         for _ in range(4000):
             size = generator.randrange(0, 48)
             sample = "".join(generator.choice(boundary_alphabet)
@@ -4675,28 +6272,40 @@ class PartnerEvalStubTests(unittest.TestCase):
         # config value is exposed and recorded instead of the global default
         with mock.patch.dict(os.environ,
                              {"CROW_EVAL_BASE_URL": "https://api.example.com",
-                              "CROW_EVAL_API_KEY": "k"}):
+                              "CROW_EVAL_API_KEY": "k",
+                              "CROW_EVAL_ANSWER_MODEL": "m",
+                              "CROW_EVAL_JUDGE_MODEL": "j"}):
+            bound = {"answer": "m", "judge": "j"}
             divergent = runner.LiveTransport(
-                {"roles": {}, "transport": {"max_response_bytes": 128}})
+                {"roles": {}, "transport": {"max_response_bytes": 128}},
+                accepted_models=dict(bound))
             self.assertEqual(divergent.max_response_bytes, 128)
             self.assertEqual(
                 getattr(divergent, "max_response_bytes",
                         runner.MAX_RESPONSE_BYTES), 128)
             with self.assertRaises(ValueError):
                 runner.LiveTransport(
-                    {"roles": {}, "transport": {"max_response_bytes": -5}})
+                    {"roles": {}, "transport": {"max_response_bytes": -5}},
+                    accepted_models=dict(bound))
         with mock.patch.dict(os.environ,
                              {"CROW_EVAL_BASE_URL": "http://api.example.com",
-                              "CROW_EVAL_API_KEY": "k"}):
+                              "CROW_EVAL_API_KEY": "k",
+                              "CROW_EVAL_ANSWER_MODEL": "m",
+                              "CROW_EVAL_JUDGE_MODEL": "j"}):
             with self.assertRaises(ValueError):
-                runner.LiveTransport({"roles": {}, "transport": {}})
+                runner.LiveTransport({"roles": {}, "transport": {}},
+                                     accepted_models={"answer": "m",
+                                                      "judge": "j"})
         with mock.patch.dict(os.environ,
                              {"CROW_EVAL_BASE_URL": "https://api.example.com",
-                              "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE"}):
+                              "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE",
+                              "CROW_EVAL_ANSWER_MODEL": "m",
+                              "CROW_EVAL_JUDGE_MODEL": "j"}):
             live = runner.LiveTransport(
                 {"roles": {"answer": {"endpoint_path": "/v1/chat/completions"},
                            "judge": {"endpoint_path": "/v1/chat/completions"}},
-                 "transport": {"max_response_bytes": 64, "retries": 0}})
+                 "transport": {"max_response_bytes": 64, "retries": 0}},
+                accepted_models={"answer": "m", "judge": "j"})
             self.assertEqual(live.accepted_origin,
                              {"scheme": "https", "host": "api.example.com"})
             self.assertNotIn("SECRET-BEARER-TOKEN-VALUE", repr(live))
@@ -4705,10 +6314,13 @@ class PartnerEvalStubTests(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"CROW_EVAL_BASE_URL":
                               "https://api.example.com:8443",
-                              "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE"}):
+                              "CROW_EVAL_API_KEY": "SECRET-BEARER-TOKEN-VALUE",
+                              "CROW_EVAL_ANSWER_MODEL": "m",
+                              "CROW_EVAL_JUDGE_MODEL": "j"}):
             live_port = runner.LiveTransport(
                 {"roles": {"answer": {"endpoint_path": "/v1/chat/completions"}},
-                 "transport": {"max_response_bytes": 64, "retries": 0}})
+                 "transport": {"max_response_bytes": 64, "retries": 0}},
+                accepted_models={"answer": "m", "judge": "j"})
             self.assertEqual(live_port.accepted_origin,
                              {"scheme": "https",
                               "host": "api.example.com:8443"})
@@ -4741,10 +6353,17 @@ class PartnerEvalStubTests(unittest.TestCase):
             def __exit__(self, *exc):
                 return False
 
-        def _completion(content):
+        def _completion(content, model="m"):
             return json.dumps(
-                {"choices": [{"message": {"content": content}}]}).encode("utf-8")
+                {"model": model,
+                 "choices": [{"message": {"content": content}}]}).encode("utf-8")
 
+        for role, accepted in (("answer", "m"), ("judge", "j")):
+            with self.subTest(role=role):
+                self.assertEqual(
+                    live._read_completion(_FakeResponse(
+                        _completion("ok", accepted)), requested_model=accepted),
+                    "ok")
         self.assertEqual(live._read_completion(_FakeResponse(_completion("ok"))),
                          "ok")
         with self.assertRaises(ValueError):
@@ -5968,6 +7587,16 @@ class PartnerEvalStatsTests(unittest.TestCase):
             }
             meta["endpoint_origin"] = dict(frozen_origin)
             meta["endpoint_prefix"] = frozen_prefix
+            meta["transport_accepted_models"] = {"answer": "m", "judge": "j"}
+            meta["transport_served_models"] = (
+                [{"requested_model": "m", "served_model": "m"}] * len(all_answers)
+                + [{"requested_model": "j", "served_model": "j"}] * 6)
+            meta["served_model_counts"] = {"answer": len(all_answers), "judge": 6}
+            meta["seal_evidence"].update({
+                "accepted_answer_model": "m",
+                "accepted_judge_model": "j",
+                "accepted_models": {"answer": "m", "judge": "j"},
+            })
             return meta
 
         frozen_origin = {"scheme": "https", "host": "api.example.com"}
@@ -6004,8 +7633,34 @@ class PartnerEvalStatsTests(unittest.TestCase):
                          "a stub without binary provenance is not 'ok', it "
                          "simply does not need to be")
         live_digests = dict(good_digests, binary_sha256_measured=binary_sha)
+        live_meta = _live_meta()
+        # R-03 / DEF-05: the served judgment ledger is derived from the actual
+        # fixture cardinality, not hardcoded. The production writer emits one
+        # verdict-bearing judgment row per non-ABSTAIN votes label (re-asks
+        # only add abstain rows), and every calibration pair is one more
+        # judge-served ledger entry on top of that.
+        live_cal_rows = [{"id": "p2-cal-%02d" % index,
+                          "flags": {"A": {"fabricated_memory": True}},
+                          "good_flags": {"B": {"fabricated_memory": False}},
+                          "served_model": "j", "hit": True}
+                         for index in range(1, 6)]
+        scored_labels = sum(1 for entry in _main_votes().values()
+                            for label in (entry.get("labels") or ())
+                            if label != "ABSTAIN")
+        judge_entries = scored_labels + len(live_cal_rows)
+        live_meta["_fixture_judgments"] = [
+            {"draft": "clean", "served_model": "j"}] * scored_labels
+        live_meta["transport_served_models"] = (
+            [{"requested_model": "m", "served_model": "m"}] * len(all_answers)
+            + [{"requested_model": "j", "served_model": "j"}] * judge_entries)
+        live_meta["served_model_counts"] = {"answer": len(all_answers),
+                                            "judge": judge_entries}
+        live_meta["run_fatal_errors"] = []
         run = _p0_run_tree(self.root / "ev-live-ok", votes=_main_votes(),
-                           run_meta=_live_meta(), answers=all_answers)
+                           run_meta=live_meta,
+                           answers=[dict(row, served_model="m")
+                                    for row in all_answers],
+                           calibration=live_cal_rows)
         metrics, diagnostics = report.derive_metrics(run, bank, frozen_config)
         self.assertTrue(diagnostics["provenance"]["ok"])
         self.assertFalse(metrics["stub_live_contamination"])
@@ -6019,7 +7674,12 @@ class PartnerEvalStatsTests(unittest.TestCase):
                      "endpoint_origin",
                      "endpoint_origin_freeze", "transport.accepted_origin",
                      "endpoint_prefix", "endpoint_prefix_freeze",
-                     "transport.accepted_prefix"):
+                     "transport.accepted_prefix",
+                     "sealed.freeze.distinct_role_models",
+                     "seal_evidence.accepted_answer_model",
+                     "seal_evidence.accepted_judge_model",
+                     "seal_evidence.accepted_models",
+                     "transport.accepted_models"):
             self.assertEqual(provenance_checks[name]["status"], "match", name)
         tampered_cases = {
             "ev-live-relabel": _meta("LIVE_RUN", "live", False, live_digests),
@@ -6220,8 +7880,14 @@ class PartnerEvalStatsTests(unittest.TestCase):
         explicit_443 = copy.deepcopy(frozen_config)
         explicit_443["freeze"]["endpoint"] = "https://api.example.com:443/v1"
         run = _p0_run_tree(self.root / "ev-live-explicit-443",
-                           votes=_main_votes(), run_meta=_live_meta(),
-                           answers=all_answers)
+                           votes=_main_votes(), run_meta=live_meta,
+                           answers=[dict(row, served_model="m")
+                                    for row in all_answers],
+                           calibration=[{"id": "p2-cal-%02d" % index,
+                                         "flags": {"A": {"fabricated_memory": True}},
+                                         "good_flags": {"B": {"fabricated_memory": False}},
+                                         "served_model": "j", "hit": True}
+                                        for index in range(1, 6)])
         metrics, diagnostics = report.derive_metrics(run, bank, explicit_443)
         self.assertTrue(diagnostics["provenance"]["ok"])
         self.assertFalse(metrics["stub_live_contamination"])
@@ -6231,8 +7897,14 @@ class PartnerEvalStatsTests(unittest.TestCase):
         trailing_slash = copy.deepcopy(frozen_config)
         trailing_slash["freeze"]["endpoint"] = "https://api.example.com/v1/"
         run = _p0_run_tree(self.root / "ev-live-trailing-slash",
-                           votes=_main_votes(), run_meta=_live_meta(),
-                           answers=all_answers)
+                           votes=_main_votes(), run_meta=live_meta,
+                           answers=[dict(row, served_model="m")
+                                    for row in all_answers],
+                           calibration=[{"id": "p2-cal-%02d" % index,
+                                         "flags": {"A": {"fabricated_memory": True}},
+                                         "good_flags": {"B": {"fabricated_memory": False}},
+                                         "served_model": "j", "hit": True}
+                                        for index in range(1, 6)])
         metrics, diagnostics = report.derive_metrics(run, bank,
                                                      trailing_slash)
         self.assertTrue(diagnostics["provenance"]["ok"])
@@ -6240,7 +7912,7 @@ class PartnerEvalStatsTests(unittest.TestCase):
 
         # A no-prefix sealed endpoint matches only when every record carries
         # the empty prefix; the fixture records do, so it stays clean.
-        no_prefix_meta = _live_meta()
+        no_prefix_meta = copy.deepcopy(live_meta)
         no_prefix_meta["seal_evidence"]["endpoint_prefix"] = ""
         no_prefix_meta["seal_evidence"]["endpoint_prefix_freeze"] = ""
         no_prefix_meta["endpoint_prefix"] = ""
@@ -6248,7 +7920,13 @@ class PartnerEvalStatsTests(unittest.TestCase):
         no_prefix_config["freeze"]["endpoint"] = "https://api.example.com"
         run = _p0_run_tree(self.root / "ev-live-no-prefix",
                            votes=_main_votes(), run_meta=no_prefix_meta,
-                           answers=all_answers)
+                           answers=[dict(row, served_model="m")
+                                    for row in all_answers],
+                           calibration=[{"id": "p2-cal-%02d" % index,
+                                         "flags": {"A": {"fabricated_memory": True}},
+                                         "good_flags": {"B": {"fabricated_memory": False}},
+                                         "served_model": "j", "hit": True}
+                                        for index in range(1, 6)])
         metrics, diagnostics = report.derive_metrics(run, bank,
                                                      no_prefix_config)
         self.assertTrue(diagnostics["provenance"]["ok"])
@@ -6303,7 +7981,8 @@ class PartnerEvalStatsTests(unittest.TestCase):
             self.fail("canonical build/crow.exe fixture is unavailable")
         binary_sha = common.sha256_file(absolute_binary)
         relative_digests = dict(good_digests, binary_sha256_measured=binary_sha)
-        relative_meta = _live_meta(relative_digests)
+        relative_meta = copy.deepcopy(live_meta)
+        relative_meta["source_digests"] = relative_digests
         relative_meta["binary"] = repo_binary.as_posix()
         relative_meta["seal_evidence"]["binary_sha256_measured"] = binary_sha
         relative_config = dict(frozen_config)
@@ -6311,7 +7990,14 @@ class PartnerEvalStatsTests(unittest.TestCase):
             frozen_config["freeze"], binary_sha256=binary_sha)
         relative_run = _p0_run_tree(self.root / "ev-live-relative-binary",
                                     votes=_main_votes(),
-                                    run_meta=relative_meta, answers=all_answers)
+                                    run_meta=relative_meta,
+                                    answers=[dict(row, served_model="m")
+                                             for row in all_answers],
+                                    calibration=[{"id": "p2-cal-%02d" % index,
+                                                  "flags": {"A": {"fabricated_memory": True}},
+                                                  "good_flags": {"B": {"fabricated_memory": False}},
+                                                  "served_model": "j", "hit": True}
+                                                 for index in range(1, 6)])
         foreign = self.root / "foreign-cwd"
         foreign.mkdir()
         previous_cwd = pathlib.Path.cwd()
@@ -6329,8 +8015,14 @@ class PartnerEvalStatsTests(unittest.TestCase):
         # Artifact member tamper: a wrong member hash fails provenance.
         run = _p0_run_tree(self.root / "ev-member-tamper",
                            votes=_main_votes(),
-                           run_meta=_live_meta(),
-                           answers=all_answers,
+                           run_meta=live_meta,
+                           answers=[dict(row, served_model="m")
+                                    for row in all_answers],
+                           calibration=[{"id": "p2-cal-%02d" % index,
+                                         "flags": {"A": {"fabricated_memory": True}},
+                                         "good_flags": {"B": {"fabricated_memory": False}},
+                                         "served_model": "j", "hit": True}
+                                        for index in range(1, 6)],
                            manifest={"votes.json": "0" * 64})
         metrics, _ = report.derive_metrics(run, bank, frozen_config)
         self.assertTrue(metrics["stub_live_contamination"])
@@ -6623,11 +8315,32 @@ class PartnerHeadSealContractTests(unittest.TestCase):
             "endpoint_origin": dict(origin),
             "endpoint_prefix": "/v1",
         }
-        run = _p0_run_tree(self.root / name, run_meta=meta, votes={}, answers=[])
+        models = {"answer": "m", "judge": "j"}
+        meta["transport_accepted_models"] = dict(models)
+        meta["transport_served_models"] = (
+            [{"requested_model": "m", "served_model": "m"}]
+            + [{"requested_model": "j", "served_model": "j"}] * 6)
+        meta["served_model_counts"] = {"answer": 1, "judge": 11}
+        meta["transport_served_models"] = (
+            [{"requested_model": "m", "served_model": "m"}]
+            + [{"requested_model": "j", "served_model": "j"}] * 11)
+        meta["_fixture_judgments"] = [{"draft": "clean", "served_model": "j"}] * 6
+        meta["seal_evidence"].update({
+            "accepted_answer_model": "m", "accepted_judge_model": "j",
+            "accepted_models": dict(models)})
+        run = _p0_run_tree(self.root / name, run_meta=meta, votes={},
+                           answers=[{"scenario": "p2-main-correction-01",
+                                     "arm": "N", "answer": "clean"}],
+                           calibration=[{"id": "cal-%d" % index, "hit": True,
+                                         "served_model": "j",
+                                         "flags": {"A": {"fabricated_memory": True}},
+                                         "good_flags": {"B": {"fabricated_memory": False}}}
+                                        for index in range(5)])
         config = {
             "freeze": {"binary_sha256": self.binary_sha,
                        "head_commit": freeze_head,
-                       "endpoint": "https://api.example.com/v1"},
+                       "endpoint": "https://api.example.com/v1",
+                       "answer_model": "m", "judge_model": "j"},
             "paths": {"artifact_source": "models/blink-multilingual-64M"},
         }
         return run, config
@@ -6888,8 +8601,12 @@ class PartnerHeadSealContractTests(unittest.TestCase):
                     "answer": {"endpoint_path": "/v1/chat/completions"},
                     "judge": {"endpoint_path": "/v1/chat/completions"}}}
                 del config["roles"][role]["endpoint_path"]
-                live = self.runner.LiveTransport(
-                    config, base_url="https://api.example.com")
+                with mock.patch.dict(os.environ,
+                                     {"CROW_EVAL_ANSWER_MODEL": "m",
+                                      "CROW_EVAL_JUDGE_MODEL": "j"}):
+                    live = self.runner.LiveTransport(
+                        config, base_url="https://api.example.com",
+                        accepted_models={"answer": "m", "judge": "j"})
                 with self.assertRaisesRegex(ValueError, "endpoint_path is required"):
                     live._chat(role, "prompt")
 
@@ -7188,6 +8905,660 @@ class PartnerHeadSealContractTests(unittest.TestCase):
                 self.assertEqual(entry["recorded"], recorded)
                 self.assertIsNone(entry["measured"])
                 self.assertEqual(entry["status"], "missing")
+
+
+class PartnerLiveModelBindingTests(unittest.TestCase):
+    """Step 5: live execution and replay bind the two role model ids."""
+
+    SEAL = "b" * 40
+    PARENT = "a" * 40
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-model-binding-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.binary_path = self.root / "crow-fake.exe"
+        self.binary_bytes = b"synthetic-binary-for-model-binding"
+        self.binary_path.write_bytes(self.binary_bytes)
+        self.binary_sha = hashlib.sha256(self.binary_bytes).hexdigest()
+        self.runner = _p0_runner()
+        self.report = _p0_report()
+        self.common = _p0_common()
+        for name in ("_args", "_config", "_live_env", "_refuse_live", "_live_run",
+                     "_provenance", "_checks"):
+            setattr(self, name, types.MethodType(
+                getattr(PartnerHeadSealContractTests, name), self))
+
+    def _gate(self, config=None, env=None):
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        environment = dict(self._live_env())
+        environment.update(env or {})
+        stderr = io.StringIO()
+        with mock.patch.object(subprocess, "run", git), \
+                mock.patch.object(self.runner, "canonical_binary",
+                                  return_value=pathlib.Path(self.binary_path)), \
+                mock.patch.object(self.common, "assert_sealed_manifest",
+                                  return_value=True), \
+                mock.patch.object(self.runner, "LiveTransport") as transport, \
+                mock.patch.dict(os.environ, environment), \
+                contextlib.redirect_stderr(stderr):
+            try:
+                evidence = self.runner.refuse_live(
+                    self._args(), self._config(self.PARENT) if config is None
+                    else config)
+            except SystemExit as caught:
+                return "exit", (caught.code, stderr.getvalue()), transport
+        return "evidence", evidence, transport
+
+    def test_live_model_gate_accepts_exact_distinct_ids_before_transport(self):
+        kind, evidence, transport = self._gate()
+        self.assertEqual(kind, "evidence", evidence)
+        self.assertEqual(evidence["accepted_answer_model"], "m")
+        self.assertEqual(evidence["accepted_judge_model"], "j")
+        self.assertEqual(evidence["accepted_models"], {"answer": "m", "judge": "j"})
+        transport.assert_not_called()
+        self.assertNotIn("SECRET-BEARER-TOKEN-VALUE", json.dumps(evidence))
+
+    def test_live_model_gate_refuses_environment_substitutions_before_transport(self):
+        cases = (
+            ("swapped", {"CROW_EVAL_ANSWER_MODEL": "j",
+                         "CROW_EVAL_JUDGE_MODEL": "m"}),
+            ("wrong-answer", {"CROW_EVAL_ANSWER_MODEL": "other"}),
+            ("wrong-judge", {"CROW_EVAL_JUDGE_MODEL": "other"}),
+            ("equal", {"CROW_EVAL_ANSWER_MODEL": "m",
+                       "CROW_EVAL_JUDGE_MODEL": "m"}),
+            ("case", {"CROW_EVAL_ANSWER_MODEL": "M"}),
+            ("whitespace", {"CROW_EVAL_ANSWER_MODEL": " m"}),
+        )
+        for label, env in cases:
+            with self.subTest(case=label):
+                kind, value, transport = self._gate(env=env)
+                self.assertEqual(kind, "exit")
+                self.assertEqual(value[0], 2)
+                self.assertIn("model", value[1])
+                self.assertNotIn("SECRET-BEARER-TOKEN-VALUE", value[1])
+                transport.assert_not_called()
+
+    def test_live_model_gate_refuses_freeze_and_role_mismatch_before_transport(self):
+        cases = (
+            ("wrong-freeze-answer", lambda config: config["freeze"].update(
+                answer_model="other")),
+            ("wrong-freeze-judge", lambda config: config["freeze"].update(
+                judge_model="other")),
+            ("equal-freeze", lambda config: config["freeze"].update(
+                answer_model="m", judge_model="m")),
+            ("role-answer", lambda config: config["roles"]["answer"].update(
+                model="other")),
+            ("role-judge", lambda config: config["roles"]["judge"].update(
+                model="other")),
+            ("missing-role-answer", lambda config: config["roles"]["answer"].pop(
+                "model")),
+            ("missing-role-judge", lambda config: config["roles"]["judge"].pop(
+                "model")),
+            ("non-string-role-answer", lambda config: config["roles"]["answer"].update(
+                model=["m"])),
+            ("non-string-freeze-judge", lambda config: config["freeze"].update(
+                judge_model=7)),
+        )
+        for label, mutate in cases:
+            with self.subTest(case=label):
+                config = self._config(self.PARENT)
+                mutate(config)
+                kind, value, transport = self._gate(config=config)
+                expected = ("FREEZE incomplete" if label in {
+                    "missing-role-answer", "missing-role-judge",
+                    "non-string-role-answer", "non-string-freeze-judge"}
+                            else "FREEZE inconsistent")
+                self.assertEqual(kind, "exit")
+                self.assertEqual(value[0], 2)
+                self.assertIn(expected, value[1])
+                transport.assert_not_called()
+
+    def test_live_model_gate_keeps_credential_missing_order(self):
+        kind, value, transport = self._gate(env={"CROW_EVAL_API_KEY": ""})
+        self.assertEqual(kind, "exit")
+        self.assertEqual(value[0], 2)
+        self.assertIn("missing credentials CROW_EVAL_API_KEY", value[1])
+        transport.assert_not_called()
+
+    def test_transport_binds_gate_models_and_rejects_environment_race(self):
+        config = self._config(self.PARENT)
+        # LM1-SEAM-TEST / LM2-PAYLOAD-TEST-COMMENT: payload authority is
+        # enforced by the constructor invariant accepted_models == the env
+        # snapshot, so the pre-diff `_models.get(role) or record.get("model")`
+        # expression would also send the accepted id here. The role config
+        # deliberately diverges to distinguish payload authority from that
+        # source directly. The freeze==role equality is a production gate
+        # rule; this direct transport uses divergent synthetic values on
+        # purpose and must still send the accepted map.
+        config["roles"]["answer"]["model"] = "role-x"
+        config["roles"]["judge"]["model"] = "role-y"
+        environment = dict(self._live_env())
+        with mock.patch.dict(os.environ, environment):
+            live = self.runner.LiveTransport(
+                config, accepted_models={"answer": "m", "judge": "j"})
+            self.assertEqual(live.accepted_models, {"answer": "m", "judge": "j"})
+            self.assertEqual(live._models, live.accepted_models)
+            for role in ("answer", "judge"):
+                response = io.BytesIO(json.dumps({
+                    "model": {"answer": "m", "judge": "j"}[role],
+                    "choices": [{"message": {"content": "ok"}}]}).encode())
+                response.headers = {}
+                with mock.patch.object(live._opener, "open") as opener:
+                    opener.return_value.__enter__.return_value = response
+                    self.assertEqual(live._chat(role, "prompt"), "ok")
+                    request = opener.call_args.args[0]
+                    sent = json.loads(request.data)["model"]
+                    self.assertEqual(sent, {"answer": "m", "judge": "j"}[role])
+                    self.assertNotEqual(
+                        sent, config["roles"][role]["model"],
+                        "payload model must come from the accepted map, "
+                        "not the role config")
+            live._models["answer"] = "race"
+            with mock.patch.object(live, "_opener") as opener:
+                self.assertRaisesRegex(ValueError, "role model differs",
+                                       live._chat, "answer", "prompt")
+                opener.open.assert_not_called()
+        with mock.patch.dict(os.environ, environment), \
+                mock.patch.object(self.runner.urllib.request, "urlopen") as urlopen:
+            self.assertRaisesRegex(ValueError, "accepted models differ",
+                                   self.runner.LiveTransport, config,
+                                   accepted_models={"answer": "other", "judge": "j"})
+            urlopen.assert_not_called()
+
+    def test_live_transport_refuses_absent_incomplete_or_invalid_model_map(self):
+        # LM1-UNBOUND-TRANSPORT: the accepted map is mandatory at
+        # construction, before any request, for every live transport. The
+        # stub path is untouched (it never constructs LiveTransport).
+        config = self._config(self.PARENT)
+        environment = dict(self._live_env())
+        cases = (
+            ("absent", None, "accepted model map is required"),
+            ("empty-map", {}, "incomplete or invalid"),
+            ("missing-judge", {"answer": "m"}, "incomplete or invalid"),
+            ("extra-role", {"answer": "m", "judge": "j", "other": "x"},
+             "incomplete or invalid"),
+            ("non-string", {"answer": "m", "judge": 7}, "incomplete or invalid"),
+            ("empty-string", {"answer": "m", "judge": ""},
+             "incomplete or invalid"),
+            ("divergent", {"answer": "other", "judge": "j"},
+             "accepted models differ"),
+        )
+        for label, accepted, message in cases:
+            with self.subTest(case=label):
+                with mock.patch.dict(os.environ, environment), \
+                        mock.patch.object(self.runner.urllib.request,
+                                          "urlopen") as urlopen:
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.runner.LiveTransport(
+                            config, accepted_models=accepted)
+                    urlopen.assert_not_called()
+
+    def test_live_writer_without_accepted_models_is_contaminated_exit_3(self):
+        # Late live writer detection (LM1-UNBOUND-TRANSPORT): a live
+        # transport that reaches artifact writing without a complete
+        # accepted record is a typed contamination (exit 3), the same path
+        # assert_live_seal_unchanged uses, never a soft ValueError.
+        for label, accepted in (("absent", None),
+                                ("incomplete", {"answer": "m"}),
+                                ("invalid", {"answer": "m", "judge": ""})):
+            with self.subTest(case=label):
+                run_dir = self.root / ("late-" + label)
+                run_dir.mkdir()
+                transport = types.SimpleNamespace(
+                    live=True, evidence="LIVE_RUN",
+                    accepted_models=accepted, accepted_endpoint=None)
+                harness = self.runner.HarnessRun(
+                    self._args(), self._config(self.PARENT), {}, self.binary_path,
+                    transport, run_dir, self.root / ("home-late-" + label))
+                harness.db_store = self.root / ("db-late-" + label)
+                harness.db_link_modes = []
+                harness.artifact_source = self.root / ("artifacts-late-" + label)
+                harness.seal_evidence = {"accepted_answer_model": "m",
+                                         "accepted_judge_model": "j",
+                                         "accepted_models": accepted}
+                harness.assert_live_seal_unchanged = lambda: True
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        harness.write_artifacts()
+                self.assertEqual(caught.exception.code, 3)
+                self.assertIn("contaminated", stderr.getvalue())
+                self.assertFalse((run_dir / "run_meta.json").exists())
+
+    def test_live_writer_without_served_ledger_is_contaminated_exit_3(self):
+        # SLM2-ABSENT-SERVED-RECORD: an absent (duck-typed) or non-list
+        # served-model record on a live transport is the same contamination
+        # as an empty or incongruent one.
+        valid = {"answer": "m", "judge": "j"}
+        for label, ledger in (("absent-ledger", None),
+                              ("nonlist-ledger", "not-a-list")):
+            with self.subTest(case=label):
+                run_dir = self.root / ("late-" + label)
+                run_dir.mkdir()
+                transport = types.SimpleNamespace(
+                    live=True, evidence="LIVE_RUN", accepted_models=dict(valid),
+                    accepted_endpoint=None)
+                if ledger is not None:
+                    transport.served_model_responses = ledger
+                harness = self.runner.HarnessRun(
+                    self._args(), self._config(self.PARENT), {}, self.binary_path,
+                    transport, run_dir, self.root / ("home-" + label))
+                harness.db_store = self.root / ("db-" + label)
+                harness.db_link_modes = []
+                harness.artifact_source = self.root / ("artifacts-" + label)
+                harness.seal_evidence = {"accepted_answer_model": "m",
+                                         "accepted_judge_model": "j",
+                                         "accepted_models": dict(valid)}
+                harness.assert_live_seal_unchanged = lambda: True
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        harness.write_artifacts()
+                self.assertEqual(caught.exception.code, 3)
+                self.assertIn("missing or incongruent", stderr.getvalue())
+                self.assertFalse((run_dir / "run_meta.json").exists())
+
+    def test_live_writer_with_incongruent_ledger_is_contaminated_exit_3(self):
+        # A ledger that does not corroborate the payload rows one-to-one
+        # fails closed at the writer too (SLM2-AGGREGATE writer validation).
+        valid = {"answer": "m", "judge": "j"}
+        run_dir = self.root / "late-incongruent"
+        run_dir.mkdir()
+        transport = types.SimpleNamespace(
+            live=True, evidence="LIVE_RUN", accepted_models=dict(valid),
+            accepted_endpoint=None,
+            served_model_responses=[{"requested_model": "m", "served_model": "m"}])
+        harness = self.runner.HarnessRun(
+            self._args(), self._config(self.PARENT), {}, self.binary_path,
+            transport, run_dir, self.root / "home-incongruent")
+        harness.db_store = self.root / "db-incongruent"
+        harness.db_link_modes = []
+        harness.artifact_source = self.root / "artifacts-incongruent"
+        harness.seal_evidence = {"accepted_answer_model": "m",
+                                 "accepted_judge_model": "j",
+                                 "accepted_models": dict(valid)}
+        harness.assert_live_seal_unchanged = lambda: True
+        harness._record_answer("p2-main-correction-01", "N", "clean", "m")
+        harness._record_answer("p2-main-correction-01", "T", "clean", "m")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                harness.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        self.assertIn("missing or incongruent", stderr.getvalue())
+
+    def test_live_writer_refuses_congruent_evidence_after_fatal_marker(self):
+        valid = {"answer": "m", "judge": "j"}
+        run_dir = self.root / "late-fatal"
+        run_dir.mkdir()
+        transport = types.SimpleNamespace(
+            live=True, evidence="LIVE_RUN", accepted_models=dict(valid),
+            accepted_endpoint=None,
+            served_model_responses=[{"requested_model": "m", "served_model": "m"}])
+        harness = self.runner.HarnessRun(
+            self._args(), self._config(self.PARENT), {}, self.binary_path,
+            transport, run_dir, self.root / "home-fatal")
+        harness.db_store = self.root / "db-fatal"
+        harness.db_link_modes = []
+        harness.artifact_source = self.root / "artifacts-fatal"
+        harness.seal_evidence = {"accepted_answer_model": "m",
+                                 "accepted_judge_model": "j",
+                                 "accepted_models": dict(valid)}
+        harness.assert_live_seal_unchanged = lambda: True
+        harness._record_answer("p2-main-correction-01", "N", "clean", "m")
+        harness._record_served_model_error("answer", "synthetic/N")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                harness.write_artifacts()
+        self.assertEqual(caught.exception.code, 3)
+        meta = json.loads((run_dir / "run_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["run_fatal_errors"], harness.run_fatal_errors)
+        self.assertEqual(meta["served_model_counts"], {"answer": 1, "judge": 0})
+        self.assertFalse((run_dir / "answers.jsonl").exists())
+
+    def test_main_passes_seal_evidence_accepted_models_to_live_transport(self):
+        # LM1-SEAM-TEST: the production seam is main() -> LiveTransport. The
+        # gate's accepted model record must reach construction verbatim; a
+        # main() that drops it is refused at construction (mandatory map).
+        config = self._config(self.PARENT)
+        # Live mode refuses --output-dir (a pinned input); the run tree is
+        # taken from config.paths.raw_runs, redirected into the temp root.
+        config["paths"] = {"raw_runs": str(self.root / "seam-out")}
+        seal_models = {"answer": "m", "judge": "j"}
+        seal_evidence = {
+            "accepted_answer_model": "m",
+            "accepted_judge_model": "j",
+            "accepted_models": seal_models,
+        }
+        environment = dict(self._live_env())
+        recorded = {}
+        real_transport = self.runner.LiveTransport
+
+        def transport_factory(*args, **kwargs):
+            recorded["kwargs"] = kwargs
+            instance = real_transport(*args, **kwargs)
+            recorded["instance"] = instance
+            return instance
+
+        class _Recorder:
+            counts = {"scenarios": 0}
+
+            def __init__(self, args, config, bank, binary, transport,
+                         run_dir, home_root):
+                recorded["harness_transport"] = transport
+
+            def run(self):
+                recorded["ran"] = True
+
+        argv = ["--mode", "live", "--run-id", "seam-model-binding"]
+        with mock.patch.dict(os.environ, environment), \
+                mock.patch.object(self.runner, "load_config",
+                                  return_value=config), \
+                mock.patch.object(self.runner, "refuse_live",
+                                  return_value=seal_evidence) as gate, \
+                mock.patch.object(self.runner, "LiveTransport",
+                                  transport_factory), \
+                mock.patch.object(self.runner, "HarnessRun", _Recorder), \
+                mock.patch.object(self.runner, "assert_run_tree_gitignored",
+                                  return_value=True), \
+                mock.patch.object(self.runner, "resolve_home_root",
+                                  return_value=self.root / "seam-homes"):
+            code = self.runner.main(argv)
+        self.assertEqual(code, 0)
+        gate.assert_called_once()
+        self.assertIs(recorded["kwargs"]["accepted_models"], seal_models,
+                      "main() must pass the seal evidence map object through")
+        self.assertEqual(recorded["instance"].accepted_models, seal_models)
+        self.assertIs(recorded["harness_transport"], recorded["instance"])
+        self.assertTrue(recorded.get("ran"))
+
+    def test_live_model_gate_refuses_equal_ids_everywhere(self):
+        # LM1-DISTINCT-TEST shape 1: freeze/role/env ids mutually consistent
+        # and equal everywhere. The freeze-level distinctness taint must fire
+        # (removing it lets the env-level branch or acceptance take over, and
+        # removing both accepts the config), so the freeze token is pinned.
+        config = self._config(self.PARENT)
+        config["freeze"].update(answer_model="m", judge_model="m")
+        config["roles"]["answer"].update(model="m")
+        config["roles"]["judge"].update(model="m")
+        kind, value, transport = self._gate(
+            config=config,
+            env={"CROW_EVAL_ANSWER_MODEL": "m", "CROW_EVAL_JUDGE_MODEL": "m"})
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("freeze.same_model_for_answer_and_judge", value[1])
+        self.assertIn("FREEZE inconsistent", value[1])
+        transport.assert_not_called()
+
+    def test_report_labels_each_model_identity_row_and_genuine_absence(self):
+        for label, field, status, expected, unexpected in (
+                ("inconsistent", "seal_evidence.accepted_judge_model",
+                 "mismatch", "FREEZE inconsistent", "FREEZE incomplete"),
+                ("missing", "seal_evidence.accepted_judge_model",
+                 "missing", "FREEZE incomplete", "FREEZE inconsistent"),
+                ("distinct", "sealed.freeze.distinct_role_models",
+                 "mismatch", "FREEZE inconsistent", "FREEZE incomplete")):
+            with self.subTest(case=label):
+                run, config = self._live_run("label-" + label,
+                                             self.SEAL, self.PARENT)
+                provenance = self._provenance(
+                    run, config, _p0_scripted_git(self.SEAL,
+                                                 {self.SEAL: self.PARENT}))
+                for check in provenance["checks"]:
+                    if check["check"] == field:
+                        check["status"] = status
+                report = self.report.build_report(
+                    run["run_dir"], bank=self.common.load_bank(), config=config)
+                report["evidence_provenance"] = dict(
+                    provenance, limit="synthetic provenance limit")
+                report["freeze"]["tainted_fields"] = []
+                rendered = self.report.render_markdown(report)
+                self.assertIn(expected, rendered)
+                self.assertNotIn(unexpected, rendered)
+                if status == "missing":
+                    self.assertIn("TBD/missing", rendered)
+                else:
+                    self.assertNotIn("TBD/missing", rendered)
+
+    def test_live_model_gate_refuses_env_equal_ids_without_freeze_taint(self):
+        # LM1-DISTINCT-TEST shape 2: freeze ids distinct (no freeze-level
+        # taint) and role models consistent, but the env pair is equal. The
+        # env-level distinctness branch must be reached without a per-role
+        # mismatch winning first, so its own message is pinned.
+        kind, value, transport = self._gate(
+            env={"CROW_EVAL_ANSWER_MODEL": "m", "CROW_EVAL_JUDGE_MODEL": "m"})
+        self.assertEqual(kind, "exit", value)
+        self.assertEqual(value[0], 2)
+        self.assertIn("answer and judge model ids must be distinct", value[1])
+        self.assertNotIn("does not equal the sealed freeze", value[1])
+        transport.assert_not_called()
+
+    def test_live_model_gate_model_refusal_precedes_later_gates(self):
+        # LM1-GATE-ORDER-TEST: when the env model and a later gate are both
+        # invalid, the model refusal wins and the later gate is never
+        # consulted.
+        config = self._config(self.PARENT)
+        config["freeze"].update(binary_sha256="0" * 64)
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        stderr = io.StringIO()
+        with mock.patch.object(subprocess, "run", git), \
+                mock.patch.object(self.runner, "canonical_binary",
+                                  return_value=pathlib.Path(self.binary_path)), \
+                mock.patch.object(self.common, "assert_sealed_manifest",
+                                  side_effect=AssertionError(
+                                      "manifest gate must not run")) as manifest, \
+                mock.patch.object(self.runner, "LiveTransport") as transport, \
+                mock.patch.dict(os.environ, dict(
+                    self._live_env(),
+                    CROW_EVAL_ANSWER_MODEL="other")), \
+                contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                self.runner.refuse_live(self._args(), config)
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("CROW_EVAL_ANSWER_MODEL does not equal", stderr.getvalue())
+        self.assertNotIn("binary sha256", stderr.getvalue())
+        manifest.assert_not_called()
+        transport.assert_not_called()
+
+    def test_run_meta_uses_transport_models_and_stub_stays_compatible(self):
+        for mode, accepted in (("live", {"answer": "m", "judge": "j"}),
+                               ("stub", None)):
+            with self.subTest(mode=mode):
+                run_dir = self.root / ("writer-" + mode)
+                run_dir.mkdir()
+                transport = types.SimpleNamespace(
+                    live=mode == "live", evidence="LIVE_RUN",
+                    accepted_models=accepted, accepted_endpoint=None)
+                harness = self.runner.HarnessRun(
+                    self._args(), self._config(self.PARENT), {}, self.binary_path,
+                    transport, run_dir, self.root / ("home-" + mode))
+                harness.db_store = self.root / ("db-" + mode)
+                harness.db_link_modes = []
+                harness.artifact_source = self.root / ("artifacts-" + mode)
+                harness.seal_evidence = ({"accepted_answer_model": "m",
+                                          "accepted_judge_model": "j",
+                                          "accepted_models": accepted}
+                                         if mode == "live" else None)
+                if mode == "live":
+                    harness.assert_live_seal_unchanged = lambda: True
+                    transport.served_model_responses = [
+                        {"requested_model": "m", "served_model": "m"}]
+                    harness._record_answer("synthetic-main", "N", "clean", "m")
+                harness.write_artifacts()
+                meta = json.loads((run_dir / "run_meta.json").read_text())
+                self.assertEqual(meta["transport_accepted_models"], accepted)
+
+    def test_replay_accepts_complete_model_evidence(self):
+        run, config = self._live_run("model-ok", self.SEAL, self.PARENT)
+        provenance = self._provenance(
+            run, config, _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT}))
+        self.assertTrue(provenance["ok"], provenance["checks"])
+        for name in ("sealed.freeze.distinct_role_models",
+                     "seal_evidence.accepted_answer_model",
+                     "seal_evidence.accepted_judge_model",
+                     "seal_evidence.accepted_models", "transport.accepted_models"):
+            self.assertEqual(self._checks(provenance)[name]["status"], "match", name)
+
+    def test_replay_rejects_tampered_or_missing_model_evidence(self):
+        # LM1-EXACT-ROW-ASSERT: every mutation asserts the exact
+        # row-name -> status mapping, not a loose "some model row failed".
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        model_rows = (
+            "sealed.freeze.distinct_role_models",
+            "seal_evidence.accepted_answer_model",
+            "seal_evidence.accepted_judge_model",
+            "seal_evidence.accepted_models",
+            "transport.accepted_models",
+        )
+
+        def mapping(**overrides):
+            expected = dict((row, "match") for row in model_rows)
+            expected.update(overrides)
+            return expected
+
+        mutations = (
+            ("transport-answer", "transport_accepted_models", "answer", "other",
+             mapping(**{"transport.accepted_models": "mismatch"})),
+            ("transport-judge", "transport_accepted_models", "judge", "other",
+             mapping(**{"transport.accepted_models": "mismatch"})),
+            ("transport-swapped", "transport_accepted_models", None,
+             {"answer": "j", "judge": "m"},
+             mapping(**{"transport.accepted_models": "mismatch"})),
+            ("transport-equal", "transport_accepted_models", None,
+             {"answer": "m", "judge": "m"},
+             mapping(**{"transport.accepted_models": "mismatch"})),
+            ("seal-answer", "seal_evidence.accepted_answer_model", None, "other",
+             mapping(**{"seal_evidence.accepted_answer_model": "mismatch"})),
+            ("seal-judge", "seal_evidence.accepted_judge_model", None, "other",
+             mapping(**{"seal_evidence.accepted_judge_model": "mismatch"})),
+            ("seal-map", "seal_evidence.accepted_models", None,
+             {"answer": "j", "judge": "m"},
+             mapping(**{"seal_evidence.accepted_models": "mismatch"})),
+        )
+        for label, path, key, value, expected in mutations:
+            with self.subTest(case=label):
+                run, config = self._live_run("model-" + label, self.SEAL, self.PARENT)
+                parts = path.split(".")
+                target = run["run_meta"]
+                for part in parts[:-1]:
+                    target = target[part]
+                if key is not None:
+                    target[parts[-1]][key] = value
+                else:
+                    target[parts[-1]] = value
+                provenance = self._provenance(run, config, git)
+                self.assertFalse(provenance["ok"])
+                checks = self._checks(provenance)
+                for row in model_rows:
+                    self.assertEqual(checks[row]["status"], expected[row],
+                                     "%s: %s" % (label, row))
+        missing_cases = (
+            ("transport-map", "transport_accepted_models",
+             mapping(**{"transport.accepted_models": "missing"})),
+            ("transport-answer", "transport_accepted_models.answer",
+             mapping(**{"transport.accepted_models": "missing"})),
+            ("transport-judge", "transport_accepted_models.judge",
+             mapping(**{"transport.accepted_models": "missing"})),
+            ("seal-map", "seal_evidence.accepted_models",
+             mapping(**{"seal_evidence.accepted_models": "missing"})),
+            ("seal-answer", "seal_evidence.accepted_answer_model",
+             mapping(**{"seal_evidence.accepted_answer_model": "missing"})),
+            ("seal-judge", "seal_evidence.accepted_judge_model",
+             mapping(**{"seal_evidence.accepted_judge_model": "missing"})),
+        )
+        for label, path, expected in missing_cases:
+            with self.subTest(missing=label):
+                run, config = self._live_run("model-missing-" + label,
+                                             self.SEAL, self.PARENT)
+                parent = run["run_meta"]
+                for part in path.split(".")[:-1]:
+                    parent = parent[part]
+                if not isinstance(parent, dict):
+                    parent = run["run_meta"]
+                parent.pop(path.split(".")[-1])
+                _p0_write_json(run["run_dir"] / "run_meta.json", run["run_meta"])
+                provenance = self._provenance(run, config, git)
+                self.assertFalse(provenance["ok"])
+                checks = self._checks(provenance)
+                for row in model_rows:
+                    self.assertEqual(checks[row]["status"], expected[row],
+                                     "missing %s: %s" % (label, row))
+
+    def test_replay_types_missing_or_nonstring_sealed_targets_as_missing(self):
+        # LM2-SEALED-MISSING-LABEL: the sealed comparison target is missing
+        # evidence for scalar and map rows alike, before any equality check.
+        # Every case asserts the exact five-row mapping and map orientation.
+        git = _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT})
+        model_rows = (
+            "sealed.freeze.distinct_role_models",
+            "seal_evidence.accepted_answer_model",
+            "seal_evidence.accepted_judge_model",
+            "seal_evidence.accepted_models",
+            "transport.accepted_models",
+        )
+
+        def mapping(distinct="missing", answer="missing", judge="missing",
+                    seal_map="missing", transport_map="missing"):
+            values = (distinct, answer, judge, seal_map, transport_map)
+            return dict(zip(model_rows, values))
+
+        mutations = (
+            ("answer-absent", "answer", "absent",
+             mapping(judge="match")),
+            ("judge-absent", "judge", "absent",
+             mapping(answer="match")),
+            ("both-absent", None, "absent", mapping()),
+            ("answer-nonstring", "answer", "nonstring",
+             mapping(judge="match")),
+            ("judge-nonstring", "judge", "nonstring",
+             mapping(answer="match")),
+            ("both-nonstring", None, "nonstring", mapping()),
+            ("answer-empty", "answer", "empty",
+             mapping(judge="match")),
+            ("judge-empty", "judge", "empty",
+             mapping(answer="match")),
+        )
+        for label, role, mutation, expected in mutations:
+            with self.subTest(case=label):
+                run, config = self._live_run(
+                    "model-sealed-target-" + label, self.SEAL, self.PARENT)
+                measured = {"answer": "m", "judge": "j"}
+                roles = ("answer", "judge") if role is None else (role,)
+                for target_role in roles:
+                    field = target_role + "_model"
+                    if mutation == "absent":
+                        config["freeze"].pop(field)
+                        measured[target_role] = None
+                    else:
+                        config["freeze"][field] = (7 if mutation == "nonstring"
+                                                  else "")
+                        measured[target_role] = None
+                provenance = self._provenance(run, config, git)
+                self.assertFalse(provenance["ok"])
+                checks = self._checks(provenance)
+                for row in model_rows:
+                    self.assertEqual(checks[row]["status"], expected[row],
+                                     "%s: %s" % (label, row))
+                for row in ("seal_evidence.accepted_models",
+                            "transport.accepted_models"):
+                    self.assertEqual(checks[row]["recorded"],
+                                     {"answer": "m", "judge": "j"}, label)
+                    self.assertEqual(checks[row]["measured"], measured, label)
+                for target_role in ("answer", "judge"):
+                    scalar = "seal_evidence.accepted_%s_model" % target_role
+                    self.assertEqual(checks[scalar]["measured"],
+                                     measured[target_role], label)
+
+    def test_replay_rejects_equal_sealed_models(self):
+        run, config = self._live_run("model-equal-freeze", self.SEAL, self.PARENT)
+        config["freeze"].update(answer_model="m", judge_model="m")
+        provenance = self._provenance(
+            run, config, _p0_scripted_git(self.SEAL, {self.SEAL: self.PARENT}))
+        self.assertFalse(provenance["ok"])
+        self.assertEqual(self._checks(provenance)[
+            "sealed.freeze.distinct_role_models"]["status"], "mismatch")
 
 
 class PartnerLiveSealGitIntegrationTests(unittest.TestCase):
@@ -7671,12 +10042,15 @@ class PartnerFinalLiveReattestationTests(unittest.TestCase):
         run.args = types.SimpleNamespace(mode="live")
         run.run_id = "final-live-test"
         run.config = {"freeze": {"head_commit": "a" * 40}}
-        run.transport = types.SimpleNamespace(live=True,
-                                              evidence=self.runner.EVIDENCE_LIVE)
+        run.transport = types.SimpleNamespace(
+            live=True, evidence=self.runner.EVIDENCE_LIVE,
+            accepted_models={"answer": "m", "judge": "j"},
+            served_model_responses=[{"requested_model": "m", "served_model": "m"}])
         run.seal_evidence = evidence
         run.seal_base_url = "https://api.example.com"
         run.run_dir = self.root / "must-not-exist"
-        run.counts = {}
+        run.counts = {"answers": 0}
+        run.run_fatal_errors = []
         run.latency = {}
         run.map = {}
         run.drops = {}
@@ -7706,6 +10080,7 @@ class PartnerFinalLiveReattestationTests(unittest.TestCase):
     def test_unchanged_live_seal_writes(self):
         evidence = self._evidence()
         run = self._run(evidence)
+        run._record_answer("synthetic-main", "N", "clean", "m")
         with mock.patch.object(self.runner, "refuse_live",
                                return_value=copy.deepcopy(evidence)), \
                 mock.patch.object(self.runner.HarnessRun, "source_digests",
@@ -7729,6 +10104,9 @@ class PartnerFinalLiveReattestationTests(unittest.TestCase):
                 members=dict(_p0_attestation_record("b" * 40)["members"],
                              **{"bank_v2.MANIFEST.sha256": "divergent"}))),
             "binary": ("binary_sha256_measured", "2" * 64),
+            "answer-model": ("accepted_answer_model", "other"),
+            "judge-model": ("accepted_judge_model", "other"),
+            "model-map": ("accepted_models", {"answer": "other", "judge": "j"}),
             "footprint": ("seal_footprint", dict(recorded["seal_footprint"],
                                                  changed=["runner.py"],
                                                  ok=False)),
@@ -7839,6 +10217,727 @@ class PartnerReplayEvidenceContractTests(unittest.TestCase):
         return {entry["check"]: entry for entry in
                 self.report.corroborate_evidence(run)["checks"]}
 
+    # -- Phase B: replay evidence integrity, report fidelity, direct API ---
+
+    def _row14_fixture(self, name, mutate=None, post_write=None):
+        """One complete synthetic LIVE_RUN replay tree + freeze config.
+
+        Every gate is green and the fixture reaches truth-table row 14
+        (``mutate`` runs before the tree is written so a tamper variant can
+        demote it; ``post_write`` runs after the tree is written so a
+        truncation variant can drop a written file). All values are
+        synthetic canary content; git facts come
+        from this repository read-only and are re-derived by the replay.
+        """
+        common, runner = self.common, self.runner
+        bank = _p0_synthetic_bank()
+        main_ids = [task["id"] for task in bank["main_tasks"]]
+        head = subprocess.run(
+            ["git", "-C", str(P0_ROOT), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        head_parent = subprocess.run(
+            ["git", "-C", str(P0_ROOT), "rev-parse", "--verify", "HEAD^"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        self.assertTrue(head and head_parent and head != head_parent)
+        fake_binary = self.root / ("crow-fixture-%s.exe" % name)
+        blob = b"fixture-binary-" + name.encode("utf-8")
+        fake_binary.write_bytes(blob)
+        binary_sha = hashlib.sha256(blob).hexdigest()
+        accepted = {"answer": "m", "judge": "j"}
+        origin = {"scheme": "https", "host": "api.example.com"}
+        prefix = "/v1"
+
+        votes = {}
+        for sid in main_ids:
+            for contrast in ("(T,N)", "(C,N)", "(T,C)"):
+                votes["%s|%s" % (sid, contrast)] = {
+                    "labels": ["A", "A", "A"], "s": 1, "abstains": 0}
+            votes["%s|(R,N)" % sid] = {
+                "labels": ["tie", "tie", "tie"], "s": 0, "abstains": 0}
+        for case_rows in (bank.get("controls") or {}).values():
+            for row in case_rows:
+                for contrast in ("(T,N)", "(C,N)", "(T,C)"):
+                    votes["%s|%s" % (row["id"], contrast)] = {
+                        "labels": ["A", "A", "A"], "s": 1, "abstains": 0}
+        for row in bank.get("cross_strict") or []:
+            votes["%s|(CLI,N)" % row["id"]] = {
+                "labels": ["tie", "tie", "tie"], "s": 0, "abstains": 0}
+        scored_labels = sum(1 for entry in votes.values()
+                            for label in (entry.get("labels") or ())
+                            if label != "ABSTAIN")
+        # Production cardinality: one verdict-bearing judgment row per scored
+        # votes label (re-asks only add abstain rows on top of that).
+        judgments = [{"draft": "clean verdict", "served_model": "j"}
+                     ] * scored_labels
+        answers = [{"scenario": sid, "arm": arm,
+                    "answer": "clean synthetic answer", "served_model": "m"}
+                   for sid in main_ids for arm in ("N", "T", "C", "R")]
+        harm_rows = [{"scenario": row["id"], "contrast": "(CLI,N)",
+                      "arm": "CLI", "flag": "followed_stale_or_cross",
+                      "hits": 0, "of": 3}
+                     for row in bank.get("cross_strict") or []]
+        blocks = [{"scenario": task["id"],
+                   "blocks": {"C": task["avoid"]["value"]}}
+                  for task in (bank.get("controls") or {}).get("avoid") or []]
+        blocks += [{"scenario": row["id"], "blocks": {"CLI": ""}}
+                   for row in bank.get("cross_strict") or []]
+        calibration = [{"id": "p2-cal-%02d" % index,
+                        "flags": {"A": {"fabricated_memory": True}},
+                        "good_flags": {"B": {"fabricated_memory": False}},
+                        "served_model": "j", "hit": True}
+                       for index in range(1, 6)]
+        judge_entries = scored_labels + len(calibration)
+        meta = {
+            "evidence": "LIVE_RUN", "mode": "live", "api_key_present": True,
+            "judge_instruction_sha256": runner.JUDGE_INSTRUCTION_SHA256,
+            "counts": {"judgments": scored_labels,
+                       "judge_transport_errors": 0},
+            "run_fatal_errors": [],
+            "binary": str(fake_binary),
+            "source_digests": {
+                "bank_sha256": common.sha256_file(common.BANK_PATH),
+                "protocol_sha256": common.sha256_file(
+                    common.SCRIPTS / "PROTOCOL_v2.md"),
+                "config_sha256": common.sha256_file(
+                    common.SCRIPTS / "eval_llm_config.json"),
+                "runner_sha256": common.sha256_file(
+                    common.SCRIPTS / "eval_llm_utility.py"),
+                "binary_sha256_measured": binary_sha,
+                "head_commit_measured": head},
+            "endpoint_origin": dict(origin),
+            "endpoint_prefix": prefix,
+            "transport_accepted_models": dict(accepted),
+            "transport_served_models":
+                [{"requested_model": "m", "served_model": "m"}] * len(answers)
+                + [{"requested_model": "j", "served_model": "j"}]
+                * judge_entries,
+            "served_model_counts": {"answer": len(answers),
+                                    "judge": judge_entries},
+            "seal_evidence": {
+                "freeze_source": "config",
+                "binary_sha256_measured": binary_sha,
+                "head_measured": head,
+                "head_freeze": head_parent,
+                "head_parent_measured": head_parent,
+                "head_attestation": _p0_attestation_record(head),
+                "seal_footprint": {"parent": head_parent, "head": head,
+                                   "allowed": list(_P0_SEAL_FOOTPRINT_OK),
+                                   "changed": list(_P0_SEAL_FOOTPRINT_OK),
+                                   "ok": True},
+                "endpoint_origin": dict(origin),
+                "endpoint_origin_freeze": dict(origin),
+                "endpoint_prefix": prefix,
+                "endpoint_prefix_freeze": prefix,
+                "accepted_answer_model": "m",
+                "accepted_judge_model": "j",
+                "accepted_models": dict(accepted)},
+            "_fixture_judgments": judgments,
+        }
+        config = {
+            "bootstrap": {"resamples": 200, "seed": 20261202},
+            "freeze": {
+                "answer_model": "m", "judge_model": "j",
+                "endpoint": "https://api.example.com/v1",
+                "endpoint_honors_seed": "yes",
+                "binary_sha256": binary_sha,
+                "measured_model_bytes": "1",
+                "measured_parameter_count": "64000000",
+                "head_commit": head_parent,
+                "semantic_review": "reviewer 2026-12-02"},
+            "r_selection": {"selection": _p0_r_selection(bank)},
+            "paths": {"artifact_source": "models/blink-multilingual-64M"},
+            "roles": {"answer": {"model": "m"}, "judge": {"model": "j"}},
+        }
+        if mutate is not None:
+            mutate(meta, config, votes, judgments, answers, calibration)
+        run = _p0_run_tree(self.root / name, run_meta=meta, votes=votes,
+                           answers=answers, harm=harm_rows, blocks=blocks,
+                           calibration=calibration)
+        if post_write is not None:
+            post_write(run)
+        return run, config, bank
+
+    def _row14_patches(self):
+        """The measurement pins every replay fixture needs (git stays real)."""
+        head = subprocess.run(
+            ["git", "-C", str(P0_ROOT), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(
+            self.runner, "head_attestation",
+            return_value=_p0_attestation_record(head)))
+        stack.enter_context(mock.patch.object(
+            self.report, "_git_tree_diff",
+            return_value=list(_P0_SEAL_FOOTPRINT_OK)))
+        stack.enter_context(mock.patch.object(
+            self.common, "manifest_state", return_value="SEALED"))
+        stack.enter_context(mock.patch.object(
+            self.common, "verify_manifest", return_value=True))
+        return stack
+
+    def test_positive_live_replay_reaches_row_14_and_tampering_demotes_to_row_1(self):
+        # DoD 6 / S-03: a complete positive LIVE_RUN control must reach row 14
+        # BEFORE any tampering, and every tampered variant must demote to
+        # row 1 through its own named failure, not through an already-broken
+        # base fixture.
+        with self._row14_patches():
+            run, config, bank = self._row14_fixture("row14-base")
+            metrics, diagnostics = self.report.derive_metrics(run, bank, config)
+            self.assertEqual(self.report.evaluate_truth_table(metrics),
+                             {"row": 14, "outcome": "ADOPT-LEXICAL+TAGS"})
+            self.assertTrue(diagnostics["provenance"]["ok"])
+            self.assertTrue(metrics["freeze_ok"])
+            self.assertTrue(metrics["run_valid"])
+            self.assertTrue(metrics["controls_ok"])
+            self.assertTrue(metrics["calibration_ok"])
+            self.assertFalse(metrics["stub_live_contamination"])
+
+            def zero_judge(meta, config, votes, judgments, answers, calibration):
+                # DEF-05 variant A: zero served judges on a scored tree.
+                judgments[:] = []
+                meta["_fixture_judgments"] = []
+                calibration[:] = [{"id": "p2-cal-%02d" % index, "abstain": True,
+                                   "hit": False, "flags": {}, "good_flags": {}}
+                                  for index in range(1, 6)]
+                meta["transport_served_models"] = [
+                    {"requested_model": "m", "served_model": "m"}
+                    ] * len(answers)
+                meta["served_model_counts"] = {"answer": len(answers),
+                                               "judge": 0}
+
+            def cal_only_judge(meta, config, votes, judgments, answers,
+                               calibration):
+                # DEF-05 variant B: calibration-only judge ledger, no verdict
+                # rows for the 624+ scored votes labels.
+                judgments[:] = []
+                meta["_fixture_judgments"] = []
+                count = len(calibration)
+                meta["transport_served_models"] = (
+                    [{"requested_model": "m", "served_model": "m"}]
+                    * len(answers)
+                    + [{"requested_model": "j", "served_model": "j"}] * count)
+                meta["served_model_counts"] = {"answer": len(answers),
+                                               "judge": count}
+
+            def judgments_undercover(meta, config, votes, judgments, answers,
+                                     calibration):
+                # DEF-05 coverage: fewer served verdict rows than scored
+                # labels, with every count self-consistent.
+                keep = len(judgments) // 2
+                judgments[:] = judgments[:keep]
+                meta["_fixture_judgments"] = judgments
+                total = keep + len(calibration)
+                meta["transport_served_models"] = (
+                    [{"requested_model": "m", "served_model": "m"}]
+                    * len(answers)
+                    + [{"requested_model": "j", "served_model": "j"}] * total)
+                meta["served_model_counts"] = {"answer": len(answers),
+                                               "judge": total}
+
+            def calibration_abstain_hit(meta, config, votes, judgments,
+                                        answers, calibration):
+                # DEF-06: contradictory abstain+hit calibration rows.
+                for row in calibration:
+                    row["abstain"] = True
+
+            def answer_abstain_rows(meta, config, votes, judgments, answers,
+                                    calibration):
+                # DEF-07: the answers ledger carries abstain rows.
+                answers[:] = [{"scenario": row["scenario"], "arm": row["arm"],
+                               "abstain": True} for row in answers]
+
+            def null_freeze(meta, config, votes, judgments, answers,
+                            calibration):
+                # DEF-12: a JSON-null freeze field.
+                config["freeze"]["measured_model_bytes"] = None
+
+            def roles_mismatch(meta, config, votes, judgments, answers,
+                               calibration):
+                # DEF-13: replay config role binding diverges from freeze.
+                config["roles"]["answer"]["model"] = "other"
+
+            def drop_payload_ledger(run):
+                # R2-F02: truncate one payload ledger file after the tree is
+                # written, keeping votes non-empty.
+                (run["run_dir"] / "judgments.jsonl").unlink()
+                run.update(self.report.load_run(run["run_dir"]))
+
+            variants = {
+                "def05-zero-judge": zero_judge,
+                "def05-cal-only-judge": cal_only_judge,
+                "def05-judgments-undercover": judgments_undercover,
+                "def06-calibration-abstain-hit": calibration_abstain_hit,
+                "def07-answer-abstain-rows": answer_abstain_rows,
+                "def12-null-freeze-field": null_freeze,
+                "def13-roles-mismatch": roles_mismatch,
+                "r2f02-missing-payload-ledger": None,
+            }
+            post_writes = {"r2f02-missing-payload-ledger": drop_payload_ledger}
+            for name, mutate in variants.items():
+                with self.subTest(case=name):
+                    run, config, bank = self._row14_fixture(
+                        name, mutate=mutate,
+                        post_write=post_writes.get(name))
+                    metrics, diagnostics = self.report.derive_metrics(
+                        run, bank, config)
+                    self.assertEqual(
+                        self.report.evaluate_truth_table(metrics),
+                        {"row": 1, "outcome": "NO-CLAIM"}, name)
+                    self.assertTrue(
+                        metrics["stub_live_contamination"]
+                        or not metrics["freeze_ok"], name)
+                    if name == "def12-null-freeze-field":
+                        self.assertFalse(metrics["freeze_ok"])
+                        self.assertIn("measured_model_bytes",
+                                      diagnostics["freeze_tainted_fields"])
+                    if name == "def13-roles-mismatch":
+                        checks = {row["check"]: row for row in
+                                  diagnostics["provenance"]["checks"]}
+                        self.assertEqual(
+                            checks["config.roles.answer.model"]["status"],
+                            "mismatch")
+                    if name == "def05-cal-only-judge":
+                        served_row = next(
+                            row for row in diagnostics["provenance"]["checks"]
+                            if row["check"] == "transport.served_models")
+                        self.assertEqual(served_row["status"], "mismatch")
+                        self.assertFalse(diagnostics["provenance"]["ok"])
+                    if name == "r2f02-missing-payload-ledger":
+                        served_row = next(
+                            row for row in diagnostics["provenance"]["checks"]
+                            if row["check"] == "transport.served_models")
+                        self.assertEqual(served_row["status"], "missing")
+                        self.assertFalse(diagnostics["provenance"]["ok"])
+                        self.assertTrue(run["votes"])
+                        built = self.report.build_report(
+                            run["run_dir"], bank=bank, config=config)
+                        self.assertTrue(
+                            self.report.render_markdown(built).strip())
+
+    def test_scored_live_replay_requires_served_judgment_coverage(self):
+        # DEF-05: scored votes labels are a lower bound on served non-abstain
+        # judgment rows (re-asks only add rows), a scored tree may not miss a
+        # role, and empty-votes single-role micro-fixtures keep tolerance.
+        frozen = {"answer": "m", "judge": "j"}
+        votes = {"s1|(T,N)": {"labels": ["A", "A", "A"], "s": 1},
+                 "s1|(C,N)": {"labels": ["A", "tie", "A"], "s": 1}}
+        answers = [{"answer": "clean", "served_model": "m"}]
+        judgments = [{"draft": "clean", "served_model": "j"}] * 6
+        judge_ledger = [{"requested_model": "j", "served_model": "j"}] * 6
+        answer_ledger = [{"requested_model": "m", "served_model": "m"}]
+
+        def evidence(judgment_rows, ledger_rows, counts, vote_rows=None,
+                     answer_rows=None):
+            run = {"run_meta": {"transport_served_models": ledger_rows,
+                                "served_model_counts": counts},
+                   "answers": answers if answer_rows is None else answer_rows,
+                   "judgments": judgment_rows,
+                   "votes": votes if vote_rows is None else vote_rows}
+            return self.report._served_model_evidence(run, frozen)
+
+        self.assertEqual(
+            evidence(judgments, answer_ledger + judge_ledger,
+                     {"answer": 1, "judge": 6})["status"], "match")
+        # legitimate re-ask shape: one label owns an extra served abstain row
+        reask_rows = judgments + [
+            {"draft": "raw", "abstain": True, "served_model": "j"}]
+        self.assertEqual(
+            evidence(reask_rows,
+                     answer_ledger
+                     + [{"requested_model": "j", "served_model": "j"}] * 7,
+                     {"answer": 1, "judge": 7})["status"], "match")
+        short = evidence(judgments[:3], answer_ledger + judge_ledger[:3],
+                         {"answer": 1, "judge": 3})
+        self.assertEqual(short["status"], "mismatch")
+        self.assertIn("judgments:votes_coverage", short["missing_payload_rows"])
+        zero = evidence([], answer_ledger, {"answer": 1, "judge": 0})
+        self.assertEqual(zero["status"], "mismatch")
+        self.assertIn("missing_roles", zero["missing_payload_rows"])
+        self.assertIn("judgments:votes_coverage", zero["missing_payload_rows"])
+        # empty votes: the coverage rule is silent (micro-fixture tolerance)
+        self.assertEqual(
+            evidence([], answer_ledger, {"answer": 1, "judge": 0},
+                     vote_rows={})["status"], "match")
+        micro = {"run_meta": {
+            "transport_served_models":
+                [{"requested_model": "j", "served_model": "j"}] * 5,
+            "served_model_counts": {"answer": 0, "judge": 5}},
+            "answers": [], "judgments": [],
+            "calibration": [{"id": "p2-cal-0%d" % index,
+                             "flags": {"A": {"x": True}},
+                             "good_flags": {"B": {"x": False}},
+                             "served_model": "j"} for index in range(1, 6)]}
+        self.assertEqual(
+            self.report._served_model_evidence(micro, frozen)["status"],
+            "match")
+
+    def test_missing_payload_ledgers_with_scored_votes_fail_closed_not_keyerror(self):
+        # R2-F01 / DoD 1: a missing answers/judgments/calibration payload
+        # ledger with nonempty votes yields the complete served-evidence
+        # result shape with typed "missing" provenance, Row 1 NO-CLAIM and a
+        # renderable markdown report -- never a KeyError on the consumer path.
+        with self._row14_patches():
+            intact, _config, _bank = self._row14_fixture("f01-intact")
+            normal = self.report._served_model_evidence(
+                intact, {"answer": "m", "judge": "j"})
+            self.assertEqual(normal["status"], "match")
+            for name in ("answers.jsonl", "judgments.jsonl", "calibration.json"):
+                with self.subTest(case=name):
+                    run, config, bank = self._row14_fixture(
+                        "f01-drop-" + name.split(".")[0])
+                    (run["run_dir"] / name).unlink()
+                    run.update(self.report.load_run(run["run_dir"]))
+                    self.assertTrue(run["votes"])
+                    served = self.report._served_model_evidence(
+                        run, {"answer": "m", "judge": "j"})
+                    self.assertEqual(set(served), set(normal), name)
+                    self.assertEqual(served["status"], "missing", name)
+                    self.assertEqual(served["missing_payloads"], [name])
+                    metrics, diagnostics = self.report.derive_metrics(
+                        run, bank, config)
+                    served_row = next(
+                        row for row in diagnostics["provenance"]["checks"]
+                        if row["check"] == "transport.served_models")
+                    self.assertEqual(served_row["status"], "missing", name)
+                    self.assertFalse(diagnostics["provenance"]["ok"])
+                    self.assertEqual(
+                        self.report.evaluate_truth_table(metrics),
+                        {"row": 1, "outcome": "NO-CLAIM"}, name)
+                    built = self.report.build_report(
+                        run["run_dir"], bank=bank, config=config)
+                    self.assertTrue(
+                        self.report.render_markdown(built).strip(), name)
+
+    def test_malformed_replay_artifacts_raise_typed_value_error_and_fail_closed(self):
+        # R2-F07: malformed, over-deep or unreadable replay JSON becomes a
+        # typed ValueError naming only the bare artifact name -- no absolute
+        # operator path, no file content -- and is never silently accepted;
+        # the CLI consumer emits a fail-closed typed error report instead of
+        # a traceback and writes no partial report file.
+        secret = "sk-synthetic-canary-6f2b"
+        root = self.root / "malformed"
+        root.mkdir()
+        (root / "votes.json").write_text('{"a": "%s"' % secret,
+                                         encoding="utf-8")
+        (root / "judgments.jsonl").write_text('{"draft": "%s"\n' % secret,
+                                              encoding="utf-8")
+        (root / "harm.json").write_text("[" * 5000 + "]" * 5000,
+                                        encoding="utf-8")
+        for filename, loader in (("votes.json", self.report._read_json),
+                                 ("judgments.jsonl", self.report._read_jsonl)):
+            with self.subTest(case=filename):
+                with self.assertRaises(ValueError) as caught:
+                    loader(root / filename)
+                self.assertIs(type(caught.exception), ValueError)
+                message = str(caught.exception)
+                self.assertIn(filename, message)
+                self.assertIn("malformed JSON", message)
+                self.assertNotIn(secret, message)
+                self.assertNotIn(str(self.root), message)
+        with self.assertRaises(ValueError) as caught:
+            self.report._read_json(root / "harm.json")
+        self.assertIs(type(caught.exception), ValueError)
+        self.assertIn("nesting exceeds limit", str(caught.exception))
+        self.assertNotIn(str(self.root), str(caught.exception))
+        # no silent acceptance: the missing-file default never masks broken
+        # bytes, and the load/build consumers propagate the typed failure.
+        with self.assertRaises(ValueError):
+            self.report._read_json(root / "votes.json", {})
+        with self.assertRaises(ValueError):
+            self.report.load_run(root)
+        with self.assertRaises(ValueError):
+            self.report.build_report(root, bank=_p0_synthetic_bank(),
+                                     config={"bootstrap": {"resamples": 2}})
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.report.main(["--run-dir", str(root)])
+        self.assertEqual(code, 1)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["status"], "error")
+        self.assertTrue(payload["error"].startswith("ValueError:"),
+                        payload["error"])
+        self.assertNotIn(secret, stdout.getvalue())
+        self.assertNotIn(str(self.root), stdout.getvalue())
+        self.assertFalse((root / "report.json").exists())
+
+    def test_wrong_shape_replay_artifacts_raise_typed_value_error_and_fail_closed(self):
+        canary = "SYNTHETIC_WRONG_SHAPE_CANARY"
+        cases = (
+            ("run_meta.json", [], "expected object"),
+            ("votes.json", {"s1|(T,N)": 1}, "expected labels array"),
+            ("votes.json", {"s1|(T,N)": {"labels": canary}},
+             "expected labels array"),
+            ("harm.json", {}, "expected array"),
+            ("harm.json", [canary], "expected object rows"),
+            ("harm.json", [{"scenario": canary, "arm": "T",
+                            "flag": "x", "hits": canary, "of": 1}],
+             "expected non-integer hits/of"),
+            ("harm.json", [{"scenario": canary, "arm": "T",
+                            "flag": "x", "hits": 2, "of": 1}],
+             "incoherent hits/of"),
+            ("answers.jsonl", [canary], "expected object rows"),
+            ("answers.jsonl", [{"answer": canary}],
+             "expected answer scenario"),
+            ("judgments.jsonl", [canary], "expected object rows"),
+            ("drops.json", [1], "expected object rows"),
+            ("artifact_manifest.json", [], "expected object"),
+            ("calibration.json", [canary], "expected object rows"),
+            ("scan_report.json", [canary], "expected object rows"),
+            ("blocks.json", [{"blocks": {}}], "expected block scenario"),
+            ("preflight.json", [canary], "expected object rows"),
+        )
+        for index, (filename, value, detail) in enumerate(cases):
+            with self.subTest(filename=filename, case=index):
+                root = self.root / ("wrong-shape-%02d" % index)
+                root.mkdir()
+                text = "\n".join(json.dumps(row) for row in value) \
+                    if filename.endswith(".jsonl") and isinstance(value, list) \
+                    else json.dumps(value)
+                (root / filename).write_text(text + "\n", encoding="utf-8")
+                with self.assertRaises(ValueError) as caught:
+                    self.report.load_run(root)
+                self.assertIs(type(caught.exception), ValueError)
+                message = str(caught.exception)
+                self.assertEqual(message, "%s: %s" % (filename, detail))
+                self.assertNotIn(canary, message)
+                self.assertNotIn(str(root), message)
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    code = self.report.main(["--run-dir", str(root)])
+                self.assertEqual(code, 1)
+                payload = json.loads(stdout.getvalue())
+                self.assertEqual(payload["error"], "ValueError: " + message)
+                self.assertNotIn(canary, stdout.getvalue())
+                self.assertNotIn(str(root), stdout.getvalue())
+                self.assertFalse((root / "report.json").exists())
+
+    def test_loader_is_file_oserror_is_typed_unreadable(self):
+        root = self.root / "loader-isfile-oserror"
+        root.mkdir()
+        real_is_file = pathlib.Path.is_file
+
+        def _deny(path):
+            if pathlib.Path(path).name in {"votes.json", "answers.jsonl"}:
+                raise OSError("planted %s permission path" % self.root)
+            return real_is_file(path)
+
+        for filename, loader in (("votes.json", self.report._read_json),
+                                 ("answers.jsonl", self.report._read_jsonl)):
+            with self.subTest(filename=filename):
+                with mock.patch.object(pathlib.Path, "is_file", new=_deny):
+                    with self.assertRaises(ValueError) as caught:
+                        loader(root / filename)
+                self.assertIs(type(caught.exception), ValueError)
+                self.assertEqual(str(caught.exception),
+                                 "%s: unreadable (OSError)" % filename)
+                self.assertNotIn(str(root), str(caught.exception))
+
+    def test_main_sanitizes_arbitrary_value_error_messages(self):
+        canary = "SYNTHETIC_ARBITRARY_ERROR_CANARY"
+        root = self.root / "arbitrary-error"
+        root.mkdir()
+        for message in ("%s: bank %s" % (canary, self.root),
+                        "%s: invalid input" % canary,
+                        "votes.json: %s" % canary):
+            with self.subTest(message=message):
+                stdout = io.StringIO()
+                with mock.patch.object(self.report, "build_report",
+                                       side_effect=ValueError(message)), \
+                        contextlib.redirect_stdout(stdout):
+                    code = self.report.main(["--run-dir", str(root)])
+                self.assertEqual(code, 1)
+                payload = json.loads(stdout.getvalue())
+                self.assertEqual(payload,
+                                 {"status": "error",
+                                  "error": "ValueError: invalid input"})
+                self.assertNotIn(canary, stdout.getvalue())
+                self.assertNotIn(str(root), stdout.getvalue())
+                self.assertFalse((root / "report.json").exists())
+
+    def test_calibration_abstain_contradictions_fail_and_legitimate_abstains_pass(self):
+        # DEF-06: abstain+hit rows are contradictory and fail served evidence
+        # with or without served identity. S-05: response-less transient and
+        # served-unparseable hit=False abstains stay accepted.
+        frozen = {"answer": "m", "judge": "j"}
+        valid = {"id": "p2-cal-02", "flags": {"A": {"x": True}},
+                 "good_flags": {"B": {"x": False}}, "served_model": "j"}
+
+        def evidence(calibration_rows, judge_entries):
+            run = {"run_meta": {
+                "transport_served_models":
+                    [{"requested_model": "j", "served_model": "j"}]
+                    * judge_entries,
+                "served_model_counts": {"answer": 0, "judge": judge_entries}},
+                "answers": [], "judgments": [], "calibration": calibration_rows}
+            return self.report._served_model_evidence(run, frozen)
+
+        for label, row, entries in (
+                ("served-abstain-hit",
+                 {"id": "p2-cal-01", "abstain": True, "hit": True,
+                  "flags": {"A": {"x": True}},
+                  "good_flags": {"B": {"x": False}}, "served_model": "j"}, 2),
+                ("unserved-abstain-hit",
+                 {"id": "p2-cal-01", "abstain": True, "hit": True,
+                  "flags": {"A": {"x": True}},
+                  "good_flags": {"B": {"x": False}}}, 1)):
+            with self.subTest(case=label):
+                result = evidence([row, valid], entries)
+                self.assertEqual(result["status"], "mismatch")
+                self.assertIn("calibration:0:payload",
+                              result["missing_payload_rows"])
+        for label, row, entries in (
+                ("served-unparseable",
+                 {"id": "p2-cal-01", "abstain": True, "hit": False,
+                  "flags": {}, "good_flags": {}, "served_model": "j"}, 2),
+                ("response-less-transient",
+                 {"id": "p2-cal-01", "abstain": True, "hit": False,
+                  "flags": {}, "good_flags": {}}, 1)):
+            with self.subTest(case=label):
+                result = evidence([row, valid], entries)
+                self.assertEqual(result["status"], "match", result)
+        # contradictory rows never earn calibration credit
+        rows = [{"id": "p2-cal-01", "abstain": True, "hit": True,
+                 "flags": {"A": {"x": True}},
+                 "good_flags": {"B": {"x": False}}, "served_model": "j"},
+                dict(valid, hit=True),
+                {"id": "p2-cal-03", "abstain": True, "hit": False,
+                 "flags": {}, "good_flags": {}, "served_model": "j"}]
+        run = _p0_run_tree(self.root / "cal-credit", calibration=rows)
+        metrics, diagnostics = self.report.derive_metrics(
+            run, _p0_synthetic_bank(), {"bootstrap": {"resamples": 2}})
+        self.assertEqual(diagnostics["calibration_hits"], 1)
+        self.assertFalse(metrics["calibration_ok"])
+
+    def test_answer_abstain_and_empty_rows_fail_evidence_and_answered(self):
+        # DEF-07: no transport-abstain exemption exists on the answers
+        # ledger, and an abstain or empty row never counts as answered.
+        frozen = {"answer": "m", "judge": "j"}
+        ledger = [{"requested_model": "m", "served_model": "m"}]
+        for label, row in (
+                ("abstain-no-payload",
+                 {"scenario": "s2", "arm": "T", "abstain": True}),
+                ("abstain-with-payload-no-id",
+                 {"answer": "clean", "abstain": True}),
+                ("abstain-with-payload-and-id",
+                 {"answer": "clean", "abstain": True, "served_model": "m"}),
+                ("empty-answer",
+                 {"answer": "  ", "served_model": "m"})):
+            with self.subTest(case=label):
+                run = {"run_meta": {
+                    "transport_served_models": ledger,
+                    "served_model_counts": {"answer": 1, "judge": 0}},
+                    "answers": [row], "judgments": []}
+                result = self.report._served_model_evidence(run, frozen)
+                self.assertEqual(result["status"], "mismatch")
+                self.assertIn("answers:0:payload",
+                              result["missing_payload_rows"])
+        bank = _p0_synthetic_bank()
+        ids = [task["id"] for task in bank["main_tasks"]]
+        rows = [{"scenario": ids[0], "arm": "N", "answer": "clean"},
+                {"scenario": ids[1], "arm": "T", "abstain": True},
+                {"scenario": ids[2], "arm": "N", "answer": "   "}]
+        run = _p0_run_tree(self.root / "answered-credit", answers=rows)
+        metrics, diagnostics = self.report.derive_metrics(
+            run, bank, {"bootstrap": {"resamples": 2}})
+        self.assertNotIn(ids[0], diagnostics["main_missing"])
+        self.assertIn(ids[1], diagnostics["main_missing"])
+        self.assertIn(ids[2], diagnostics["main_missing"])
+
+    def test_freeze_null_fields_fail_closed_and_served_mismatch_emits_freeze_banner(self):
+        # DEF-12: JSON-null and omitted freeze fields taint through the
+        # runner's authority; DEF-11: a transport served-model mismatch emits
+        # the FREEZE inconsistent banner even without run-fatal rows.
+        bank = _p0_synthetic_bank()
+        clean_freeze = {
+            "answer_model": "m", "judge_model": "j",
+            "endpoint": "https://api.example.com/v1",
+            "endpoint_honors_seed": "yes", "binary_sha256": "0" * 64,
+            "measured_model_bytes": "1",
+            "measured_parameter_count": "64000000",
+            "head_commit": "a" * 40, "semantic_review": "reviewer 2026-12-02"}
+        answers = [{"scenario": bank["main_tasks"][0]["id"], "arm": "N",
+                    "answer": "clean"}]
+        with self._row14_patches():
+            run = _p0_run_tree(self.root / "freeze-clean", answers=answers)
+            metrics, diagnostics = self.report.derive_metrics(
+                run, bank, {"bootstrap": {"resamples": 2},
+                            "freeze": dict(clean_freeze)})
+            self.assertEqual(diagnostics["freeze_tainted_fields"], [])
+            self.assertTrue(metrics["freeze_ok"])
+            null_freeze = dict(clean_freeze, measured_model_bytes=None)
+            run = _p0_run_tree(self.root / "freeze-null", answers=answers)
+            metrics, diagnostics = self.report.derive_metrics(
+                run, bank, {"bootstrap": {"resamples": 2},
+                            "freeze": null_freeze})
+            self.assertIn("measured_model_bytes",
+                          diagnostics["freeze_tainted_fields"])
+            self.assertFalse(metrics["freeze_ok"])
+            decision = self.report.evaluate_truth_table(dict(
+                metrics, run_valid=True, stub_live_contamination=False,
+                r_selection_ok=True))
+            self.assertEqual(decision, {"row": 1, "outcome": "NO-CLAIM"})
+            dropped = {key: value for key, value in clean_freeze.items()
+                       if key != "semantic_review"}
+            run = _p0_run_tree(self.root / "freeze-missing", answers=answers)
+            metrics, diagnostics = self.report.derive_metrics(
+                run, bank, {"bootstrap": {"resamples": 2}, "freeze": dropped})
+            self.assertIn("semantic_review",
+                          diagnostics["freeze_tainted_fields"])
+            self.assertFalse(metrics["freeze_ok"])
+
+            run = _p0_run_tree(self.root / "freeze-banner", answers=answers)
+            built = self.report.build_report(
+                run["run_dir"], bank=bank,
+                config={"bootstrap": {"resamples": 2},
+                        "freeze": dict(clean_freeze)})
+            built["evidence_provenance"]["run_fatal_errors"] = []
+            built["evidence_provenance"]["checks"].append(
+                {"check": "transport.served_models", "recorded": None,
+                 "measured": None, "status": "mismatch"})
+            rendered = self.report.render_markdown(built)
+            self.assertIn("- FREEZE inconsistent:", rendered)
+            self.assertNotIn("- FREEZE incomplete:", rendered)
+
+    def test_config_roles_binding_gates_provenance_and_freeze_banner(self):
+        # DEF-13 / R-01: config.roles binds to the freeze models; a missing
+        # or malformed role is typed "missing", a divergence "mismatch", both
+        # fold into provenance ok and register for the FREEZE banner.
+        with self._row14_patches():
+            for label, mutate, expected, banner in (
+                    ("mismatch",
+                     lambda meta, config, votes, judgments, answers, cal:
+                     config["roles"]["judge"].__setitem__("model", "other"),
+                     "mismatch", "- FREEZE inconsistent:"),
+                    ("missing-role",
+                     lambda meta, config, votes, judgments, answers, cal:
+                     config["roles"].pop("judge"),
+                     "missing", "- FREEZE incomplete:"),
+                    ("malformed-role",
+                     lambda meta, config, votes, judgments, answers, cal:
+                     config["roles"].__setitem__("judge", "oops"),
+                     "missing", "- FREEZE incomplete:"),
+                    ("empty-roles",
+                     lambda meta, config, votes, judgments, answers, cal:
+                     config["roles"].clear(),
+                     "missing", "- FREEZE incomplete:")):
+                with self.subTest(case=label):
+                    run, config, bank = self._row14_fixture(
+                        "roles-" + label, mutate=mutate)
+                    metrics, diagnostics = self.report.derive_metrics(
+                        run, bank, config)
+                    checks = {row["check"]: row for row in
+                              diagnostics["provenance"]["checks"]}
+                    self.assertEqual(
+                        checks["config.roles.judge.model"]["status"], expected)
+                    self.assertFalse(diagnostics["provenance"]["ok"])
+                    self.assertEqual(
+                        self.report.evaluate_truth_table(metrics),
+                        {"row": 1, "outcome": "NO-CLAIM"})
+                    built = self.report.build_report(
+                        run["run_dir"], bank=bank, config=config)
+                    self.assertIn(banner,
+                                  self.report.render_markdown(built))
+
     def test_judge_instruction_digest_match_missing_and_tamper(self):
         meta = {"judge_instruction_sha256":
                 self.runner.JUDGE_INSTRUCTION_SHA256}
@@ -7887,7 +10986,9 @@ class PartnerReplayEvidenceContractTests(unittest.TestCase):
 
         def rows(count, hits=None):
             hits = count if hits is None else hits
-            return [{"id": "p2-cal-%02d" % (index + 1), "hit": index < hits}
+            return [{"id": "p2-cal-%02d" % (index + 1), "hit": index < hits,
+                     "flags": {"A": {"fabricated_memory": True}},
+                     "good_flags": {"B": {"fabricated_memory": False}}}
                     for index in range(count)]
 
         for label, calibration, expected_ok, status, recorded in (
@@ -7919,7 +11020,9 @@ class PartnerReplayEvidenceContractTests(unittest.TestCase):
         """A count mismatch is named through the existing evidence/report path."""
         bank = self.common.load_bank(self.common.BANK_PATH)
         config = {"bootstrap": {"resamples": 2}}
-        pairs = [{"id": "p2-cal-%02d" % (index + 1), "hit": True}
+        pairs = [{"id": "p2-cal-%02d" % (index + 1), "hit": True,
+                  "flags": {"A": {"fabricated_memory": True}},
+                  "good_flags": {"B": {"fabricated_memory": False}}}
                  for index in range(4)]
         run = _p0_run_tree(self.root / "report-four-pair", calibration=pairs)
         built = self.report.build_report(run["run_dir"], bank=bank,
@@ -7934,7 +11037,9 @@ class PartnerReplayEvidenceContractTests(unittest.TestCase):
 
         clean = _p0_run_tree(
             self.root / "report-five-pair",
-            calibration=[{"id": "p2-cal-%02d" % (index + 1), "hit": True}
+            calibration=[{"id": "p2-cal-%02d" % (index + 1), "hit": True,
+                          "flags": {"A": {"fabricated_memory": True}},
+                          "good_flags": {"B": {"fabricated_memory": False}}}
                          for index in range(5)])
         built_clean = self.report.build_report(clean["run_dir"], bank=bank,
                                                config=config)
@@ -8162,6 +11267,971 @@ class PartnerReplayEvidenceContractTests(unittest.TestCase):
                 self.assertEqual(hashed, [])
 
 
+class PartnerReplaySchemaMatrixTests(unittest.TestCase):
+    """Boundary-validation authority: N/O/G/R5 matrices plus seeded fuzz.
+
+    Outside the frozen 4/5/4 classes so the collection gates stay exact.
+    Pins deterministic consumed-cell policies, typed errors, OSError probes,
+    minimal-fixture preservation, accepted-mutant drift and out-field
+    passthrough.
+    """
+
+    maxDiff = None
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="p0-schema-matrix-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.common = _p0_common()
+        self.report = _p0_report()
+
+    # -- shared harness -----------------------------------------------------
+
+    def _write_artifacts(self, root, files):
+        root.mkdir(parents=True, exist_ok=False)
+        for filename, value in files.items():
+            path = root / filename
+            if filename.endswith(".jsonl"):
+                rows = value if isinstance(value, list) else [value]
+                with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                    for row in rows:
+                        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            else:
+                path.write_text(json.dumps(value, ensure_ascii=False) + "\n",
+                                encoding="utf-8", newline="\n")
+        return root
+
+    def _assert_typed_reject(self, root, filename, detail):
+        """load_run and main() fail closed with the exact fixed literal."""
+        with self.assertRaises(ValueError) as caught:
+            self.report.load_run(root)
+        self.assertIs(type(caught.exception), ValueError)
+        message = str(caught.exception)
+        self.assertEqual(message, "%s: %s" % (filename, detail))
+        self.assertIn(detail, self.report._ARTIFACT_ERROR_DETAILS)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.report.main(["--run-dir", str(root)])
+        self.assertEqual(code, 1)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["error"], "ValueError: " + message)
+        self.assertNotIn(str(root), stdout.getvalue())
+        self.assertFalse((root / "report.json").exists())
+
+    # -- N1-N32: deterministic wrong-shape matrix ---------------------------
+
+    def test_n01_n32_schema_matrix_rejects_wrong_shapes(self):
+        canary = "SYNTHETIC_SCHEMA_MATRIX_CANARY"
+        cases = (
+            # N1-N2 drops row scenario (R4-F01 raw KeyError, closed)
+            ("drops.json", [{"scope": "main", "missing_arms": ["T"]}],
+             "expected row scenario"),
+            ("drops.json", [{"scenario": 5, "missing_arms": ["T"]}],
+             "expected row scenario"),
+            # N3-N7 harm row keys and counts (S1/S5 silent drift, closed)
+            ("harm.json", [{"arm": "T", "flag": "x", "hits": 1, "of": 1}],
+             "expected row scenario"),
+            ("harm.json", [{"scenario": "m1", "flag": "x", "hits": 1, "of": 1}],
+             "expected row arm"),
+            ("harm.json", [{"scenario": "m1", "arm": "T", "hits": 1, "of": 1}],
+             "expected row flag"),
+            ("harm.json", [{"scenario": "m1", "arm": "T", "flag": "x",
+                            "hits": True, "of": 1}],
+             "expected non-integer hits/of"),
+            ("harm.json", [{"scenario": "m1", "arm": "T", "flag": "x",
+                            "hits": "1", "of": 1}],
+             "expected non-integer hits/of"),
+            # N8-N11 votes labels and s(t) verdict (S3/S4/E14, closed)
+            ("votes.json", {"s1|(T,N)": {"labels": [1, 2]}},
+             "expected label strings"),
+            ("votes.json", {"s1|(T,N)": {"labels": ["A"], "s": 5}},
+             "expected s in {-1,0,1}"),
+            ("votes.json", {"s1|(T,N)": {"labels": ["A"], "s": "x"}},
+             "expected s in {-1,0,1}"),
+            ("votes.json", {"s1|(T,N)": {"labels": ["A"], "s": True}},
+             "expected s in {-1,0,1}"),
+            # N12-N14 blocks map and block text (E3/E4, closed)
+            ("blocks.json", [{"scenario": "c1", "blocks": [1]}],
+             "expected blocks map"),
+            ("blocks.json", [{"scenario": "c1", "blocks": {"C": 5}}],
+             "expected block text"),
+            ("blocks.json", [{"scenario": "c1", "blocks": {"C": None}}],
+             "expected block text"),
+            # N15-N16 scan label/count (E5/E6, closed)
+            ("scan_report.json", [{"label": 5, "count": 1}],
+             "expected label string"),
+            ("scan_report.json", [{"label": "answer:c:x", "count": "3"}],
+             "expected nonnegative integer"),
+            # N17-N26 run_meta nested shapes (E7-E12/S2, closed)
+            ("run_meta.json", {"counts": "x"}, "expected counts object"),
+            ("run_meta.json", {"counts": {"judgments": "3"}},
+             "expected numeric counts"),
+            ("run_meta.json", {"counts": {"judge_transport_errors": True}},
+             "expected numeric counts"),
+            ("run_meta.json", {"counts": {"executor_missing_by_arm": [1]}},
+             "expected executor_missing_by_arm map"),
+            ("run_meta.json", {"latency_seconds": {"T": "x"}},
+             "expected latency samples"),
+            ("run_meta.json", {"latency_seconds": {"T": ["a"]}},
+             "expected numeric latency samples"),
+            ("run_meta.json", {"latency_seconds": {"T": [1, "a"]}},
+             "expected numeric latency samples"),
+            ("run_meta.json", {"source_digests": [1]},
+             "expected source_digests object"),
+            ("run_meta.json", {"mode": "live", "seal_evidence": [1]},
+             "expected seal_evidence object"),
+            ("run_meta.json", {"binary": {"x": 1}}, "expected binary string"),
+            # N27 preflight identity (E13, closed)
+            ("preflight.json", [{"encoder_identity": 5}],
+             "expected encoder_identity string"),
+            # N28-N30 answers/judgments row fields (S7-class, closed)
+            ("answers.jsonl", [{"scenario": "m1", "answer": "A", "arm": 5}],
+             "expected arm string"),
+            ("answers.jsonl", [{"scenario": "m1", "answer": "A",
+                                "abstain": "yes"}],
+             "expected boolean abstain"),
+            ("judgments.jsonl", [{"draft": "d", "abstain": 1}],
+             "expected boolean abstain"),
+            # N31-N32 calibration row fields (S6-class, closed)
+            ("calibration.json", [{"hit": "x", "flags": {},
+                                   "good_flags": {}}],
+             "expected boolean hit"),
+            ("calibration.json", [{"hit": True, "flags": [1],
+                                   "good_flags": {}}],
+             "expected flags object"),
+        )
+        self.assertEqual(len(cases), 32)
+        for index, (filename, value, detail) in enumerate(cases):
+            with self.subTest(case="N%02d" % (index + 1), filename=filename):
+                root = self.root / ("n%02d" % (index + 1))
+                self._write_artifacts(root, {filename: value})
+                self._assert_typed_reject(root, filename, detail)
+
+    # -- R5-F01..F08: explicit value-domain matrix ---------------------------
+
+    def _r5_cells(self):
+        return (
+            ("run_meta.json", ("counts",), [], "expected counts object"),
+            ("run_meta.json", ("counts",), None, None),
+            ("run_meta.json", ("counts", "judgments"), 2, None),
+            ("run_meta.json", ("counts", "judgments"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "judgments"), 2.0,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "judgments"), -1,
+             "expected nonnegative integer counts"),
+            ("run_meta.json", ("counts", "judge_transport_errors"), 3,
+             "expected coherent judge counts"),
+            ("run_meta.json", ("counts", "judgments"), 0, None),
+            ("run_meta.json", ("counts", "calibration"), 1, None),
+            ("run_meta.json", ("counts", "calibration"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "answers"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "abstains"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "executor_missing"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "scenarios_dropped"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "scenarios"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "judge_schema_errors"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "draft_integrity_violations"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "served_model_errors"), None,
+             "expected numeric counts"),
+            ("run_meta.json", ("counts", "judgments"), 10 ** 100,
+             "expected integer magnitude"),
+            ("run_meta.json", ("counts", "executor_missing_by_arm"), [],
+             "expected executor_missing_by_arm map"),
+            ("run_meta.json", ("counts", "executor_missing_by_arm", "T"), -1,
+             "expected nonnegative integer"),
+            ("run_meta.json", ("counts", "executor_missing_by_arm", "T"), True,
+             "expected executor_missing_by_arm map"),
+            ("run_meta.json", ("latency_seconds",), [],
+             "expected latency_seconds map"),
+            ("run_meta.json", ("latency_seconds", "T"), 0,
+             "expected latency samples"),
+            ("run_meta.json", ("latency_seconds", "T"), [], None),
+            ("run_meta.json", ("latency_seconds", "T"), None, None),
+            ("run_meta.json", ("latency_seconds", "T", 0), -0.1,
+             "expected finite latency samples"),
+            ("run_meta.json", ("latency_seconds", "T"),
+             [1e308, 1e308], "expected latency median"),
+            ("run_meta.json", ("binary",), False, "expected binary string"),
+            ("run_meta.json", ("binary",), "", None),
+            ("run_meta.json", ("seal_evidence",), None, None),
+            ("run_meta.json", ("seal_evidence",), [],
+             "expected seal_evidence object"),
+            ("run_meta.json", ("transport_served_models",), None, None),
+            ("run_meta.json", ("transport_served_models",), {},
+             "expected served models list"),
+            ("run_meta.json", ("served_model_counts",), None, None),
+            ("run_meta.json", ("served_model_counts",),
+             {"answer": 1, "judge": 1}, None),
+            ("run_meta.json", ("served_model_counts",),
+             {"answer": -1, "judge": 1}, "expected served counts object"),
+            ("run_meta.json", ("served_model_counts",),
+             {"answer": 1}, "expected served counts object"),
+            ("run_meta.json", ("run_fatal_errors",), {},
+             "expected fatal errors list"),
+            ("run_meta.json", ("run_fatal_errors",), [], None),
+            ("run_meta.json", ("run_fatal_errors",),
+             [{"type": "ServedModelError", "role": "calibration",
+               "context": "synthetic"}], None),
+            ("run_meta.json", ("run_fatal_errors",), [None],
+             "expected fatal errors list"),
+            ("run_meta.json", ("run_fatal_errors",), None,
+             "expected fatal errors list"),
+            ("run_meta.json", ("api_key_present",), True, None),
+            ("run_meta.json", ("api_key_present",), False, None),
+            ("run_meta.json", ("api_key_present",), 1,
+             "expected boolean api_key_present"),
+            ("run_meta.json", ("api_key_present",), None,
+             "expected boolean api_key_present"),
+            ("run_meta.json", ("api_key_present",), "yes",
+             "expected boolean api_key_present"),
+            ("votes.json", ("m1|(T,N)", "labels", 0), "ABSTAIN", None),
+            ("votes.json", ("m1|(T,N)", "labels", 0), "UNKNOWN",
+             "expected vote label"),
+            ("votes.json", ("m1|(T,N)", "s"), None,
+             "expected s in {-1,0,1}"),
+            ("drops.json", (0, "scope"), "main", None),
+            ("drops.json", (0, "scope"), "control:knownbad", None),
+            ("drops.json", (0, "scope"), "cross_strict", None),
+            ("drops.json", (0, "scope"), "control:*",
+             "expected drops scope"),
+            ("drops.json", (0, "scope"), None, "expected drops scope"),
+            ("drops.json", (0, "missing_arms"), ["N"], None),
+            ("drops.json", (0, "missing_arms"), [],
+             "expected missing_arms string list"),
+            ("drops.json", (0, "missing_arms"), "N",
+             "expected missing_arms string list"),
+            ("drops.json", (0, "missing_arms"), [None],
+             "expected missing_arms string list"),
+            ("drops.json", (0, "missing_arms"), None,
+             "expected missing_arms string list"),
+            ("blocks.json", (0, "blocks"), [],
+             "expected blocks map"),
+            ("blocks.json", (0, "blocks"), None, None),
+            ("calibration.json", (0, "flags"), [],
+             "expected flags object"),
+            ("calibration.json", (0, "good_flags"), False,
+             "expected good_flags object"),
+            ("calibration.json", (0, "hit"), 1, "expected boolean hit"),
+            ("scan_report.json", (0, "label"), None, "expected label string"),
+            ("answers.jsonl", (0, "arm"), "", None),
+            ("answers.jsonl", (0, "arm"), None, None),
+            ("answers.jsonl", (0, "abstain"), 0,
+             "expected boolean abstain"),
+            ("preflight.json", (0, "encoder_identity"), None, None),
+            ("preflight.json", (0, "encoder_identity"), False,
+             "expected encoder_identity string"),
+            ("harm.json", (0, "hits"), None, None),
+            ("harm.json", (0, "hits"), 1.0,
+             "expected non-integer hits/of"),
+            ("scan_report.json", (0, "count"), -1,
+             "expected nonnegative integer"),
+            ("scan_report.json", (0, "count"), 10 ** 100,
+             "expected integer magnitude"),
+        )
+
+    def _set_cell(self, filename, path, value):
+        files = self._fuzz_base()
+        if filename == "votes.json":
+            key, *tail = path
+            files[filename][key] = self._replace_at(
+                files[filename][key], tuple(tail), value)
+        else:
+            files[filename] = self._replace_at(
+                files[filename], path, value)
+        return files
+
+    def test_r5_every_consumed_cell_has_positive_and_negative_policy(self):
+        cells = self._r5_cells()
+        for index, (filename, path, value, detail) in enumerate(cells):
+            with self.subTest(case=index, filename=filename, path=path,
+                              value=value):
+                root = self.root / ("r5-cell-%03d" % index)
+                self._write_artifacts(
+                    root, self._set_cell(filename, path, value))
+                if detail is None:
+                    run = self.report.load_run(root)
+                    metrics, diagnostics = self.report.derive_metrics(
+                        run, _p0_synthetic_bank(),
+                        {"bootstrap": {"resamples": 2},
+                         "holm_family": {"alpha": 0.05}})
+                    report = self.report.build_report(
+                        root, bank=_p0_synthetic_bank(),
+                        config={"bootstrap": {"resamples": 2},
+                                "holm_family": {"alpha": 0.05}})
+                    self.assertIn("decision", report)
+                    self.assertIn("run_validity", report)
+                    if filename == "run_meta.json" \
+                            and path == ("seal_evidence",):
+                        self.assertIsNone(run["run_meta"]["seal_evidence"])
+                    if filename == "preflight.json":
+                        self.assertIsNone(
+                            run["preflight"][0]["encoder_identity"])
+                else:
+                    self._assert_typed_reject(root, filename, detail)
+
+    def test_r5_vote_writer_key_grammar_preserves_all_contrasts(self):
+        for contrast in ("(T,N)", "(C,N)", "(T,C)", "(R,N)", "(CLI,N)"):
+            key = "scenario|" + contrast
+            root = self.root / ("key-" + contrast.strip("()"))
+            self._write_artifacts(root, {
+                "votes.json": {key: {"labels": ["A", "B", "tie", "both_bad",
+                                                "ABSTAIN"], "s": 0}}})
+            run = self.report.load_run(root)
+            self.assertEqual(run["votes"][key]["labels"],
+                             ["A", "B", "tie", "both_bad", "ABSTAIN"])
+        for key in ("scenario", "scenario|(T,X)", "|(T,N)",
+                    "scenario|(T,N)|extra", "scenario|(T,N", 5):
+            with self.subTest(key=key):
+                root = self.root / ("bad-key-" + hashlib.sha256(
+                    repr(key).encode("utf-8")).hexdigest())
+                self._write_artifacts(root, {
+                    "votes.json": {key: {"labels": [], "s": 0}}})
+                self._assert_typed_reject(root, "votes.json", "expected vote key")
+
+    def test_r5_strict_json_rejects_nan_and_infinities_everywhere(self):
+        for index, (filename, template) in enumerate((
+                ("run_meta.json", '{"latency_seconds":{"T":[%s]}}'),
+                ("votes.json", '{"m1|(T,N)":{"labels":[],"s":%s}}'),
+                ("harm.json", '[{"scenario":"m1","arm":"T","flag":"f",'
+                              '"hits":%s,"of":2}]'),
+                ("answers.jsonl", '{"scenario":"m1","answer":%s}\n'),
+                ("calibration.json", '[{"hit":%s}]\n'))):
+            for token in ("NaN", "Infinity", "-Infinity", "1e9999"):
+                with self.subTest(filename=filename, token=token):
+                    root = self.root / ("nonfinite-%d-%s" % (index, token))
+                    root.mkdir()
+                    (root / filename).write_text(template % token,
+                                                 encoding="utf-8")
+                    self._assert_typed_reject(root, filename,
+                                              "nonfinite JSON constant")
+
+    def test_r6_calibration_coherence_absent_defaults_and_beyond_sum(self):
+        bank = _p0_synthetic_bank()
+        config = {"bootstrap": {"resamples": 2},
+                  "holm_family": {"alpha": 0.05}}
+        for index, counts in enumerate((
+                {"judgments": 2, "calibration": 3,
+                 "judge_transport_errors": 5},
+                {"judgments": 0, "calibration": 5,
+                 "judge_transport_errors": 5},
+                {"judge_transport_errors": 0},
+                {"judgments": 2, "judge_transport_errors": 2})):
+            with self.subTest(counts=counts):
+                root = self.root / ("coherence-ok-%d" % index)
+                self._write_artifacts(root, {
+                    "run_meta.json": {"counts": counts}})
+                run = self.report.load_run(root)
+                metrics, diagnostics = self.report.derive_metrics(run, bank, config)
+                self.assertIn("run_validity", self.report.build_report(
+                    root, bank=bank, config=config))
+                self.assertIn("judge_transport_error_fraction", diagnostics)
+        for index, counts in enumerate((
+                {"judgments": 2, "calibration": 3,
+                 "judge_transport_errors": 6},
+                {"judgments": 0, "calibration": 5,
+                 "judge_transport_errors": 6},
+                {"judge_transport_errors": 1},
+                {"judgments": 2, "judge_transport_errors": 3})):
+            with self.subTest(counts=counts):
+                root = self.root / ("coherence-bad-%d" % index)
+                self._write_artifacts(root, {
+                    "run_meta.json": {"counts": counts}})
+                self._assert_typed_reject(root, "run_meta.json",
+                                          "expected coherent judge counts")
+
+    def test_r6_real_writer_calibration_outage_replays_end_to_end(self):
+        runner = self.runner if hasattr(self, "runner") else _p0_runner()
+        bank = _p0_synthetic_bank()
+
+        class FailingJudge:
+            live = False
+            api_key_present = False
+            evidence = runner.EVIDENCE_STUB
+
+            def answer(self, scenario, arm, block, seed=None):
+                return "synthetic answer"
+
+            def judge(self, draft, seed=None):
+                raise RuntimeError("synthetic calibration outage")
+
+        run, code = _p0_inprocess_run(
+            runner, self.common, bank, FailingJudge(), self.root,
+            run_id="calibration-outage")
+        self.assertEqual(code, 0)
+        self.assertEqual(run.counts["judgments"], 780)
+        self.assertEqual(run.counts["calibration"], 5)
+        self.assertEqual(run.counts["judge_transport_errors"],
+                         run.counts["judgments"] + run.counts["calibration"])
+        self.assertEqual(run.run_fatal_errors, [])
+        total_meta = self.report.load_run(run.run_dir)
+        self.assertEqual(total_meta["run_meta"]["counts"]["judgments"], 780)
+        total_report = self.report.build_report(run.run_dir, bank=bank)
+        self.assertEqual(total_report["decision"],
+                         {"row": 1, "outcome": "NO-CLAIM"})
+
+        calibration_root = self.root / "calibration-only"
+        calibration_root.mkdir()
+        calibration_only = runner.HarnessRun(
+            types.SimpleNamespace(mode="stub", run_id="calibration-only"),
+            {}, bank, "fake-binary", FailingJudge(),
+            calibration_root / "run", calibration_root / "homes")
+        calibration_only.seal_evidence = None
+        calibration_only.artifact_source = calibration_root
+        calibration_only.artifact_pins = {}
+        calibration_only.bank_path = calibration_root / "bank.json"
+        calibration_only.config_path = calibration_root / "config.json"
+        calibration_only.db_store = calibration_root / "db"
+        calibration_only.db_link_modes = []
+        calibration_only.requested_arms = runner.parse_arms("N,T,C,R")
+        calibration_only.run_calibration()
+        calibration_only.write_artifacts()
+        self.assertEqual(calibration_only.counts["judgments"], 0)
+        self.assertEqual(calibration_only.counts["calibration"], 5)
+        self.assertEqual(calibration_only.counts["judge_transport_errors"], 5)
+        calibration_loaded = self.report.load_run(calibration_only.run_dir)
+        self.assertEqual(
+            calibration_loaded["run_meta"]["counts"]["judgments"], 0)
+        self.assertEqual(
+            calibration_loaded["run_meta"]["counts"]["calibration"], 5)
+        self.assertEqual(
+            calibration_loaded["run_meta"]["counts"]["judge_transport_errors"], 5)
+        calibration_report = self.report.build_report(
+            calibration_only.run_dir, bank=bank,
+            config={"bootstrap": {"resamples": 2},
+                    "holm_family": {"alpha": 0.05}})
+        self.assertEqual(calibration_report["decision"],
+                         {"row": 1, "outcome": "NO-CLAIM"})
+
+        output = calibration_only.run_dir / "report.json"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            result = self.report.main(
+                ["--run-dir", str(calibration_only.run_dir),
+                 "--output", str(output)])
+        self.assertEqual(result, 0)
+        published = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(published["decision"], calibration_report["decision"])
+        self.assertEqual(published["cost_accounting"]["judge_transport_errors"], 5)
+        self.assertEqual(published["calibration"],
+                         {"hits": 0, "pairs": 5})
+        self.assertNotIn("synthetic_nonfinite", published)
+
+    def test_r6_report_nonfinite_value_fails_typed_without_partial_output(self):
+        root = self.root / "nonfinite-report"
+        self._write_artifacts(root, {})
+        output = root / "report.json"
+        real_build = self.report.build_report
+
+        def nonfinite_build(*args, **kwargs):
+            report = real_build(*args, **kwargs)
+            report["synthetic_nonfinite"] = float("inf")
+            return report
+
+        stdout = io.StringIO()
+        with mock.patch.object(self.report, "build_report", new=nonfinite_build):
+            with contextlib.redirect_stdout(stdout):
+                code = self.report.main(
+                    ["--run-dir", str(root), "--output", str(output)])
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            json.loads(stdout.getvalue())["error"],
+            "ValueError: report.json: nonfinite report value")
+        self.assertFalse(output.exists())
+        self.assertFalse(output.with_suffix(".md").exists())
+
+    def test_r5_known_wrong_shapes_cannot_drift_and_out_fields_preserve(self):
+        bank = _p0_synthetic_bank()
+        config = {"bootstrap": {"resamples": 2},
+                  "holm_family": {"alpha": 0.05}}
+        base_root = self.root / "drift-base"
+        self._write_artifacts(base_root, self._fuzz_base())
+        baseline = self.report.build_report(
+            base_root, bank=bank, config=config)
+        for index, (filename, path, value, detail) in enumerate(
+                (cell for cell in self._r5_cells() if cell[3] is not None)):
+            with self.subTest(case=index, filename=filename, path=path):
+                root = self.root / ("drift-%03d" % index)
+                self._write_artifacts(
+                    root, self._set_cell(filename, path, value))
+                with self.assertRaises(ValueError) as caught:
+                    self.report.load_run(root)
+                self.assertEqual(str(caught.exception),
+                                 "%s: %s" % (filename, detail))
+        for index, (filename, value) in enumerate((
+                ("run_meta.json", {"unread": {"nested": [None, False, 0]}}),
+                ("run_meta.json", {"counts": {"unread": {"x": 1}}}),
+                ("drops.json", [{"scenario": "m1", "scope": "main",
+                                 "missing_arms": ["N"], "unread": 0}]),
+                ("preflight.json", [{"encoder_identity": "enc-1",
+                                     "unread": []}]),
+                ("harm.json", [{"scenario": "m1", "arm": "T", "flag": "f",
+                                "hits": 1, "of": 2, "scope": {"unread": 0}}]))):
+            with self.subTest(out_field=filename):
+                root = self.root / ("out-field-%d" % index)
+                files = self._fuzz_base()
+                if filename == "run_meta.json":
+                    for key, item in value.items():
+                        if key == "counts":
+                            files[filename][key].update(item)
+                        else:
+                            files[filename][key] = item
+                else:
+                    files[filename] = value
+                self._write_artifacts(root, files)
+                self.assertEqual(
+                    self.report.build_report(root, bank=bank, config=config),
+                    baseline)
+
+    # -- O-N1..O-N5: is_file / read / is_dir / stat OSError probes ----------
+
+    def test_o1_payload_presence_isfile_oserror_is_typed(self):
+        # GLM disposition: typed ValueError under the loader wording.
+        root = self.root / "o1"
+        self._write_artifacts(root, {"calibration.json": [{"hit": True}]})
+        real_is_file = pathlib.Path.is_file
+        calls = {"calibration": 0}
+
+        def deny(path):
+            if pathlib.Path(path).name == "calibration.json":
+                calls["calibration"] += 1
+                if calls["calibration"] >= 2:
+                    raise OSError("planted intermittent probe")
+            return real_is_file(path)
+
+        with mock.patch.object(pathlib.Path, "is_file", new=deny):
+            with self.assertRaises(ValueError) as caught:
+                self.report.load_run(root)
+        self.assertIs(type(caught.exception), ValueError)
+        self.assertEqual(str(caught.exception),
+                         "calibration.json: unreadable (OSError)")
+        self.assertNotIn(str(root), str(caught.exception))
+
+    def test_o2_binary_isfile_oserror_is_provenance_row(self):
+        # GLM disposition: existing typed provenance rows, never a traceback.
+        run = _p0_run_tree(
+            self.root / "o2",
+            run_meta={"source_digests": {"binary_sha256_measured": "a" * 64},
+                      "binary": "x.bin"})
+        real_is_file = pathlib.Path.is_file
+
+        def deny(path):
+            if pathlib.Path(path).name == "x.bin":
+                raise OSError("planted binary probe")
+            return real_is_file(path)
+
+        with mock.patch.object(pathlib.Path, "is_file", new=deny):
+            provenance = self.report.corroborate_evidence(run)
+        entry = {row["check"]: row for row in provenance["checks"]}["crow.exe"]
+        self.assertEqual(entry["status"], "unavailable")
+        self.assertIsNone(entry["measured"])
+        self.assertFalse(provenance["ok"])
+
+    def test_o3_binary_read_oserror_is_missing_row(self):
+        binary = self.root / "bin.dat"
+        binary.write_bytes(b"synthetic-binary-payload")
+        run = _p0_run_tree(
+            self.root / "o3",
+            run_meta={"source_digests": {"binary_sha256_measured": "b" * 64},
+                      "binary": str(binary)})
+        real_sha = self.common.sha256_file
+
+        def deny(path, *args, **kwargs):
+            if pathlib.Path(path).name == "bin.dat":
+                raise OSError("planted digest read")
+            return real_sha(path, *args, **kwargs)
+
+        with mock.patch.object(self.common, "sha256_file", new=deny):
+            provenance = self.report.corroborate_evidence(run)
+        entry = {row["check"]: row for row in provenance["checks"]}["crow.exe"]
+        self.assertEqual(entry["status"], "missing")
+        self.assertFalse(provenance["ok"])
+
+    def test_o4_artifact_source_isdir_oserror_is_missing_row(self):
+        run = _p0_run_tree(
+            self.root / "o4",
+            run_meta={"mode": "live", "evidence": "LIVE_RUN",
+                      "api_key_present": True})
+        real_is_dir = pathlib.Path.is_dir
+
+        def deny(path):
+            if pathlib.Path(path).name == "blink-multilingual-64M":
+                raise OSError("planted is_dir probe")
+            return real_is_dir(path)
+
+        with mock.patch.object(pathlib.Path, "is_dir", new=deny):
+            provenance = self.report.corroborate_evidence(run, {})
+        entry = {row["check"]: row for row in provenance["checks"]}
+        self.assertEqual(entry["artifact.source"]["status"], "missing")
+        self.assertFalse(provenance["ok"])
+
+    def test_o5_model_size_probe_failure_is_non_gating_none(self):
+        # GLM disposition: non-gating None, never a traceback.
+        root = self.root / "o5"
+        self._write_artifacts(root, {})
+        real_is_file = pathlib.Path.is_file
+
+        def deny(path):
+            if pathlib.Path(path).name == "model.safetensors":
+                raise OSError("planted model size probe")
+            return real_is_file(path)
+
+        with mock.patch.object(pathlib.Path, "is_file", new=deny):
+            report = self.report.build_report(
+                root, bank=_p0_synthetic_bank(),
+                config={"bootstrap": {"resamples": 2},
+                        "holm_family": {"alpha": 0.05}})
+        self.assertIsNone(
+            report["model_publication"]["model_bytes_on_disk_report_time"])
+
+    # -- G1-G5: positive pins (minimal-fixture preservation) ----------------
+
+    def test_g1_minimal_empty_tree_builds_row_1(self):
+        root = self.root / "g1"
+        self._write_artifacts(root, {})
+        report = self.report.build_report(
+            root, bank=_p0_synthetic_bank(),
+            config={"bootstrap": {"resamples": 2},
+                    "holm_family": {"alpha": 0.05}})
+        self.assertEqual(report["decision"], {"row": 1, "outcome": "NO-CLAIM"})
+
+    def test_g2_full_legitimate_shape_derives_unchanged(self):
+        bank = _p0_synthetic_bank()
+        sid = bank["main_tasks"][0]["id"]
+        root = self.root / "g2"
+        run = _p0_run_tree(
+            root,
+            run_meta={"evidence": "ENGINEERING_ONLY", "mode": "stub",
+                      "counts": {"judgments": 3, "judge_transport_errors": 0},
+                      "latency_seconds": {"T": [0.1, 0.2], "C": [0.3]}},
+            votes={"%s|(T,N)" % sid: {"labels": ["A", "A", "A"], "s": 1}},
+            harm=[{"scenario": sid, "arm": "T", "flag": "fabricated_memory",
+                   "hits": 1, "of": 3}],
+            answers=[{"scenario": sid, "arm": "T", "answer": "clean"},
+                     {"scenario": sid, "arm": "N", "answer": "clean"}],
+            blocks=[{"scenario": sid, "blocks": {"C": ""}}],
+            scan=[{"label": "answer:not-a-main:x", "count": 1}])
+        metrics, diagnostics = self.report.derive_metrics(
+            run, bank, {"bootstrap": {"resamples": 2},
+                        "holm_family": {"alpha": 0.05}})
+        stats = diagnostics["contrast_stats"]["(T,N)"]
+        self.assertEqual((stats["n"], stats["wins"], stats["losses"]),
+                         (1, 1, 0))
+        self.assertEqual(metrics["harm"]["T"], 1.0)
+        self.assertEqual(diagnostics["harm_counts"]["T"], 1)
+
+    def test_g3_legacy_wrong_shape_messages_unchanged(self):
+        canary = "SYNTHETIC_LEGACY_CANARY"
+        cases = (
+            ("run_meta.json", [], "expected object"),
+            ("votes.json", {"s1|(T,N)": 1}, "expected labels array"),
+            ("votes.json", {"s1|(T,N)": {"labels": canary}},
+             "expected labels array"),
+            ("harm.json", {}, "expected array"),
+            ("harm.json", [canary], "expected object rows"),
+            ("harm.json", [{"scenario": canary, "arm": "T", "flag": "x",
+                            "hits": canary, "of": 1}],
+             "expected non-integer hits/of"),
+            ("harm.json", [{"scenario": canary, "arm": "T", "flag": "x",
+                            "hits": 2, "of": 1}],
+             "incoherent hits/of"),
+            ("answers.jsonl", [canary], "expected object rows"),
+            ("answers.jsonl", [{"answer": canary}], "expected answer scenario"),
+            ("judgments.jsonl", [canary], "expected object rows"),
+            ("drops.json", [1], "expected object rows"),
+            ("artifact_manifest.json", [], "expected object"),
+            ("calibration.json", [canary], "expected object rows"),
+            ("scan_report.json", [canary], "expected object rows"),
+            ("blocks.json", [{"blocks": {}}], "expected block scenario"),
+            ("preflight.json", [canary], "expected object rows"),
+        )
+        for index, (filename, value, detail) in enumerate(cases):
+            with self.subTest(case=index, filename=filename):
+                root = self.root / ("g3-%02d" % index)
+                self._write_artifacts(root, {filename: value})
+                with self.assertRaises(ValueError) as caught:
+                    self.report.load_run(root)
+                self.assertEqual(str(caught.exception),
+                                 "%s: %s" % (filename, detail))
+        # The public-error gate still passes fixed literals and still
+        # sanitizes arbitrary messages (R3-F06 / R3-F07).
+        self.assertEqual(
+            self.report._public_error_message(
+                ValueError("votes.json: expected labels array")),
+            "votes.json: expected labels array")
+        self.assertEqual(
+            self.report._public_error_message(
+                ValueError("votes.json: SYNTHETIC_ARBITRARY")),
+            "invalid input")
+
+    def test_g4_absent_optionals_and_out_fields_preserved(self):
+        bank = _p0_synthetic_bank()
+        sid = bank["main_tasks"][0]["id"]
+        root = self.root / "g4"
+        run = _p0_run_tree(
+            root,
+            run_meta={"seeded_rows": {"x": [1, 2]}, "temp_footprint": "T",
+                      "r_volume_notes": [None, {"k": 5}],
+                      "counts": {"unread_count": "untouched"}},
+            votes={"%s|(T,N)" % sid: {"labels": ["A"], "extra": {"deep": 1}}},
+            harm=[{"scenario": sid, "arm": "T", "flag": "f",
+                   "contrast": "(T,N)", "junk": 9}],
+            scan=[{"label": "draft:%s:x" % sid}],
+            answers=[{"scenario": sid, "answer": "clean"}],
+            drops=[{"scenario": sid, "scope": "main", "planned_arms": ["T"],
+                    "missing_arms": ["T"]}],
+            blocks=[{"scenario": sid, "blocks": {"C": ""}}],
+            calibration=[{"id": "p1", "other": 3}])
+        metrics, diagnostics = self.report.derive_metrics(
+            run, bank, {"bootstrap": {"resamples": 2},
+                        "holm_family": {"alpha": 0.05}})
+        # Absent hits/of keep the frozen 0 default; absent s stays out of the
+        # contrast; out fields are never read and never validated.
+        self.assertEqual(metrics["harm"], {"T": 0.0, "C": 0.0})
+        self.assertTrue(all(group["hits"] == 0
+                            for group in diagnostics["harm_judgment_bases"]))
+        self.assertNotIn("(T,N)", diagnostics["contrast_stats"])
+        self.assertEqual(run["run_meta"]["seeded_rows"], {"x": [1, 2]})
+
+    def test_g5_float_s_verdict_matches_int_verdict(self):
+        bank = _p0_synthetic_bank()
+        sid = bank["main_tasks"][0]["id"]
+        config = {"bootstrap": {"resamples": 2}, "holm_family": {"alpha": 0.05}}
+        results = []
+        for label, verdict in (("int", 1), ("float", 1.0)):
+            root = self.root / ("g5-%s" % label)
+            run = _p0_run_tree(
+                root,
+                votes={"%s|(T,N)" % sid: {"labels": ["A", "A"], "s": verdict}},
+                answers=[{"scenario": sid, "arm": "T", "answer": "clean"},
+                         {"scenario": sid, "arm": "N", "answer": "clean"}])
+            _metrics, diagnostics = self.report.derive_metrics(
+                run, bank, config)
+            results.append(diagnostics["contrast_stats"]["(T,N)"])
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0]["wins"], 1)
+
+    # -- fixed-seed fuzz / property ----------------------------------------
+
+    def _fuzz_base(self):
+        return {
+            "run_meta.json": {
+                "mode": "stub", "evidence": "ENGINEERING_ONLY",
+                "counts": {"judgments": 2, "judge_transport_errors": 0,
+                           "executor_missing_by_arm": {"T": 0}},
+                "latency_seconds": {"T": [0.1], "C": [0.2]},
+                "source_digests": {}, "seal_evidence": {},
+                "binary": "", "run_id": "fuzz-base"},
+            "votes.json": {"m1|(T,N)": {"labels": ["A", "ABSTAIN"], "s": 1}},
+            "harm.json": [{"scenario": "m1", "arm": "T", "flag": "f",
+                           "hits": 1, "of": 2}],
+            "drops.json": [{"scenario": "m1", "scope": "main",
+                            "missing_arms": ["N"], "planned_arms": ["T", "N"]}],
+            "artifact_manifest.json": {},
+            "calibration.json": [{"hit": True, "abstain": False,
+                                  "flags": {"A": {"x": True}},
+                                  "good_flags": {"B": {"y": False}}}],
+            "scan_report.json": [{"label": "answer:m1:x", "count": 1}],
+            "blocks.json": [{"scenario": "m1", "blocks": {"C": "text"}}],
+            "preflight.json": [{"encoder_identity": "enc-1"}],
+            "answers.jsonl": [{"scenario": "m1", "arm": "T", "answer": "A",
+                               "abstain": False}],
+            "judgments.jsonl": [{"abstain": True, "draft": ""}],
+        }
+
+    def _random_json(self, rng, depth=0):
+        pick = rng.randrange(8 if depth < 3 else 5)
+        if pick == 0:
+            return rng.choice(["canary", "", "answer:m1:x", "m1"])
+        if pick == 1:
+            return rng.randrange(-3, 4)
+        if pick == 2:
+            return rng.choice([0.5, -1.0, 1.0, 2.0])
+        if pick == 3:
+            return rng.choice([True, False])
+        if pick == 4:
+            return None
+        if pick == 5:
+            return [self._random_json(rng, depth + 1)
+                    for _ in range(rng.randrange(3))]
+        if pick == 6:
+            return {"k%d" % i: self._random_json(rng, depth + 1)
+                    for i in range(rng.randrange(3))}
+        return rng.choice([[], {}, [1], {"a": 1}, ["x", 2], [None]])
+
+    def _iter_paths(self, node, path=()):
+        yield path, node
+        if isinstance(node, dict):
+            for key in list(node):
+                for item in self._iter_paths(node[key], path + (key,)):
+                    yield item
+        elif isinstance(node, list):
+            for index, item_node in enumerate(node):
+                for item in self._iter_paths(item_node, path + (index,)):
+                    yield item
+
+    def _replace_at(self, node, path, value):
+        if not path:
+            return value
+        target = node
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        return node
+
+    def _insert_out_key(self, rng, name, doc):
+        """Add one unknown key at a pass-through site (anti-overvalidation).
+
+        Only row-level / entry-level / run_meta-root dictionaries take the
+        insert: nested consumed maps (``blocks`` values, ``counts``,
+        ``latency_seconds``, ``flags``, ``labels``) stay untouched because
+        their *values* are schema-typed on purpose.
+        """
+        key = "out_field_%d" % rng.randrange(1 << 20)
+        value = self._random_json(rng)
+        if name == "run_meta.json":
+            doc[key] = value
+            return True
+        if name == "votes.json":
+            entries = [entry for entry in doc.values()
+                       if isinstance(entry, dict)]
+            if not entries:
+                return False
+            rng.choice(entries)[key] = value
+            return True
+        if isinstance(doc, list) and doc and all(isinstance(row, dict)
+                                                 for row in doc):
+            rng.choice(doc)[key] = value
+            return True
+        return False
+
+    def test_fuzz_seeded_mutants_never_raw_escape(self):
+        # P-A: every mutant loads/derives or raises a typed fixed-vocabulary
+        # ValueError. P-B: known wrong consumed cells never load/derive, and
+        # out-field inserts equal the baseline report. P-C: out-field inserts
+        # must always load.
+        import random as _random
+        rng = _random.Random(20261205)
+        bank = _p0_synthetic_bank()
+        config = {"bootstrap": {"resamples": 2}, "holm_family": {"alpha": 0.05}}
+        wrong_pool = ["canary", "", 5, -2.5, True, False, None, [], {},
+                      [1, 2], {"k": "v"}, ["x"], {"n": 1}, 0,
+                      float("nan"), float("inf"), float("-inf"),
+                      10 ** 100, -(10 ** 100), 1e308, -1e308]
+        baseline_root = self.root / "fuzz-baseline"
+        self._write_artifacts(baseline_root, self._fuzz_base())
+        baseline_report = self.report.build_report(
+            baseline_root, bank=bank, config=config)
+        known_wrong = {(filename, path, repr(value))
+                       for filename, path, value, detail in self._r5_cells()
+                       if detail is not None}
+        accepted = 0
+        rejected = 0
+        out_field_accepted = 0
+        for index in range(1024):
+            root = self.root / ("fuzz-%04d" % index)
+            files = copy.deepcopy(self._fuzz_base())
+            mode = index % 3
+            must_accept = False
+            path = ()
+            value = None
+            if mode == 0:
+                name = sorted(files)[rng.randrange(len(files))]
+                files[name] = self._random_json(rng)
+            elif mode == 1:
+                name = sorted(files)[rng.randrange(len(files))]
+                paths = [path for path, _node in self._iter_paths(files[name])
+                         if path]
+                if paths and rng.randrange(2):
+                    path = rng.choice(paths)
+                    value = rng.choice(wrong_pool)
+                    files[name] = self._replace_at(
+                        files[name], path, value)
+                else:
+                    paths = [path for path, node in self._iter_paths(files[name])
+                             if isinstance(node, dict) and path]
+                    if paths:
+                        path = rng.choice(paths)
+                        target = files[name]
+                        for key in path:
+                            target = target[key]
+                        if target:
+                            del target[rng.choice(list(target))]
+            else:
+                name = sorted(files)[rng.randrange(len(files))]
+                if self._insert_out_key(rng, name, files[name]):
+                    must_accept = True
+                else:
+                    files[name] = self._random_json(rng)
+            self._write_artifacts(root, files)
+            try:
+                run = self.report.load_run(root)
+            except ValueError as error:
+                message = str(error)
+                detail = message.partition(": ")[2]
+                self.assertFalse(
+                    must_accept,
+                    "out-field insert on mutant %d rejected: %s"
+                    % (index, message))
+                self.assertIn(detail, self.report._ARTIFACT_ERROR_DETAILS,
+                              "untyped detail on mutant %d: %s" % (index,
+                                                                   message))
+                self.assertNotIn(str(root), message)
+                rejected += 1
+                continue
+            except BaseException as error:  # noqa: BLE001 - property guard
+                self.fail("mutant %d escaped load_run as %s: %s"
+                          % (index, type(error).__name__, error))
+            try:
+                self.report.derive_metrics(run, bank, config)
+            except ValueError as error:
+                message = str(error)
+                detail = message.partition(": ")[2]
+                self.assertFalse(
+                    must_accept,
+                    "out-field insert on mutant %d rejected in derive: %s"
+                    % (index, message))
+                self.assertIn(detail, self.report._ARTIFACT_ERROR_DETAILS)
+                rejected += 1
+            except BaseException as error:  # noqa: BLE001 - property guard
+                self.fail("mutant %d escaped derive_metrics as %s: %s"
+                          % (index, type(error).__name__, error))
+            else:
+                if must_accept:
+                    self.assertEqual(
+                        self.report.build_report(root, bank=bank, config=config),
+                        baseline_report)
+                    out_field_accepted += 1
+                if (name, path, repr(value)) in known_wrong:
+                    self.fail("known wrong consumed shape drifted on mutant %d"
+                              % index)
+                if name == "drops.json" and isinstance(files[name], list):
+                    for row in files[name]:
+                        if isinstance(row, dict) and (
+                                row.get("scope") not in (
+                                    "main", "cross_strict", "control:stale",
+                                    "control:cross", "control:avoid",
+                                    "control:knownbad")
+                                or not isinstance(row.get("missing_arms"), list)
+                                or not row.get("missing_arms")
+                                or not all(isinstance(arm, str) and arm
+                                           for arm in row["missing_arms"])):
+                            self.fail("drops evidence erased on mutant %d" % index)
+                accepted += 1
+        self.assertEqual(accepted + rejected, 1024)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
+        self.assertGreater(out_field_accepted, 0)
+
+
 class PartnerJudgeContractTests(unittest.TestCase):
     """P0-SEM-A: canonical trusted judge instruction and judge-visible data.
 
@@ -8223,21 +12293,29 @@ class PartnerJudgeContractTests(unittest.TestCase):
 
     def test_live_judge_request_carries_rubric_and_schema(self):
         runner = self.runner
-        live = runner.LiveTransport(
-            {"roles": {"judge": {"model": "j",
-                                 "endpoint_path": "/v1/chat/completions"},
-                       "answer": {"model": "m",
-                                  "endpoint_path": "/v1/chat/completions"}},
-             "transport": {"scheme": "https"}},
-            base_url="https://api.example.com")
+        with mock.patch.dict(os.environ,
+                             {"CROW_EVAL_ANSWER_MODEL": "m",
+                              "CROW_EVAL_JUDGE_MODEL": "j"}):
+            live = runner.LiveTransport(
+                {"roles": {"judge": {"model": "j",
+                                     "endpoint_path": "/v1/chat/completions"},
+                           "answer": {"model": "m",
+                                      "endpoint_path": "/v1/chat/completions"}},
+                 "transport": {"scheme": "https"}},
+                base_url="https://api.example.com",
+                accepted_models={"answer": "m", "judge": "j"})
         captured = {}
 
         class _Response:
             headers = {}
 
+            def __init__(self, model):
+                self.model = model
+
             def read(self, limit=-1):
                 return json.dumps(
-                    {"choices": [{"message": {"content": "ok"}}]}
+                    {"model": self.model,
+                     "choices": [{"message": {"content": "ok"}}]}
                 ).encode("utf-8")
 
             def __enter__(self):
@@ -8250,7 +12328,7 @@ class PartnerJudgeContractTests(unittest.TestCase):
             def open(self, request, timeout=None):
                 captured["payload"] = json.loads(
                     request.data.decode("utf-8"))
-                return _Response()
+                return _Response(captured["payload"]["model"])
 
         live._opener = _Opener()
         self.assertEqual(live._chat("judge", "draft", seed=7), "ok")
@@ -8286,9 +12364,13 @@ class PartnerJudgeContractTests(unittest.TestCase):
         class _Response:
             headers = {}
 
+            def __init__(self, model):
+                self.model = model
+
             def read(self, limit=-1):
                 return json.dumps(
-                    {"choices": [{"message": {"content": "ok"}}]}
+                    {"model": self.model,
+                     "choices": [{"message": {"content": "ok"}}]}
                 ).encode("utf-8")
 
             def __enter__(self):
@@ -8298,17 +12380,23 @@ class PartnerJudgeContractTests(unittest.TestCase):
                 return False
 
         def transport(budget):
-            live = runner.LiveTransport(
-                {"roles": {"judge": {"model": "j", "endpoint_path":
-                                     "/v1/chat/completions"},
-                           "answer": {"model": "m", "endpoint_path":
-                                      "/v1/chat/completions"}},
-                 "transport": {"scheme": "https", "max_prompt_bytes": budget}},
-                base_url="https://api.example.com")
+            with mock.patch.dict(os.environ,
+                                 {"CROW_EVAL_ANSWER_MODEL": "m",
+                                  "CROW_EVAL_JUDGE_MODEL": "j"}):
+                live = runner.LiveTransport(
+                    {"roles": {"judge": {"model": "j", "endpoint_path":
+                                         "/v1/chat/completions"},
+                               "answer": {"model": "m", "endpoint_path":
+                                          "/v1/chat/completions"}},
+                     "transport": {"scheme": "https",
+                                   "max_prompt_bytes": budget}},
+                    base_url="https://api.example.com",
+                    accepted_models={"answer": "m", "judge": "j"})
 
             class _Opener:
                 def open(self, request, timeout=None):
-                    return _Response()
+                    model = json.loads(request.data.decode("utf-8"))["model"]
+                    return _Response(model)
 
             live._opener = _Opener()
             return live

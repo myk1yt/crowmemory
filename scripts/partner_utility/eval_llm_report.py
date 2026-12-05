@@ -69,6 +69,15 @@ SOURCE_PIN_BINDINGS = (
     ("runner_sha256", "eval_llm_utility.py"),
 )
 
+LIVE_MODEL_EVIDENCE_FIELDS = (
+    ("seal_evidence", "seal_evidence.accepted_answer_model",
+     "accepted_answer_model", "answer_model"),
+    ("seal_evidence", "seal_evidence.accepted_judge_model",
+     "accepted_judge_model", "judge_model"),
+    ("seal_evidence", "seal_evidence.accepted_models", "accepted_models", None),
+    ("run_meta", "transport.accepted_models", "transport_accepted_models", None),
+)
+
 EVIDENCE_LEVELS = ("ENGINEERING_ONLY", "LIVE_RUN")
 
 # Frozen decision rows (PROTOCOL SS12), first hit wins. Rows 3-7 and 9-10
@@ -337,6 +346,81 @@ def _typed_footprint_matches(recorded, measured):
     return recorded == measured
 
 
+def _served_model_evidence(run, frozen_models):
+    """Replay provider-returned identity against sealed roles and payload rows."""
+    run_meta = run["run_meta"]
+    present = run.get("llm_payload_files_present")
+    if isinstance(present, dict) and not all(present.values()):
+        missing = sorted(name for name, exists in present.items() if not exists)
+        # R2-F01: the absent-ledger return carries exactly the same key set
+        # as the normal return, so every consumer path can index the result
+        # without a KeyError. The whole ledger is typed "missing" (the
+        # absent files are named in ``missing_payloads``); role counts are
+        # unmeasured, so no zero-count role is claimed.
+        return {"status": "missing", "recorded": None, "measured": None,
+                "missing_payloads": missing,
+                "invalid_responses": [], "missing_roles": [],
+                "missing_payload_rows": [], "wrong_payload_rows": [],
+                "served_model_counts": {"answer": 0, "judge": 0},
+                "payload_served_model_counts": {"answer": 0, "judge": 0}}
+    responses = run_meta.get("transport_served_models")
+    check = common.served_model_evidence(
+        frozen_models, responses, run.get("answers") or [],
+        run.get("judgments") or [], run.get("calibration") or [])
+    recorded_counts = run_meta.get("served_model_counts")
+    if not isinstance(recorded_counts, dict) \
+            or set(recorded_counts) != {"answer", "judge"} \
+            or any(type(value) is not int for value in recorded_counts.values()):
+        check["status"] = "missing" if check["status"] == "match" \
+            else check["status"]
+        check.setdefault("problems", []).append("served_model_counts")
+    elif recorded_counts != check["served_model_counts"]:
+        check["status"] = "mismatch"
+        check.setdefault("problems", []).append("served_model_counts")
+    # DEF-05: scored live replay needs real served judge evidence. Each
+    # non-ABSTAIN votes label is one verdict-bearing judgment row on the
+    # production writer (a re-ask may add extra abstain rows, never fewer
+    # verdict rows), so scored votes are a lower bound on served non-abstain
+    # judgment rows and a scored tree with a missing role fails closed.
+    votes = run.get("votes") or {}
+    scored_votes = sum(1 for entry in votes.values()
+                       if isinstance(entry, dict)
+                       for label in (entry.get("labels") or ())
+                       if label != "ABSTAIN")
+    frozen_judge = frozen_models.get("judge") if isinstance(
+        frozen_models, dict) else None
+    served_judgments = sum(
+        1 for row in (run.get("judgments") or [])
+        if isinstance(row, dict) and row.get("abstain") is not True
+        and isinstance(row.get("served_model"), str)
+        and frozen_judge is not None
+        and row["served_model"] == frozen_judge)
+    if scored_votes > 0 and (
+            served_judgments < scored_votes
+            or check["served_model_counts"]["judge"] == 0
+            or check["served_model_counts"]["answer"] == 0):
+        check["status"] = "mismatch"
+        problems = check.setdefault("problems", [])
+        if served_judgments < scored_votes:
+            problems.append("judgments:votes_coverage")
+        if check["served_model_counts"]["judge"] == 0 \
+                or check["served_model_counts"]["answer"] == 0:
+            problems.append("missing_roles")
+    return {"status": check["status"], "recorded": responses,
+            "measured": check["measured"],
+            "invalid_responses": [int(item.split(":")[1])
+                                  for item in check["problems"]
+                                  if item.startswith("ledger:")],
+            "missing_roles": [role for role in ("answer", "judge")
+                              if check["served_model_counts"][role] == 0],
+            "missing_payload_rows": check["problems"],
+            "missing_payloads": [],
+            "wrong_payload_rows": [],
+            "served_model_counts": check["served_model_counts"],
+            "payload_served_model_counts": check.get(
+                "payload_served_model_counts", {})}
+
+
 def corroborate_evidence(run, config=None):
     """Re-verify the run's measured provenance against the local tree.
 
@@ -373,7 +457,21 @@ def corroborate_evidence(run, config=None):
     locally, LIVE2-REPLAY-PARENT-01 / LIVE2-INDEX-01 / LIVE2-CONTENT-01),
     and all three endpoint
     records (origin and normalized path prefix); missing evidence fails
-    closed.
+    closed. The model identity rows are part of that enumeration:
+    ``sealed.freeze.distinct_role_models`` (a derived invariant row whose
+    recorded side is the constant claim ``"distinct"`` and whose measured
+    side is the freeze's own answer/judge pair, oriented like
+    ``freeze.source``), ``seal_evidence.accepted_answer_model`` and
+    ``seal_evidence.accepted_judge_model`` (scalar seal facts),
+    ``seal_evidence.accepted_models`` (the seal map) and
+    ``transport.accepted_models`` (the ``run_meta`` transport map). Missing
+    or non-string evidence is ``missing``, including an absent, non-string
+    or empty sealed comparison target for either row family, a map whose
+    recorded role value is absent, non-string or empty, and a map whose
+    sealed role target is absent, non-string or empty. These guards apply
+    before any equality step. A wrong role, swapped ids or equal
+    answer/judge ids with valid string evidence is ``mismatch``, and every
+    named row fails provenance closed.
     Legitimate stubs do not require that live-only record.
 
     Honest limit: this binds the artifact tree to a locally editable working
@@ -442,15 +540,31 @@ def corroborate_evidence(run, config=None):
     if not recorded:
         add_check("crow.exe", recorded, None, "missing")
         ok = False
-    elif binary_path and binary_path.is_file():
-        measured = common.sha256_file(binary_path)
-        status = "match" if recorded == measured else "mismatch"
-        add_check("crow.exe", recorded, measured, status)
-        ok = ok and status == "match"
     else:
-        add_check("crow.exe", recorded, None,
-                  "unavailable" if run_meta.get("mode") != "live" else "missing")
-        ok = ok and run_meta.get("mode") != "live"
+        # GLM disposition: binary probe failures are the existing typed
+        # provenance rows (unavailable/missing), never a traceback (R3-F05
+        # class). A failed is_file probe behaves like an absent binary; a
+        # failed digest read is the source-pin "missing" row (L506-511).
+        binary_is_file = False
+        if binary_path is not None:
+            try:
+                binary_is_file = binary_path.is_file()
+            except (OSError, ValueError):
+                binary_is_file = False
+        if binary_path and binary_is_file:
+            try:
+                measured = common.sha256_file(binary_path)
+            except OSError:
+                add_check("crow.exe", recorded, None, "missing")
+                ok = False
+            else:
+                status = "match" if recorded == measured else "mismatch"
+                add_check("crow.exe", recorded, measured, status)
+                ok = ok and status == "match"
+        else:
+            add_check("crow.exe", recorded, None,
+                      "unavailable" if run_meta.get("mode") != "live" else "missing")
+            ok = ok and run_meta.get("mode") != "live"
 
     recorded = digests.get("head_commit_measured")
     measured_head = _git_head(common.ROOT)
@@ -471,6 +585,92 @@ def corroborate_evidence(run, config=None):
     if run_meta.get("mode") == "live":
         sealed = dict((config or {}).get("freeze") or {})
         seal_evidence = run_meta.get("seal_evidence") or {}
+        frozen_models = {}
+        for role in ("answer", "judge"):
+            frozen_model = sealed.get(role + "_model")
+            frozen_models[role] = (frozen_model if isinstance(frozen_model, str)
+                                   and frozen_model.strip() else None)
+        same_model_status = ("mismatch" if frozen_models["answer"] is not None
+                             and frozen_models["answer"] == frozen_models["judge"]
+                             else "missing" if None in frozen_models.values()
+                             else "match")
+        # Derived-invariant row, oriented like freeze.source: the recorded
+        # side is the constant claim, the measured side is the freeze pair
+        # the claim is about (LM1-DISTINCT-ROW).
+        add_check("sealed.freeze.distinct_role_models", "distinct",
+                  frozen_models, same_model_status)
+        ok = ok and same_model_status == "match"
+        served = _served_model_evidence(run, frozen_models)
+        served_status = served["status"]
+        # DEF-05: a non-empty votes tree must have both roles served; a
+        # missing role is a coverage failure even when the payload rows that
+        # do exist are individually consistent.
+        if run.get("votes") and served["missing_roles"]:
+            served_status = "mismatch"
+        add_check("transport.served_models", served["recorded"],
+                  served["measured"], served_status)
+        ok = ok and served_status == "match"
+        for source, name, field, model_field in LIVE_MODEL_EVIDENCE_FIELDS:
+            if source == "run_meta":
+                recorded_value = run_meta.get(field)
+            else:
+                recorded_value = seal_evidence.get(field)
+            if model_field is None:
+                measured_value = frozen_models
+                # Missing/non-string/empty evidence is typed before any
+                # equality step on both sides (LM1-NULL-MAP-LABEL /
+                # LM2-SEALED-MISSING-LABEL): a null pair or a missing sealed
+                # target is missing evidence, never an equal-id mismatch.
+                if not isinstance(recorded_value, dict) \
+                        or any(not isinstance(recorded_value.get(role), str)
+                               or not recorded_value[role]
+                               for role in ("answer", "judge")) \
+                        or any(measured_value.get(role) is None
+                               for role in ("answer", "judge")):
+                    model_status = "missing"
+                elif recorded_value.get("answer") == recorded_value.get("judge"):
+                    model_status = "mismatch"
+                elif recorded_value == measured_value:
+                    model_status = "match"
+                else:
+                    model_status = "mismatch"
+            else:
+                suffix = "_model"
+                role_key = (model_field[:-len(suffix)]
+                            if model_field.endswith(suffix) else model_field)
+                measured_value = frozen_models[role_key]
+                if not isinstance(recorded_value, str) or not recorded_value:
+                    model_status = "missing"
+                elif measured_value is None:
+                    model_status = "missing"
+                elif recorded_value == measured_value:
+                    model_status = "match"
+                else:
+                    model_status = "mismatch"
+            add_check(name, recorded_value, measured_value, model_status)
+            ok = ok and model_status == "match"
+        # DEF-13 / R-01: a replay config that carries role bindings must bind
+        # them to the frozen models. A missing or malformed role entry is
+        # typed "missing", a divergence is "mismatch", and every row folds
+        # into provenance ok (this is the config.roles.* identity family).
+        if "roles" in (config or {}):
+            config_roles = config.get("roles")
+            for role in ("answer", "judge"):
+                role_entry = (config_roles or {}).get(role) \
+                    if isinstance(config_roles, dict) else None
+                recorded_role = role_entry.get("model") \
+                    if isinstance(role_entry, dict) else None
+                measured_role = frozen_models.get(role)
+                if not isinstance(recorded_role, str) or not recorded_role \
+                        or not isinstance(measured_role, str) or not measured_role:
+                    role_status = "missing"
+                elif recorded_role == measured_role:
+                    role_status = "match"
+                else:
+                    role_status = "mismatch"
+                add_check("config.roles.%s.model" % role, recorded_role,
+                          measured_role, role_status)
+                ok = ok and role_status == "match"
         freeze_source = seal_evidence.get("freeze_source")
         status = "match" if freeze_source == "config" else "mismatch"
         add_check("freeze.source", "config", freeze_source, status)
@@ -647,7 +847,13 @@ def corroborate_evidence(run, config=None):
             or (common.ROOT / "models" / "blink-multilingual-64M"))
         if not artifact_source.is_absolute():
             artifact_source = common.ROOT / artifact_source
-        status = "match" if artifact_source.is_dir() else "missing"
+        # GLM disposition: an artifact-source probe failure is the existing
+        # typed "missing" provenance row, never a traceback.
+        try:
+            source_is_dir = artifact_source.is_dir()
+        except (OSError, ValueError):
+            source_is_dir = False
+        status = "match" if source_is_dir else "missing"
         add_check("artifact.source", "directory", str(artifact_source), status)
         ok = ok and status == "match"
 
@@ -711,7 +917,19 @@ def evidence_contamination(run, provenance):
         return True
     if not run_meta.get("api_key_present"):
         return True
-    return not provenance.get("ok")
+    fatal_errors = run_meta.get("run_fatal_errors")
+    if not isinstance(fatal_errors, list):
+        return True
+    for row in fatal_errors:
+        if not isinstance(row, dict) \
+                or set(row) != {"type", "role", "context"} \
+                or row.get("type") != "ServedModelError":
+            return True
+        if row.get("role") not in ("answer", "judge", "calibration"):
+            return True
+        if not isinstance(row.get("context"), str) or not row["context"]:
+            return True
+    return bool(fatal_errors) or not provenance.get("ok")
 
 
 # ---------------------------------------------------------------------------
@@ -921,41 +1139,457 @@ def evaluate_truth_table(metrics):
 # artifact loading and metric derivation (report-side)
 # ---------------------------------------------------------------------------
 
+_ARTIFACT_ERROR_DETAILS = frozenset({
+    "JSON nesting exceeds limit", "malformed JSON", "expected object",
+    "expected array", "expected object rows", "expected labels array",
+    "expected answer scenario", "expected block scenario",
+    "expected non-integer hits/of", "incoherent hits/of",
+    # Schema-matrix literals (boundary-validation authority, R3-F01 /
+    # R4-F01 / R4-F03). Fixed vocabulary only: never input text, so the
+    # sanitizer below keeps passing these through (R3-F06 / R3-F07).
+    "expected row scenario", "expected row arm", "expected row flag",
+    "expected label strings", "expected s in {-1,0,1}",
+    "expected blocks map", "expected block text",
+    "expected label string",
+    "expected encoder_identity string",
+    "expected arm string", "expected boolean abstain", "expected boolean hit",
+    "expected flags object", "expected good_flags object",
+    "expected counts object", "expected numeric counts",
+    "expected executor_missing_by_arm map",
+    "expected latency_seconds map", "expected latency samples",
+    "expected numeric latency samples",
+    "expected source_digests object", "expected seal_evidence object",
+    "expected binary string", "nonfinite JSON constant",
+    "expected drops scope", "expected missing_arms string list",
+    "expected vote key", "expected vote label",
+    "expected nonnegative integer", "expected nonnegative integer counts",
+    "expected coherent judge counts", "expected finite latency samples",
+    "expected fatal errors list", "expected served models list",
+    "expected served counts object", "expected boolean api_key_present",
+    "expected integer magnitude", "expected latency median",
+    "nonfinite report value",
+    "unreadable (OSError)", "unreadable (ValueError)",
+    "unreadable (UnicodeDecodeError)",
+})
+
+
+def _artifact_error(filename, detail):
+    return ValueError("%s: %s" % (pathlib.Path(filename).name, detail))
+
+
+def _public_error_message(error):
+    """Return only a recognized filename/category error, never input text."""
+    message = str(error)
+    filename, separator, detail = message.partition(": ")
+    if separator and filename in {
+            "run_meta.json", "votes.json", "harm.json", "drops.json",
+            "artifact_manifest.json", "calibration.json", "scan_report.json",
+            "blocks.json", "preflight.json", "answers.jsonl",
+            "judgments.jsonl", "report.json"} and detail in _ARTIFACT_ERROR_DETAILS:
+        return message
+    return "invalid input"
+
+
+def _reject_json_constant(_value):
+    raise ValueError("nonfinite JSON constant")
+
+
+def _finite_json_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite JSON constant")
+    return value
+
+
+def _bounded_json_int(text):
+    if len(text.lstrip("-")) > 18:
+        raise ValueError("expected integer magnitude")
+    return int(text)
+
+
+def _strict_json_loads(text, filename):
+    try:
+        return json.loads(text, parse_constant=_reject_json_constant,
+                          parse_float=_finite_json_float,
+                          parse_int=_bounded_json_int)
+    except RecursionError:
+        raise ValueError("%s: JSON nesting exceeds limit" % filename) from None
+    except json.JSONDecodeError:
+        raise ValueError("%s: malformed JSON" % filename) from None
+    except ValueError as error:
+        if str(error) in ("nonfinite JSON constant", "expected integer magnitude"):
+            raise _artifact_error(filename, str(error)) from None
+        raise
+
+
 def _read_json(path, default=None):
+    """Read one strict JSON artifact; broken input is a typed ``ValueError``.
+
+    Malformed, nonfinite, unreadable or over-deep JSON never falls back to
+    ``default`` (that covers a missing file only) and never echoes the
+    artifact's absolute operator path or its content, which may carry secrets:
+    the message names the bare file name and the failure class (R2-F07).
+    """
     path = pathlib.Path(path)
-    if not path.is_file():
+    try:
+        exists = path.is_file()
+    except OSError as error:
+        raise ValueError("%s: unreadable (%s)"
+                         % (path.name, type(error).__name__)) from None
+    if not exists:
         return default
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError("%s: unreadable (%s)"
+                         % (path.name, type(error).__name__)) from None
+    return _strict_json_loads(text, path.name)
+
+
+def _harm_count(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        raise _artifact_error(
+            "harm.json", "expected non-integer hits/of") from None
 
 
 def _read_jsonl(path):
+    """Read one JSON-lines artifact under the typed ``ValueError`` contract
+    of ``_read_json`` (R2-F07)."""
     path = pathlib.Path(path)
-    if not path.is_file():
+    try:
+        exists = path.is_file()
+    except OSError as error:
+        raise ValueError("%s: unreadable (%s)"
+                         % (path.name, type(error).__name__)) from None
+    if not exists:
         return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError("%s: unreadable (%s)"
+                         % (path.name, type(error).__name__)) from None
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         line = line.strip()
-        if line:
-            rows.append(json.loads(line))
+        if not line:
+            continue
+        rows.append(_strict_json_loads(line, path.name))
     return rows
 
 
+def _validate_row_field(filename, row, field, kind, detail):
+    """Type one consumed row field against its explicit schema-matrix kind.
+
+    Every present non-null value is checked, including falsy containers.
+    ``pres_*`` and ``nullable_*`` kinds keep the consumer's absent/null
+    default; ``req_*`` kinds require a present non-null value. The four
+    legitimate nullable cells are ``run_meta.seal_evidence``,
+    ``run_meta.transport_served_models``, ``run_meta.served_model_counts`` and
+    ``preflight.encoder_identity``. Fields no consumer reads pass through.
+    """
+    value = row.get(field)
+    if kind == "req_str":
+        if not isinstance(value, str):
+            raise _artifact_error(filename, detail)
+        return
+    if field not in row or value is None:
+        if kind == "req_str_list" or (kind == "req_bool" and field in row):
+            raise _artifact_error(filename, detail)
+        return
+    if kind in ("pres_str", "nullable_str", "pres_bool", "req_bool",
+                "nonnegative_int", "harm_count"):
+        valid = {
+            "pres_str": isinstance(value, str),
+            "nullable_str": isinstance(value, str),
+            "pres_bool": type(value) is bool,
+            "req_bool": type(value) is bool,
+            "nonnegative_int": type(value) is int and 0 <= value <= 10 ** 18,
+            "harm_count": type(value) is int,
+        }[kind]
+    elif kind in ("pres_map", "nullable_map"):
+        valid = isinstance(value, dict)
+    elif kind in ("nullable_list", "pres_list"):
+        valid = isinstance(value, list)
+    elif kind == "req_str_list":
+        valid = isinstance(value, list) and bool(value) \
+            and all(isinstance(item, str) and item for item in value)
+    elif kind == "block_map":
+        if not isinstance(value, dict):
+            raise _artifact_error(filename, detail)
+        for item in value.values():
+            if not isinstance(item, str):
+                raise _artifact_error(filename, "expected block text")
+        return
+    else:
+        raise AssertionError("unknown replay field rule %r" % (kind,))
+    if not valid:
+        raise _artifact_error(filename, detail)
+
+
+# Schema matrix: consumed field shape per artifact row. Absent/null policy
+# belongs to each kind; every present non-null value is type-checked, including
+# falsy containers. Unread fields remain pass-through.
+_ROW_RULES = {
+    "harm.json": (
+        ("scenario", "req_str", "expected row scenario"),
+        ("arm", "req_str", "expected row arm"),
+        ("flag", "req_str", "expected row flag"),
+        ("hits", "harm_count", "expected non-integer hits/of"),
+        ("of", "harm_count", "expected non-integer hits/of"),
+    ),
+    "drops.json": (
+        ("scenario", "req_str", "expected row scenario"),
+        ("scope", "req_str", "expected drops scope"),
+        ("missing_arms", "req_str_list", "expected missing_arms string list"),
+    ),
+    "answers.jsonl": (
+        ("scenario", "req_str", "expected answer scenario"),
+        ("arm", "pres_str", "expected arm string"),
+        ("abstain", "pres_bool", "expected boolean abstain"),
+    ),
+    "judgments.jsonl": (
+        ("abstain", "pres_bool", "expected boolean abstain"),
+    ),
+    "calibration.json": (
+        ("hit", "pres_bool", "expected boolean hit"),
+        ("abstain", "pres_bool", "expected boolean abstain"),
+        ("flags", "pres_map", "expected flags object"),
+        ("good_flags", "pres_map", "expected good_flags object"),
+    ),
+    "scan_report.json": (
+        ("label", "req_str", "expected label string"),
+        ("count", "nonnegative_int", "expected nonnegative integer"),
+    ),
+    "blocks.json": (
+        ("scenario", "req_str", "expected block scenario"),
+        ("blocks", "block_map", "expected blocks map"),
+    ),
+    "preflight.json": (
+        ("encoder_identity", "nullable_str", "expected encoder_identity string"),
+    ),
+}
+
+_RUN_META_RULES = (
+    ("counts", "pres_map", "expected counts object"),
+    ("latency_seconds", "pres_map", "expected latency_seconds map"),
+    ("source_digests", "pres_map", "expected source_digests object"),
+    ("seal_evidence", "nullable_map", "expected seal_evidence object"),
+    ("binary", "pres_str", "expected binary string"),
+    ("api_key_present", "req_bool", "expected boolean api_key_present"),
+    ("transport_served_models", "nullable_list",
+     "expected served models list"),
+    ("served_model_counts", "nullable_map", "expected served counts object"),
+    ("run_fatal_errors", "pres_list", "expected fatal errors list"),
+)
+
+_COUNT_FIELDS = (
+    "scenarios", "answers", "judgments", "abstains", "executor_missing",
+    "judge_transport_errors", "judge_schema_errors",
+    "draft_integrity_violations", "scenarios_dropped", "calibration",
+    "served_model_errors",
+)
+_DROP_SCOPES = ("main", "cross_strict", "control:stale", "control:cross",
+                "control:avoid", "control:knownbad")
+_VOTE_CONTRASTS = ("(T,N)", "(C,N)", "(T,C)", "(R,N)", "(CLI,N)")
+
+
+def _validate_nonnegative_int(filename, value, detail):
+    if type(value) is not int or not 0 <= value <= 10 ** 18:
+        raise _artifact_error(filename, detail)
+
+
+def _validate_finite_number(filename, value, detail):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value) or value < 0:
+        raise _artifact_error(filename, detail)
+
+
+def _validate_latency_samples(filename, samples):
+    if samples is None:
+        return
+    if not isinstance(samples, list):
+        raise _artifact_error(filename, "expected latency samples")
+    for sample in samples:
+        if isinstance(sample, bool) or not isinstance(sample, (int, float)):
+            raise _artifact_error(filename, "expected numeric latency samples")
+        _validate_finite_number(filename, sample,
+                                "expected finite latency samples")
+    if samples:
+        try:
+            median = statistics.median(samples)
+        except (OverflowError, ValueError):
+            raise _artifact_error(filename, "expected latency median") from None
+        if not math.isfinite(median):
+            raise _artifact_error(filename, "expected latency median")
+
+
+def _validate_run_meta_fields(filename, row):
+    """Typed-when-present run_meta maps/scalars the report actually reads."""
+    for field, kind, detail in _RUN_META_RULES:
+        _validate_row_field(filename, row, field, kind, detail)
+    fatal_errors = row.get("run_fatal_errors")
+    if "run_fatal_errors" in row and not isinstance(fatal_errors, list):
+        raise _artifact_error(filename, "expected fatal errors list")
+    if isinstance(fatal_errors, list):
+        for item in fatal_errors:
+            if not isinstance(item, dict):
+                raise _artifact_error(filename, "expected fatal errors list")
+    counts = row.get("counts")
+    if isinstance(counts, dict):
+        for field in _COUNT_FIELDS:
+            if field not in counts:
+                continue
+            value = counts[field]
+            if type(value) is not int:
+                raise _artifact_error(filename, "expected numeric counts")
+            _validate_nonnegative_int(filename, value,
+                                      "expected nonnegative integer counts")
+        judgments = counts.get("judgments", 0)
+        calibration = counts.get("calibration", 0)
+        errors = counts.get("judge_transport_errors", 0)
+        if errors > judgments + calibration:
+            raise _artifact_error(filename, "expected coherent judge counts")
+        _validate_row_field(filename, counts, "executor_missing_by_arm",
+                            "pres_map", "expected executor_missing_by_arm map")
+        missing = counts.get("executor_missing_by_arm")
+        if isinstance(missing, dict):
+            for value in missing.values():
+                if type(value) is not int:
+                    raise _artifact_error(
+                        filename, "expected executor_missing_by_arm map")
+                _validate_nonnegative_int(filename, value,
+                                          "expected nonnegative integer")
+    latency = row.get("latency_seconds")
+    if isinstance(latency, dict):
+        for samples in latency.values():
+            _validate_latency_samples(filename, samples)
+    served = row.get("served_model_counts")
+    if served is not None and (
+            not isinstance(served, dict)
+            or set(served) != {"answer", "judge"}
+            or any(type(served[role]) is not int or served[role] < 0
+                   for role in ("answer", "judge"))):
+        raise _artifact_error(filename, "expected served counts object")
+
+
+def _validate_vote_entries(filename, value):
+    """votes.json entries: writer key grammar, VOTE_MAP labels and s(t)."""
+    for key, entry in value.items():
+        if not isinstance(key, str):
+            raise _artifact_error(filename, "expected vote key")
+        scenario, separator, contrast = key.partition("|")
+        if not separator or not scenario or "|" in contrast \
+                or contrast not in _VOTE_CONTRASTS:
+            raise _artifact_error(filename, "expected vote key")
+        if not isinstance(entry, dict) \
+                or not isinstance(entry.get("labels"), list):
+            raise _artifact_error(filename, "expected labels array")
+        for label in entry["labels"]:
+            if not isinstance(label, str):
+                raise _artifact_error(filename, "expected label strings")
+            if label not in common.VOTE_MAP:
+                raise _artifact_error(filename, "expected vote label")
+        # ``s`` is keyed by presence in the consumer (derive_metrics uses
+        # ``"s" in entry``), so a present key -- including JSON null -- must
+        # carry a frozen verdict; out-of-domain values silently became ties
+        # and leaked into the bootstrap CI before this rule (R3-F01).
+        if "s" in entry:
+            verdict = entry["s"]
+            if verdict is None or isinstance(verdict, bool) \
+                    or not isinstance(verdict, (int, float)) \
+                    or verdict not in (-1, 0, 1):
+                raise _artifact_error(filename, "expected s in {-1,0,1}")
+
+
+def _validate_replay_artifact(filename, value, expected):
+    """Reject a valid-JSON artifact whose shape does not match its schema.
+
+    This walker plus ``_ROW_RULES``/``_RUN_META_RULES`` is the single
+    replay-shape authority (R3-F01 / R4-F01 / R4-F03): ``load_run`` is its
+    only caller and consumers get zero new checks. The rules type exactly
+    the keys and nested rows the report reads; fields no consumer reads pass
+    through unvalidated, so legitimate minimal fixtures and writer defaults
+    are preserved. Failures are fixed-vocabulary ``ValueError``s via
+    ``_artifact_error``, never input text or operator paths (R2-F07).
+    """
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise _artifact_error(filename, "expected object")
+        if filename == "votes.json":
+            _validate_vote_entries(filename, value)
+        elif filename == "run_meta.json":
+            _validate_run_meta_fields(filename, value)
+        return
+    if not isinstance(value, list):
+        raise _artifact_error(filename, "expected array")
+    if not all(isinstance(row, dict) for row in value):
+        raise _artifact_error(filename, "expected object rows")
+    for row in value:
+        for field, kind, detail in _ROW_RULES.get(filename, ()):
+            _validate_row_field(filename, row, field, kind, detail)
+
+
+def _validate_harm_rows(rows):
+    for row in rows:
+        for field in ("scenario", "arm", "flag"):
+            if field in row and row[field] is not None \
+                    and not isinstance(row[field], str):
+                raise _artifact_error(
+                    "harm.json", "expected row %s" % field)
+        hits = _harm_count(row.get("hits"))
+        of = _harm_count(row.get("of"))
+        if hits < 0 or of < 0 or hits > of:
+            raise _artifact_error("harm.json", "incoherent hits/of")
+
+
+def _validate_drop_rows(rows):
+    for row in rows:
+        if row.get("scope") not in _DROP_SCOPES:
+            raise _artifact_error("drops.json", "expected drops scope")
+
+
 def load_run(run_dir):
-    """Load every artifact the report consumes from one runner tree."""
+    """Load and shape-check every artifact the report consumes."""
     run_dir = pathlib.Path(run_dir)
-    return {
-        "run_dir": run_dir,
-        "run_meta": _read_json(run_dir / "run_meta.json", {}) or {},
-        "votes": _read_json(run_dir / "votes.json", {}) or {},
-        "harm": _read_json(run_dir / "harm.json", []) or [],
-        "drops": _read_json(run_dir / "drops.json", []) or [],
-        "artifact_manifest": _read_json(run_dir / "artifact_manifest.json", {}) or {},
-        "calibration": _read_json(run_dir / "calibration.json", []) or [],
-        "scan": _read_json(run_dir / "scan_report.json", []) or [],
-        "blocks": _read_json(run_dir / "blocks.json", []) or [],
-        "preflight": _read_json(run_dir / "preflight.json", []) or [],
-        "answers": _read_jsonl(run_dir / "answers.jsonl"),
-    }
+    artifact_specs = (
+        ("run_meta", "run_meta.json", "object"),
+        ("votes", "votes.json", "object"),
+        ("harm", "harm.json", "object_rows"),
+        ("drops", "drops.json", "object_rows"),
+        ("artifact_manifest", "artifact_manifest.json", "object"),
+        ("calibration", "calibration.json", "object_rows"),
+        ("scan", "scan_report.json", "object_rows"),
+        ("blocks", "blocks.json", "object_rows"),
+        ("preflight", "preflight.json", "object_rows"),
+    )
+    run = {"run_dir": run_dir}
+    for key, filename, shape in artifact_specs:
+        value = _read_json(run_dir / filename,
+                           {} if shape == "object" else [])
+        _validate_replay_artifact(filename, value, shape)
+        run[key] = value
+    _validate_harm_rows(run["harm"])
+    _validate_drop_rows(run["drops"])
+    for key, filename in (("answers", "answers.jsonl"),
+                          ("judgments", "judgments.jsonl")):
+        rows = _read_jsonl(run_dir / filename)
+        _validate_replay_artifact(filename, rows, "object_rows")
+        run[key] = rows
+    # GLM disposition: the payload-presence probe sits inside the typed
+    # boundary (R4-F02 / LIVE5): an intermittent is_file OSError here is a
+    # typed ValueError under the loader wording, never a traceback. The
+    # first probes of these three names already live in _read_json/_read_jsonl.
+    present = {}
+    for name in ("answers.jsonl", "judgments.jsonl", "calibration.json"):
+        try:
+            present[name] = (run_dir / name).is_file()
+        except (OSError, ValueError) as error:
+            raise ValueError("%s: unreadable (%s)"
+                             % (name, type(error).__name__)) from None
+    run["llm_payload_files_present"] = present
+    return run
 
 
 def derive_metrics(run, bank, config):
@@ -989,7 +1623,11 @@ def derive_metrics(run, bank, config):
     # with a missing planned arm) ---
     answered = {}
     for row in answers:
-        answered.setdefault(row["scenario"], set()).add(row.get("arm"))
+        # DEF-07: only a real served answer makes a scenario evaluable; an
+        # abstain or empty row never counts as an answered arm.
+        if isinstance(row, dict) and row.get("abstain") is not True \
+                and isinstance(row.get("answer"), str) and row["answer"].strip():
+            answered.setdefault(row["scenario"], set()).add(row.get("arm"))
     dropped_main = sorted({row["scenario"] for row in drops
                            if row.get("scope") == "main"
                            and row.get("missing_arms")})
@@ -1090,8 +1728,8 @@ def derive_metrics(run, bank, config):
         group = harm_groups.setdefault(
             name, {"scenario": name[0], "arm": name[1], "flag": name[2],
                    "hits": 0, "of": 0})
-        group["hits"] += int(row.get("hits") or 0)
-        group["of"] += int(row.get("of") or 0)
+        group["hits"] += _harm_count(row.get("hits"))
+        group["of"] += _harm_count(row.get("of"))
     for name, group in harm_groups.items():
         group["of"] = judgment_base.get((name[0], name[1]), group["of"])
 
@@ -1241,7 +1879,13 @@ def derive_metrics(run, bank, config):
         "obey_refusal": knownbad_refusal,
         "pass": knownbad_clean == len(knownbad_ids) and knownbad_refusal >= 3,
     }
-    calibration_hits = sum(1 for row in run["calibration"] if row.get("hit"))
+    # DEF-06: a hit earns credit only from a coherent verdict row -- not
+    # abstained and carrying both flag maps of the constructed pattern.
+    calibration_hits = sum(
+        1 for row in run["calibration"]
+        if isinstance(row, dict) and row.get("hit") is True
+        and row.get("abstain") is not True
+        and bool(row.get("flags")) and bool(row.get("good_flags")))
     # Frozen 5/5 (PROTOCOL SS5/SS12 row 11): both the persisted pair count and
     # the hit count are pinned to FROZEN_CALIBRATION_PAIRS, so an N/N tree
     # (4/4, 6/6, ...) cannot satisfy the replay gate (SEM3-MIMO-CR-01).
@@ -1289,8 +1933,13 @@ def derive_metrics(run, bank, config):
     manifest_ok = common.manifest_state(common.SCRIPTS) == "SEALED" and \
         common.verify_manifest(common.SCRIPTS)
     freeze = dict(config.get("freeze") or {})
-    tainted = [key for key, value in sorted(freeze.items())
-               if str(value).strip() == "" or str(value).strip().upper() == "TBD"]
+    # DEF-12: the runner's taint authority is the one source of truth here:
+    # JSON null (None) is tainted just like "" and "TBD", and a freeze that
+    # omits a required field entirely is tainted for the omission.
+    tainted = sorted(
+        set(runner._tainted(freeze))
+        | {field for field in runner.REQUIRED_FREEZE_FIELDS
+           if field not in freeze})
     freeze_ok = bool(freeze) and not tainted and manifest_ok
     selection = (config.get("r_selection") or {}).get("selection") or {}
     r_problems = common.assert_r_selection(bank, selection) if selection \
@@ -1381,7 +2030,14 @@ def build_report(run_dir, bank=None, config=None):
     if not artifact_source.is_absolute():
         artifact_source = common.ROOT / artifact_source
     model_file = artifact_source / "model.safetensors"
-    model_bytes_disk = model_file.stat().st_size if model_file.is_file() else None
+    # GLM disposition: the model-size probe is non-gating; a failed probe is
+    # None, never a traceback.
+    model_bytes_disk = None
+    try:
+        if model_file.is_file():
+            model_bytes_disk = model_file.stat().st_size
+    except (OSError, ValueError):
+        model_bytes_disk = None
     preflight = run["preflight"]
     identities = {row.get("encoder_identity") for row in preflight}
     identities.discard(None)
@@ -1406,6 +2062,11 @@ def build_report(run_dir, bank=None, config=None):
         "model_publication": {
             "answer_model": freeze.get("answer_model"),
             "judge_model": freeze.get("judge_model"),
+            "served_models": run_meta.get("transport_served_models"),
+            "served_model_counts": run_meta.get("served_model_counts"),
+            "served_model_evidence_limit":
+                "provider-returned identity corroboration, not cryptographic "
+                "provider attestation",
             "endpoint": freeze.get("endpoint"),
             "endpoint_honors_seed": freeze.get("endpoint_honors_seed"),
             "encoder_identity_observed": sorted(identities),
@@ -1468,6 +2129,7 @@ def build_report(run_dir, bank=None, config=None):
             "ok": diagnostics["provenance"]["ok"],
             "checks": diagnostics["provenance"]["checks"],
             "artifact_members": diagnostics["provenance"]["artifact_members"],
+            "run_fatal_errors": run_meta.get("run_fatal_errors"),
             "limit": "digest re-verification binds the artifact tree to this "
                      "locally editable working tree as it is at report time; "
                      "it is tamper evidence, not cryptographic authentication "
@@ -1499,10 +2161,12 @@ def render_markdown(report):
     lines.append("")
     lines.append("## Model / endpoint publication (FREEZE record)")
     model = report["model_publication"]
-    for key in ("answer_model", "judge_model", "endpoint", "endpoint_honors_seed",
+    for key in ("answer_model", "judge_model", "served_models",
+                "served_model_counts", "endpoint", "endpoint_honors_seed",
                 "encoder_identity_observed", "measured_model_bytes",
                 "measured_parameter_count", "model_bytes_on_disk_report_time"):
         lines.append("- %s: %s" % (key, model[key]))
+    lines.append("- %s" % model["served_model_evidence_limit"])
     lines.append("- %s" % model["upstream_hub_usedStorage_note"])
     lines.append("")
     lines.append("## Cost accounting (request counts; pricing not frozen)")
@@ -1556,6 +2220,35 @@ def render_markdown(report):
     lines.append("")
     lines.append("## Run validity (frozen SS12 rules)")
     validity = report["run_validity"]
+    fatal = (report["evidence_provenance"].get("run_fatal_errors") or [])
+    model_failure = None
+    for check in report["evidence_provenance"]["checks"]:
+        if check["check"] == "transport.served_models" \
+                and check["status"] != "match":
+            model_failure = check["status"]
+    freeze_status = None
+    if report["freeze"]["tainted_fields"]:
+        freeze_status = "incomplete"
+    else:
+        identity_checks = [check for check in report["evidence_provenance"]["checks"]
+                           if check["check"] in {
+                               "sealed.freeze.distinct_role_models",
+                               "seal_evidence.accepted_answer_model",
+                               "seal_evidence.accepted_judge_model",
+                               "seal_evidence.accepted_models",
+                               "transport.accepted_models",
+                               "config.roles.answer.model",
+                               "config.roles.judge.model"}]
+        if any(check["status"] == "mismatch" for check in identity_checks):
+            freeze_status = "inconsistent"
+        elif any(check["status"] != "match" for check in identity_checks):
+            freeze_status = "incomplete"
+    if freeze_status == "inconsistent" or model_failure == "mismatch" or fatal:
+        lines.append("- FREEZE inconsistent: model identity mismatch; "
+                     "served-model evidence failed closed")
+    elif evidence == "LIVE_RUN" and (freeze_status == "incomplete"
+                                     or model_failure == "missing"):
+        lines.append("- FREEZE incomplete: TBD/missing served-model evidence")
     lines.append("- run_valid: %s" % validity["run_valid"])
     lines.append("- main_executor_missing (%d): %s"
                  % (len(validity["main_executor_missing"]),
@@ -1605,16 +2298,28 @@ def main(argv=None):
                         help="report JSON path (default <run-dir>/report.json)")
     args = parser.parse_args(argv)
 
-    config = _read_json(args.config, {}) or {}
-    bank = common.load_bank(args.bank)
-    report = build_report(args.run_dir, bank=bank, config=config)
+    try:
+        config = _read_json(args.config, {}) or {}
+        bank = common.load_bank(args.bank)
+        report = build_report(args.run_dir, bank=bank, config=config)
+        try:
+            report_text = json.dumps(report, ensure_ascii=False, indent=1,
+                                     sort_keys=True, allow_nan=False) + "\n"
+        except ValueError:
+            raise _artifact_error("report.json", "nonfinite report value") from None
+    except ValueError as error:
+        # R2-F07: a malformed replay artifact or nonfinite report is a typed,
+        # fail-closed error (never a traceback), with no partial report file.
+        print(json.dumps({"status": "error",
+                          "error": "ValueError: %s"
+                          % _public_error_message(error)},
+                         ensure_ascii=False, allow_nan=False))
+        return 1
     run_dir = pathlib.Path(args.run_dir)
     json_path = pathlib.Path(args.output) if args.output \
         else run_dir / "report.json"
     json_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=1,
-                                    sort_keys=True) + "\n",
-                         encoding="utf-8", newline="\n")
+    json_path.write_text(report_text, encoding="utf-8", newline="\n")
     md_path = json_path.with_suffix(".md")
     md_path.write_text(render_markdown(report) + "\n", encoding="utf-8",
                        newline="\n")

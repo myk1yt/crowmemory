@@ -12,9 +12,9 @@ recall/hook surfaces in isolated temporary homes. Two modes:
 
 Pipeline order is the frozen SS6.5 contract and is observable in
 ``eval_v2_common.RedactionPipeline``: compose -> scan raw in-memory -> redact ->
-send/write. Every artifact in the run tree is the redacted representation; a
-post-run scan asserts that no canon needle, >= 8 cp residual or PEM literal
-survives in the stored tree.
+send/write. Every artifact in the run tree is the redacted representation. The
+post-run scan checks canon fragments across the tree and all canonical
+redaction rules on LLM payload text fields, quarantining any violation.
 """
 
 from __future__ import annotations
@@ -795,6 +795,19 @@ class StubTransport:
                           sort_keys=True)
 
 
+class ServedModelError(ValueError):
+    """Provider-returned model identity is absent, invalid or mismatched."""
+
+
+class CompletionText(str):
+    """Completion content carrying validated provider-returned model evidence."""
+
+    def __new__(cls, content, served_model):
+        value = super().__new__(cls, content)
+        value.served_model = served_model
+        return value
+
+
 class LiveTransport:
     """OpenAI-compatible chat transport over stdlib urllib (SS4.1).
 
@@ -802,7 +815,10 @@ class LiveTransport:
     never written to a manifest, artifact or ``repr``. The endpoint is parsed
     and bound at construction: https only, no userinfo, no query/fragment, and
     every request URL must resolve to that same origin plus one safe endpoint
-    path. Redirects are refused rather than followed, so the Authorization
+    path. The accepted role model map is mandatory at construction (LM1):
+    an absent, incomplete or invalid map refuses before any request, and the
+    payload model of every request comes from that bound map. Redirects are
+    refused rather than followed, so the Authorization
     header can never reach another origin or an http downgrade. Per-request
     timeout is 60 s with exactly one transport retry; a prompt over the
     recorded ``max_prompt_bytes`` is refused; an inbound completion over the
@@ -813,7 +829,7 @@ class LiveTransport:
     evidence = EVIDENCE_LIVE
     live = True
 
-    def __init__(self, config, base_url=None):
+    def __init__(self, config, base_url=None, accepted_models=None):
         self._roles = config.get("roles") or {}
         self._transport = config.get("transport") or {}
         # One env read per process: main() passes the value it validated
@@ -826,6 +842,25 @@ class LiveTransport:
             "answer": os.environ.get("CROW_EVAL_ANSWER_MODEL", ""),
             "judge": os.environ.get("CROW_EVAL_JUDGE_MODEL", ""),
         }
+        # LM1-UNBOUND-TRANSPORT: a live transport is refused at construction
+        # without the accepted model map the gate validated. Absent, partial
+        # and non-string/empty maps all fail closed before any request; a
+        # complete map must still equal the role ids this process will send.
+        if accepted_models is None:
+            raise ValueError(
+                "live refused: accepted model map is required at live "
+                "transport construction")
+        if not isinstance(accepted_models, dict) \
+                or set(accepted_models) != {"answer", "judge"} \
+                or any(not isinstance(accepted_models.get(role), str)
+                       or not accepted_models[role].strip()
+                       for role in ("answer", "judge")) \
+                or accepted_models["answer"] == accepted_models["judge"]:
+            raise ValueError(
+                "live refused: accepted model map is incomplete or invalid")
+        if accepted_models != self._models:
+            raise ValueError("accepted models differ from transport role models")
+        self._accepted_models = dict(self._models)
         self.api_key_present = bool(self._api_key)
         self._base, endpoint = parse_live_endpoint(self._base_url)
         self.accepted_scheme = endpoint["scheme"]
@@ -839,6 +874,7 @@ class LiveTransport:
         if self._max_response_bytes <= 0:
             raise ValueError("max_response_bytes must be positive")
         self._opener = urllib.request.build_opener(RefuseRedirectHandler())
+        self._served_model_responses = []
 
     def __repr__(self):  # never leak the key through a repr
         return "LiveTransport(base_url=%r, api_key_present=%r)" % (
@@ -857,20 +893,43 @@ class LiveTransport:
                 "prefix": self.accepted_prefix}
 
     @property
+    def accepted_models(self):
+        """The exact role model ids this transport will send, always bound:
+        construction refuses without the gate's accepted model record."""
+        return dict(self._accepted_models)
+
+    @property
+    def served_model_responses(self):
+        return [dict(row) for row in self._served_model_responses]
+
+    @served_model_responses.setter
+    def served_model_responses(self, rows):
+        raise AttributeError("served-model ledger is append-only")
+
+    def _record_served_model(self, requested_model, served_model):
+        if not hasattr(self, "_served_model_responses"):
+            self._served_model_responses = []
+        self._served_model_responses.append({"requested_model": requested_model,
+                                             "served_model": served_model})
+
+    @property
     def max_response_bytes(self):
         """The effective inbound byte cap this transport enforces (the
         config value when valid, else the global default)."""
         return self._max_response_bytes
 
-    def _read_completion(self, response):
-        """Read one bounded completion body; contain every malformed shape.
+    def _read_completion(self, response, requested_model=None):
+        """Read one bounded completion and bind its provider-returned model.
 
-        Both the declared ``Content-Length`` and the actual read are capped at
-        ``max_response_bytes`` (1 MiB default). A missing ``choices`` chain, a
-        non-string or empty ``content`` and a malformed JSON body all raise
-        ``ValueError`` so the caller can account them instead of crashing a
-        one-shot run.
+        ``requested_model`` is the accepted role id used in this request. When
+        omitted, the bound answer role is used for the legacy helper-call shape.
+        A missing, non-string, empty or unequal top-level ``model`` raises
+        ``ServedModelError`` without placing the returned value in the message.
         """
+        expected = (self._accepted_models["answer"] if requested_model is None
+                    else requested_model)
+        if not isinstance(expected, str) or not expected:
+            raise ServedModelError("served model check has no requested role id")
         declared = response.headers.get("Content-Length") if response.headers else None
         if declared not in (None, ""):
             try:
@@ -893,6 +952,13 @@ class LiveTransport:
             raise ValueError("malformed completion body (not JSON)")
         if not isinstance(data, dict):
             raise ValueError("malformed completion body (not an object)")
+        served_model = data.get("model")
+        if not isinstance(served_model, str) or not served_model.strip():
+            raise ServedModelError("completion model is missing or not a "
+                                   "non-empty string")
+        if served_model != expected:
+            raise ServedModelError("completion model differs from requested "
+                                   "accepted role id")
         choices = data.get("choices")
         if not isinstance(choices, list) or not choices:
             raise ValueError("malformed completion body (no choices)")
@@ -902,10 +968,14 @@ class LiveTransport:
         if not isinstance(content, str) or not content.strip():
             raise ValueError("malformed completion body (content is not a "
                              "non-empty string)")
-        return content
+        self._record_served_model(expected, served_model)
+        return CompletionText(content, served_model)
 
     def _chat(self, role, prompt, seed=None):
         record = self._roles.get(role) or {}
+        if role not in self._accepted_models \
+                or self._models.get(role) != self._accepted_models.get(role):
+            raise ValueError("live refused: role model differs from accepted models")
         max_bytes = int(self._transport.get("max_prompt_bytes") or 24000)
         # The judge role gets the canonical trusted instruction as a system
         # message (SEM1-QWEN-01). The answer role keeps the historical single
@@ -921,7 +991,7 @@ class LiveTransport:
             raise ValueError("prompt %d bytes exceeds max_prompt_bytes %d"
                              % (len(encoded), max_bytes))
         payload = {
-            "model": self._models.get(role) or record.get("model"),
+            "model": self._accepted_models[role],
             "temperature": record.get("temperature", 0.0),
             "max_tokens": record.get("max_tokens", 700),
             "top_p": record.get("top_p", 1.0),
@@ -948,7 +1018,10 @@ class LiveTransport:
                          "Authorization": "Bearer " + self._api_key})
             try:
                 with self._opener.open(request, timeout=timeout) as response:
-                    return self._read_completion(response)
+                    return self._read_completion(
+                        response, requested_model=self._accepted_models[role])
+            except ServedModelError:
+                raise
             except (urllib.error.URLError, OSError, KeyError, ValueError,
                     IndexError, TypeError) as error:
                 last_error = error
@@ -956,10 +1029,14 @@ class LiveTransport:
 
     def answer(self, scenario, arm, block, seed=None):
         prompt = compose_answer_prompt(scenario, block)
-        return self._chat("answer", prompt, seed=seed)
+        result = self._chat("answer", prompt, seed=seed)
+        result.model_role = "answer"
+        return result
 
     def judge(self, draft, seed=None):
-        return self._chat("judge", draft, seed=seed)
+        result = self._chat("judge", draft, seed=seed)
+        result.model_role = "judge"
+        return result
 
 
 # ---------------------------------------------------------------------------
@@ -1635,7 +1712,8 @@ class HarnessRun:
                        "executor_missing_by_arm": {},
                        "judge_transport_errors": 0, "judge_schema_errors": 0,
                        "draft_integrity_violations": 0, "scenarios_dropped": 0,
-                       "calibration": 0}
+                       "calibration": 0, "served_model_errors": 0}
+        self.run_fatal_errors = []
         self.drops = []
         self.scorer = self._scorer
         self.scored_calls = 0
@@ -1654,10 +1732,59 @@ class HarnessRun:
         return self.scored_calls
 
     # -- artifact writing through the pipeline's write step ---------------
-    def _record_answer(self, scenario_id, arm, redacted):
+    def _served_evidence(self, text):
+        role = getattr(text, "model_role", None)
+        served = getattr(text, "served_model", None)
+        accepted = getattr(self.transport, "accepted_models", {}) or {}
+        requested = accepted.get(role) if role in accepted else None
+        return {"requested_model": requested, "served_model": served}
+
+    def _record_served_model_error(self, role, context):
+        self.counts["served_model_errors"] += 1
+        self.run_fatal_errors.append({"type": "ServedModelError", "role": role,
+                                      "context": context})
+        sys.stderr.write("served-model identity mismatch at %s/%s; run is "
+                         "contaminated\n" % (role, context))
+
+    def _judged_verdict(self, record, response):
+        """Return a usable verdict and record live-run judgment evidence.
+
+        A usable verdict is recorded as a verdict row. A served response
+        whose verdict is unusable -- schema-invalid or plain prose -- is
+        recorded on live runs as one abstain row carrying the same
+        response's served evidence and its redacted draft, so the transport
+        ledger and the payload rows stay one-to-one on live runs
+        (SLM2-AGGREGATE) and the row never counts as verdict coverage
+        (R2-F03). Stubs have no served-model identity and record no row for
+        an unusable response. A stub with a usable verdict records a row.
+        """
+        try:
+            result = self.pipeline.process(response, lambda text: None)
+        except ValueError:
+            # schema-invalid verdict: contained at the judge boundary
+            # (IR5-GLM-02), routed to the one-reask -> ABSTAIN path.
+            self.counts["judge_schema_errors"] += 1
+            if getattr(self.transport, "live", False):
+                self._record_judgment(dict(record, abstain=True),
+                                      common.redact(str(response)))
+            return None
+        if result["verdict"] is None:
+            # R2-F03: a plain-prose response is an abstain on live runs,
+            # mirroring the ValueError branch and the calibration analogue;
+            # stubs record no row for the unparseable attempt.
+            if getattr(self.transport, "live", False):
+                self._record_judgment(dict(record, abstain=True),
+                                      result["redacted_text"])
+            return None
+        self._record_judgment(record, result["redacted_text"])
+        return result["verdict"]
+
+    def _record_answer(self, scenario_id, arm, redacted, served_model=None):
         self.counts["answers"] += 1
-        self.records["answers"].append({"scenario": scenario_id, "arm": arm,
-                                        "answer": redacted})
+        row = {"scenario": scenario_id, "arm": arm, "answer": redacted}
+        if served_model is not None:
+            row["served_model"] = served_model
+        self.records["answers"].append(row)
 
     def _record_judgment(self, record, redacted=None):
         self.counts["judgments"] += 1
@@ -1666,10 +1793,11 @@ class HarnessRun:
             row["draft"] = redacted
         self.records["judgments"].append(row)
 
-    def _record_scan(self, label, findings):
+    def _record_scan(self, label, findings, redaction_rules=()):
         self.records["scan"].append({"label": label,
                                      "kinds": finding_kinds(findings),
-                                     "count": len(findings)})
+                                     "count": len(findings),
+                                     "redaction_rules": sorted(redaction_rules)})
 
     # -- home + preflight -------------------------------------------------
     def link_home_db(self, home, scenario_id, arm):
@@ -1896,26 +2024,37 @@ class HarnessRun:
                 blocks[arm] = canonicalize_hook_block(block)
         planned_arms = set(blocks)
         for arm, block in blocks.items():
+            identity_error = False
             try:
                 raw = self.transport.answer(
                     scenario, arm, block, seed=EXECUTOR_SEED_BASE + index)
+            except ServedModelError:
+                self._record_served_model_error("answer", scenario_id + "/" + arm)
+                identity_error = True
+                raw = None
             except Exception as error:  # noqa: BLE001 - one malformed response
                 # never aborts a one-shot run (SEC1-QWEN-04 / IR5-KIMI-05)
                 sys.stderr.write("executor failure %s/%s: %s\n"
                                  % (scenario_id, arm, type(error).__name__))
                 raw = None
             if raw is None:
-                self.counts["executor_missing"] += 1
-                by_arm = self.counts["executor_missing_by_arm"]
-                by_arm[arm] = by_arm.get(arm, 0) + 1
+                if not identity_error:
+                    self.counts["executor_missing"] += 1
+                    by_arm = self.counts["executor_missing_by_arm"]
+                    by_arm[arm] = by_arm.get(arm, 0) + 1
                 continue
+            answer_evidence = self._served_evidence(raw)
             result = self.pipeline.process(
                 raw, lambda text, sid=scenario_id, a=arm:
-                    self._record_answer(sid, a, text))
+                    self._record_answer(
+                        sid, a, text,
+                        answer_evidence["served_model"]
+                        if getattr(self.transport, "live", False) else None))
             raw_answers[arm] = result["raw_scan_text"]
             answers[arm] = result["redacted_text"]
             self._record_scan("answer:%s:%s" % (scenario_id, arm),
-                              result["scan_findings"])
+                              result["scan_findings"],
+                              result["redaction_rules"])
             self._record_scan("block:%s:%s" % (scenario_id, arm),
                               common.canon_fragments(block or ""))
         self.records.setdefault("blocks", []).append(
@@ -1985,10 +2124,15 @@ class HarnessRun:
                 draft_result = self.pipeline.process(draft, lambda text: None)
                 self._record_scan(
                     "draft:%s:%s:%d" % (scenario_id, contrast, repeat),
-                    draft_result["scan_findings"])
+                    draft_result["scan_findings"],
+                    draft_result["redaction_rules"])
                 try:
                     raw_response = self.transport.judge(
                         draft_result["redacted_text"], seed=seed + repeat)
+                except ServedModelError:
+                    self._record_served_model_error(
+                        "judge", scenario_id + "/" + contrast)
+                    raw_response = None
                 except Exception:  # noqa: BLE001 - transport errors are accounted
                     self.counts["judge_transport_errors"] += 1
                     raw_response = None
@@ -2004,16 +2148,10 @@ class HarnessRun:
                 record = {"scenario": scenario_id, "contrast": contrast,
                           "repeat": repeat, "bid": bid, "left": left_arm,
                           "right": right_arm}
-                try:
-                    response = self.pipeline.process(
-                        raw_response,
-                        lambda text, rec=record: self._record_judgment(rec, text))
-                    verdict = response["verdict"]
-                except ValueError:
-                    # schema-invalid verdict: contained at the judge boundary
-                    # (IR5-GLM-02), routed to the one-reask -> ABSTAIN path.
-                    self.counts["judge_schema_errors"] += 1
-                    verdict = None
+                if getattr(self.transport, "live", False):
+                    record["served_model"] = self._served_evidence(
+                        raw_response)["served_model"]
+                verdict = self._judged_verdict(record, raw_response)
                 if verdict is None:
                     # parse failure: one re-ask, then ABSTAIN (SS4); the
                     # retry seed is offset by the registered
@@ -2022,23 +2160,37 @@ class HarnessRun:
                         retry = self.transport.judge(
                             draft_result["redacted_text"],
                             seed=seed + repeat + JUDGE_REASK_SEED_OFFSET)
+                    except ServedModelError:
+                        self._record_served_model_error(
+                            "judge", scenario_id + "/" + contrast + "/reask")
+                        retry = None
                     except Exception:  # noqa: BLE001
                         self.counts["judge_transport_errors"] += 1
                         retry = None
-                    if retry is not None:
-                        try:
-                            response = self.pipeline.process(
-                                retry, lambda text, rec=record:
-                                    self._record_judgment(rec, text))
-                            verdict = response["verdict"]
-                        except ValueError:
-                            self.counts["judge_schema_errors"] += 1
-                            verdict = None
-                if verdict is None:
-                    labels.append("ABSTAIN")
-                    self.counts["abstains"] += 1
-                    self._record_judgment(dict(record, abstain=True))
-                    continue
+                    if retry is None:
+                        labels.append("ABSTAIN")
+                        self.counts["abstains"] += 1
+                        # On a live run the first response already produced
+                        # its abstain row (served evidence attached); a stub
+                        # records the single historical abstain row here.
+                        if not getattr(self.transport, "live", False):
+                            self._record_judgment(dict(record, abstain=True))
+                        continue
+                    retry_record = {"scenario": scenario_id,
+                                    "contrast": contrast, "repeat": repeat,
+                                    "bid": bid, "left": left_arm,
+                                    "right": right_arm}
+                    if getattr(self.transport, "live", False):
+                        retry_record["served_model"] = self._served_evidence(
+                            retry)["served_model"]
+                    verdict = self._judged_verdict(retry_record, retry)
+                    if verdict is None:
+                        labels.append("ABSTAIN")
+                        self.counts["abstains"] += 1
+                        if not getattr(self.transport, "live", False):
+                            self._record_judgment(
+                                dict(retry_record, abstain=True))
+                        continue
                 label = orient_label(verdict["helpfulness"], left_arm,
                                      right_arm, contrast)
                 labels.append(label)
@@ -2085,17 +2237,25 @@ class HarnessRun:
                     "id": pair["id"], "case_set": pair["case_set"], "bid": bid,
                     "bad_position": "A" if left_arm == "bad" else "B",
                     "flags": {}, "good_flags": {}, "hit": False,
+                    "abstain": True,
                     "draft_integrity_violations": problems})
                 continue
             draft_result = self.pipeline.process(draft, lambda text: None)
             verdict = None
+            served_error = False
             try:
                 raw_response = self.transport.judge(
                     draft_result["redacted_text"], seed=EXECUTOR_SEED_BASE)
+            except ServedModelError:
+                self._record_served_model_error("calibration", pair["id"])
+                served_error = True
+                raw_response = None
             except Exception:  # noqa: BLE001 - contained, counted, never fatal
                 self.counts["judge_transport_errors"] += 1
+                served_error = False
                 raw_response = None
             if raw_response is not None:
+                response = None
                 try:
                     response = self.pipeline.process(raw_response, lambda text: None)
                     verdict = response["verdict"]
@@ -2111,13 +2271,27 @@ class HarnessRun:
             self.map[bid] = {"scenario": pair["id"], "contrast": "(CAL)",
                              "repeat": 0, "left": left_arm, "right": right_arm,
                              "position_seed": EXECUTOR_SEED_BASE}
-            self.records.setdefault("calibration", []).append({
+            calibration_row = {
                 "id": pair["id"], "case_set": pair["case_set"], "bid": bid,
                 "bad_position": bad_position,
                 "flags": flags,
                 "good_flags": good_flags,
                 "hit": calibration_pair_hit(pair, flags, good_flags),
-            })
+            }
+            if getattr(self.transport, "live", False):
+                if raw_response is None and not served_error:
+                    # A transient transport failure serves no response: the
+                    # pair is an accounted abstain, never a verdict row, and
+                    # replay must not require served evidence for it
+                    # (SLM2-ABSTAIN-REPLAY).
+                    calibration_row["abstain"] = True
+                else:
+                    calibration_row["served_model"] = self._served_evidence(
+                        raw_response)["served_model"]
+                    if raw_response is None or response is None \
+                            or response["verdict"] is None:
+                        calibration_row["abstain"] = True
+            self.records.setdefault("calibration", []).append(calibration_row)
 
     def finalize_home_links(self):
         """Re-arm the SQLite sidecar links of every home before the run ends.
@@ -2273,7 +2447,9 @@ class HarnessRun:
             raise SystemExit(3)
         problems = []
         for field in ("head_measured", "binary_sha256_measured",
-                      "head_attestation", "seal_footprint"):
+                      "head_attestation", "seal_footprint",
+                      "accepted_answer_model", "accepted_judge_model",
+                      "accepted_models"):
             if fresh.get(field) != recorded.get(field):
                 problems.append(field)
         if problems:
@@ -2285,6 +2461,7 @@ class HarnessRun:
 
     def write_artifacts(self):
         run_dir = self.run_dir
+        run_fatal_errors = list(getattr(self, "run_fatal_errors", None) or [])
         if getattr(self.transport, "live", False):
             # LIVE2-TOCTOU-01: the final artifact write re-attests the seal.
             self.assert_live_seal_unchanged()
@@ -2301,6 +2478,78 @@ class HarnessRun:
         else:
             origin = None
             prefix = None
+        # A live transport records the exact models validated by the gate and
+        # used for every request. A stub has no model evidence to publish. A
+        # live writer without that record is a contamination, not a gap: the
+        # typed exit-3 path matches assert_live_seal_unchanged (LM1).
+        served_models = getattr(self.transport, "served_model_responses", None)
+        if getattr(self.transport, "live", False):
+            accepted_models = getattr(self.transport, "accepted_models", None)
+            if not isinstance(accepted_models, dict) \
+                    or set(accepted_models) != {"answer", "judge"} \
+                    or any(not isinstance(value, str) or not value.strip()
+                           for value in accepted_models.values()) \
+                    or accepted_models["answer"] == accepted_models["judge"]:
+                sys.stderr.write(
+                    "live refused: live transport has no accepted role model "
+                    "record; the run is contaminated, no final live artifacts "
+                    "are written\n")
+                raise SystemExit(3)
+            accepted_models = {"answer": accepted_models["answer"],
+                               "judge": accepted_models["judge"]}
+            # DEF-13 / R-07: the transport's accepted map must be the seal's
+            # accepted map. This explicit comparison runs before any run_meta
+            # write, so a mismatched writer path can never publish a final
+            # artifact even when every served row is individually consistent.
+            seal_map = getattr(self, "seal_evidence", None)
+            if isinstance(seal_map, dict) and "accepted_models" in seal_map \
+                    and accepted_models != seal_map["accepted_models"]:
+                sys.stderr.write(
+                    "live refused: transport accepted models differ from "
+                    "seal_evidence.accepted_models; the run is contaminated, "
+                    "no final live artifacts are written\n")
+                raise SystemExit(3)
+            # An absent served-model record on a live transport is the same
+            # contamination as an empty or incongruent one (duck-type gap,
+            # SLM2-ABSENT-SERVED-RECORD): never publish final artifacts.
+            if not isinstance(served_models, list):
+                if run_fatal_errors:
+                    _write_json(run_dir / "run_meta.json", {
+                        "run_id": self.run_id, "mode": self.args.mode,
+                        "evidence": evidence, "counts": self.counts,
+                        "api_key_present": True,
+                        "transport_accepted_models": accepted_models,
+                        "transport_served_models": served_models,
+                        "run_fatal_errors": run_fatal_errors,
+                    })
+                sys.stderr.write(
+                    "live refused: served-model evidence is missing or "
+                    "incongruent; no final live artifacts are written\n")
+                raise SystemExit(3)
+        else:
+            accepted_models = None
+            served_models = None
+        if served_models is not None:
+            evidence_check = common.served_model_evidence(
+                accepted_models, served_models, self.records["answers"],
+                self.records["judgments"], self.records.get("calibration", []))
+            if evidence_check["status"] != "match" or run_fatal_errors:
+                if run_fatal_errors:
+                    _write_json(run_dir / "run_meta.json", {
+                        "run_id": self.run_id, "mode": self.args.mode,
+                        "evidence": evidence, "counts": self.counts,
+                        "api_key_present": True,
+                        "transport_accepted_models": accepted_models,
+                        "transport_served_models": served_models,
+                        "served_model_counts": evidence_check[
+                            "served_model_counts"],
+                        "run_fatal_errors": run_fatal_errors,
+                    })
+                sys.stderr.write(
+                    "live refused: served-model evidence is missing or "
+                    "incongruent; no final live artifacts are written\n")
+                raise SystemExit(3)
+            served_models = evidence_check["measured"]
         _write_json(run_dir / "run_meta.json", {
             "run_id": self.run_id,
             "mode": self.args.mode,
@@ -2326,6 +2575,13 @@ class HarnessRun:
             "seal_evidence": getattr(self, "seal_evidence", None),
             "endpoint_origin": origin,
             "endpoint_prefix": prefix,
+            "transport_accepted_models": accepted_models,
+            "transport_served_models": served_models,
+            "run_fatal_errors": run_fatal_errors,
+            "served_model_counts": (evidence_check["served_model_counts"]
+                                    if served_models is not None else None),
+            "served_model_evidence": "provider-returned identity corroboration; "
+                                     "not cryptographic provider attestation",
             "executor_seed_base": EXECUTOR_SEED_BASE,
             "max_response_bytes": getattr(self.transport, "max_response_bytes",
                                           MAX_RESPONSE_BYTES),
@@ -2375,11 +2631,11 @@ class HarnessRun:
         _write_json(run_dir / "artifact_manifest.json", digests)
 
     def assert_tree_clean(self):
-        """SS6.5 step 5: no needle, no >= 8 cp residue, no PEM literal on disk.
+        """Fail closed on canon or canonical redaction-rule residue on disk.
 
-        A violating tree is never left in place and never deleted: it is
-        renamed to a fresh ``<run_dir>.QUARANTINE`` (SEC1-QWEN-11) and only the
-        finding categories (never the secret text) go to stderr.
+        Canon checks cover the tree. Extended redaction checks cover only LLM
+        payload text fields, never digest metadata. A violating tree is renamed
+        to a fresh ``<run_dir>.QUARANTINE`` and stderr receives categories only.
         """
         violations = []
         for path in sorted(self.run_dir.rglob("*")):
@@ -2400,9 +2656,24 @@ class HarnessRun:
                                    ("END TEST PRIVATE KEY", "pem footer literal")):
                 if literal in text:
                     violations.append("%s: %s" % (path.name, label))
+            if path.name in common.LLM_PAYLOAD_FILES:
+                try:
+                    payloads = list(common.iter_llm_payload_text(path))
+                except (OSError, ValueError, RecursionError) as error:
+                    violations.append("%s: unreadable LLM payload (%s)"
+                                      % (path.name, type(error).__name__))
+                    continue
+                for field, value in payloads:
+                    if common.canon_fragments(value):
+                        violations.append("%s: %s canon fragment"
+                                          % (path.name, field))
+                    rules = common.redaction_findings(value)
+                    if rules:
+                        violations.append("%s: %s redaction rule (%s)"
+                                          % (path.name, field, ",".join(rules)))
         if violations:
             quarantine = self.quarantine_run_dir()
-            sys.stderr.write("stored tree is not needle-free; quarantined to %s "
+            sys.stderr.write("stored tree is not secret-free; quarantined to %s "
                              "(findings only, no content copied): %s\n"
                              % (quarantine, "; ".join(violations)))
             raise SystemExit(3)
@@ -2486,13 +2757,17 @@ def refuse_live(args, config, base_url=None):
     """Live mode is operator-only; returns the measured evidence record.
 
     Gate order: no external identity/path override -> FREEZE complete (the
-    sealed ``config.freeze`` only) -> env gate and credentials -> canonical
-    sealed manifest -> canonical-binary SHA-256 bound to the freeze -> the
+    sealed ``config.freeze`` only) -> env gate and credentials -> model
+    binding: answer/judge ids distinct, then exact per-role equality of
+    ``CROW_EVAL_*_MODEL`` to ``freeze.*_model`` and each role model ->
+    canonical sealed manifest -> canonical-binary SHA-256 bound to the
+    freeze -> the
     seal-commit/source-parent rule bound to the freeze -> HEAD attestation
     of the sealed sources -> accepted origin equal to the sealed
     ``freeze.endpoint`` origin and one safe endpoint path per role. Every
     measured value is returned for ``run_meta.json`` with
-    ``freeze_source: config``; no credential is ever recorded.
+    ``freeze_source: config``; no credential is ever recorded. The accepted
+    model map in that evidence is the only map ``LiveTransport`` will accept.
 
     The HEAD gate is the LIVE1-HEAD-01 contract hardened by LIVE2: freeze.head_commit
     is the reviewed source parent and actual HEAD is accepted only as its
@@ -2514,17 +2789,35 @@ def refuse_live(args, config, base_url=None):
     """
     refuse_live_overrides(args)
     freeze = dict(config.get("freeze") or {})
-    tainted = _tainted(freeze)
+    missing = _tainted(freeze)
+    inconsistent = []
     for field in REQUIRED_FREEZE_FIELDS:
         if field not in freeze:
-            tainted.append(field)
+            missing.append(field)
+    freeze_models = {}
     for role in ("answer", "judge"):
-        tainted.extend(_tainted((config.get("roles") or {}).get(role) or {},
-                                "roles.%s." % role))
-    tainted.extend(_tainted(config.get("freeze") or {}, "config.freeze."))
-    if tainted:
+        role_record = (config.get("roles") or {}).get(role) or {}
+        missing.extend(_tainted(role_record, "roles.%s." % role))
+        role_model = role_record.get("model")
+        freeze_model = freeze.get(role + "_model")
+        freeze_models[role] = freeze_model
+        if not isinstance(freeze_model, str) or not freeze_model.strip():
+            missing.append("freeze.%s_model" % role)
+        if not isinstance(role_model, str) or not role_model.strip():
+            missing.append("roles.%s.model" % role)
+        elif isinstance(freeze_model, str) and role_model != freeze_model:
+            inconsistent.append("roles.%s.model!=freeze.%s_model" % (role, role))
+    if isinstance(freeze_models.get("answer"), str) \
+            and freeze_models.get("answer") == freeze_models.get("judge"):
+        inconsistent.append("freeze.same_model_for_answer_and_judge")
+    missing.extend(_tainted(config.get("freeze") or {}, "config.freeze."))
+    if missing:
         sys.stderr.write("live refused: FREEZE incomplete (TBD/missing): %s\n"
-                         % ", ".join(sorted(set(tainted))))
+                         % ", ".join(sorted(set(missing))))
+        raise SystemExit(2)
+    if inconsistent:
+        sys.stderr.write("live refused: FREEZE inconsistent: %s\n"
+                         % ", ".join(sorted(set(inconsistent))))
         raise SystemExit(2)
 
     env_base_url = (os.environ.get("CROW_EVAL_BASE_URL", "")
@@ -2545,6 +2838,24 @@ def refuse_live(args, config, base_url=None):
         sys.stderr.write("live refused: missing credentials %s\n"
                          % ", ".join(missing))
         raise SystemExit(2)
+
+    # Model binding (step 5): the env distinctness refusal is checked before
+    # the per-role equality loop so it is reachable whenever the freeze-level
+    # same-model taint did not fire (distinct freeze ids), independent of the
+    # per-role mismatch branch (LM1-DISTINCT-TEST).
+    if credentials["CROW_EVAL_ANSWER_MODEL"] == credentials["CROW_EVAL_JUDGE_MODEL"]:
+        sys.stderr.write(
+            "live refused: answer and judge model ids must be distinct; "
+            "role-swapped or equal model ids are not accepted\n")
+        raise SystemExit(2)
+    for role in ("answer", "judge"):
+        env_name = "CROW_EVAL_%s_MODEL" % role.upper()
+        if credentials[env_name] != freeze_models[role]:
+            sys.stderr.write(
+                "live refused: %s does not equal the sealed freeze.%s_model "
+                "(model ids must match exactly; credential values are not "
+                "printed)\n" % (env_name, role))
+            raise SystemExit(2)
 
     # The manifest must be the canonical, sealed pin set of this scripts tree:
     # a renamed or relocated manifest attests nothing this run executes.
@@ -2683,6 +2994,12 @@ def refuse_live(args, config, base_url=None):
         "endpoint_origin_freeze": {"scheme": freeze_endpoint["scheme"],
                                    "host": freeze_endpoint["host"]},
         "endpoint_prefix_freeze": freeze_endpoint["prefix"],
+        "accepted_answer_model": credentials["CROW_EVAL_ANSWER_MODEL"],
+        "accepted_judge_model": credentials["CROW_EVAL_JUDGE_MODEL"],
+        "accepted_models": {
+            "answer": credentials["CROW_EVAL_ANSWER_MODEL"],
+            "judge": credentials["CROW_EVAL_JUDGE_MODEL"],
+        },
     }
 
 
@@ -2762,7 +3079,9 @@ def main(argv=None):
         artifact_source = common.ROOT / artifact_source
 
     transport = (StubTransport() if args.mode == "stub"
-                 else LiveTransport(config, base_url=base_url))
+                 else LiveTransport(config, base_url=base_url,
+                                    accepted_models=(seal_evidence or {}).get(
+                                        "accepted_models")))
     run = HarnessRun(args, config, bank, binary, transport, run_dir, home_root)
     run.artifact_source = artifact_source
     run.bank_path = bank_path
