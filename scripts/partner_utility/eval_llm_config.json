@@ -116,7 +116,7 @@
   "binary_sha256": "6300275a72bdfb85f5a500a3d23dd04f37d323f67493cf3fc1744bf26f25673e",
   "measured_model_bytes": 256000088,
   "measured_parameter_count": 64000000,
-  "head_commit": "7f519ca091a7f822509ad64e338e3eb428a3e010",
+  "head_commit": "693e82eebd0c5eb6fead912f65d023c5a9880b4a",
   "semantic_review": "2026-12-03 independent four-seat 72-scenario review plus post-fix close/final swarms; docs/261202_0001_session_partner-improvements/semantic-final-reconciliation.md"
  },
  "r_selection": {

@@ -15,11 +15,18 @@ contract and must never be the live checkout: under LIVE2-CONTENT-01 a seal
 parented at `b548222150a8a8dfba2b9885f011bb7eac6f090e` can only attest
 pre-step-5 member bytes. The earlier source/seal pair `45a4e54b…` /
 `275b45ff…` regenerated that seven-member manifest as `SEALED` for the amended
-contract. The current-state correction requires a new pair: this source parent
-`7f519ca091a7f822509ad64e338e3eb428a3e010` carries the corrected text, and its
-dedicated seal commit is the sole direct child that regenerates the manifest
-as `SEALED`, touching only `eval_llm_config.json`, `PROTOCOL_v2.md` and
-`bank_v2.MANIFEST.sha256`. SS13/SS14 record the source parent and seal
+contract. The current-state correction pair
+`7f519ca091a7f822509ad64e338e3eb428a3e010` /
+`8f90dbd912876aa9e1d468e0fc52159e708e8e33` carried the corrected text as
+`SEALED` for that amended contract. Landing the reviewed release
+documentation requires a fresh pair: this source parent
+`693e82eebd0c5eb6fead912f65d023c5a9880b4a` carries the reviewed
+README/CHANGELOG/decisions updates over that sealed tree, and its dedicated
+seal commit is the sole direct child that regenerates the manifest as
+`SEALED`, touching only `eval_llm_config.json`, `PROTOCOL_v2.md` and
+`bank_v2.MANIFEST.sha256`. Under LIVE2-CONTENT-01 a seal attests only the
+member bytes it carries, so the prior pair is a historical seal of its own
+bytes and not evidence for this re-pinned pair. SS13/SS14 record the source parent and seal
 parentage, and live mode enforces the seal-parent and byte-attestation
 contract instead of refusing outright for an absent seal. No live scored run
 is claimed here.
@@ -1048,7 +1055,7 @@ records only the accepted ids, and replay rechecks every model evidence field.
 | `measured_model_bytes` | `256000088` |
 | `measured_parameter_count` | `64000000`, decoded from the safetensors F32 header; required exact count |
 | `binary_sha256` | `6300275a72bdfb85f5a500a3d23dd04f37d323f67493cf3fc1744bf26f25673e` |
-| `head_commit` | `7f519ca091a7f822509ad64e338e3eb428a3e010`, the reviewed **source parent** commit carrying the step-5/LM1 sources and the corrected current-state text (full 40-hex id), re-measured and re-filled by the sealing step in the same freeze edit per the seal re-pin procedure below (LM1-SEAL-PARENT). Its dedicated seal commit is the sole direct child of this parent. The previously recorded `45a4e54b3a18d2dc84620e571b0159006e0cfc7b` and its seal `275b45ff01406f040d8ff6b008d58354a72bbd29` are superseded for this amended contract. The pre-step-5 value `b548222150a8a8dfba2b9885f011bb7eac6f090e` is superseded for this amended contract |
+| `head_commit` | `693e82eebd0c5eb6fead912f65d023c5a9880b4a`, the reviewed **source parent** commit carrying the reviewed release-documentation updates over the step-5/LM1 sources and the corrected current-state text (full 40-hex id), re-measured and re-filled by the sealing step in the same freeze edit per the seal re-pin procedure below (LM1-SEAL-PARENT). Its dedicated seal commit is the sole direct child of this parent. The previously recorded `7f519ca091a7f822509ad64e338e3eb428a3e010` and its seal `8f90dbd912876aa9e1d468e0fc52159e708e8e33` carried the corrected-text seal for the same amended contract and are superseded as the recorded pair by this re-pin. The earlier `45a4e54b3a18d2dc84620e571b0159006e0cfc7b` and its seal `275b45ff01406f040d8ff6b008d58354a72bbd29` are superseded for this amended contract. The pre-step-5 value `b548222150a8a8dfba2b9885f011bb7eac6f090e` is superseded for this amended contract |
 | `semantic_review` | `2026-12-03 independent four-seat 72-scenario review plus post-fix close/final swarms; docs/261202_0001_session_partner-improvements/semantic-final-reconciliation.md` |
 | `authoring_lexical_pass` | P0-A author, 2026-12-02: machine checker clean with non-vacuity self-test, plus a manual read of all 72 probes and seed pairs |
 
