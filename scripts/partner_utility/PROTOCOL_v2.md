@@ -9,7 +9,7 @@ step-5 model-binding remediation and the LM1 review fixes regenerate the exact
 seven-member manifest as `PRE-FREEZE`; it is not sealed and creates no seal
 commit. The pre-step-5 seal commit
 `6c853448b290c0f4895f285cb7455f22025bb491`, the sole direct child of the
-still-recorded `freeze.head_commit`
+then-recorded `freeze.head_commit`
 `b548222150a8a8dfba2b9885f011bb7eac6f090e`, is **superseded** for this amended
 contract and must never be the live checkout: under LIVE2-CONTENT-01 a seal
 parented at `b548222150a8a8dfba2b9885f011bb7eac6f090e` can only attest
@@ -227,7 +227,7 @@ main/control/cross-strict scope.
    verified at regeneration time, but this manifest is deliberately not sealed
    and the current working tree is **not** sealed. The old seal commit
    `6c853448b290c0f4895f285cb7455f22025bb491` (sole direct child of the
-   currently recorded source parent `b548222150a8a8dfba2b9885f011bb7eac6f090e`)
+   then-recorded source parent `b548222150a8a8dfba2b9885f011bb7eac6f090e`)
    is superseded for this amended contract and must never be the live
    checkout: it carries only pre-step-5 member bytes. A checkout of that
    historical commit still satisfies the old pre-step-5 seal-parent and
@@ -1038,7 +1038,7 @@ records only the accepted ids, and replay rechecks every model evidence field.
 | `measured_model_bytes` | `256000088` |
 | `measured_parameter_count` | `64000000`, decoded from the safetensors F32 header; required exact count |
 | `binary_sha256` | `6300275a72bdfb85f5a500a3d23dd04f37d323f67493cf3fc1744bf26f25673e` |
-| `head_commit` | `b548222150a8a8dfba2b9885f011bb7eac6f090e`, the pre-step-5 reviewed **source parent** commit (full 40-hex id). Superseded for this amended contract: the sealing step re-measures and re-fills this field to the new reviewed source commit that carries the step-5/LM1 sources (see the re-pin procedure below). It is deliberately not re-filled in this PRE-FREEZE unit |
+| `head_commit` | `45a4e54b3a18d2dc84620e571b0159006e0cfc7b`, the reviewed **source parent** commit carrying the step-5/LM1 sources (full 40-hex id), re-measured and re-filled by the sealing step in the same freeze edit per the seal re-pin procedure below (LM1-SEAL-PARENT). The pre-step-5 value `b548222150a8a8dfba2b9885f011bb7eac6f090e` is superseded for this amended contract |
 | `semantic_review` | `2026-12-03 independent four-seat 72-scenario review plus post-fix close/final swarms; docs/261202_0001_session_partner-improvements/semantic-final-reconciliation.md` |
 | `authoring_lexical_pass` | P0-A author, 2026-12-02: machine checker clean with non-vacuity self-test, plus a manual read of all 72 probes and seed pairs |
 
