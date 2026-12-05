@@ -13,11 +13,14 @@ then-recorded `freeze.head_commit`
 `b548222150a8a8dfba2b9885f011bb7eac6f090e`, is **superseded** for this amended
 contract and must never be the live checkout: under LIVE2-CONTENT-01 a seal
 parented at `b548222150a8a8dfba2b9885f011bb7eac6f090e` can only attest
-pre-step-5 member bytes. The subsequent seal commit regenerated that
-seven-member manifest as `SEALED` and became the dedicated sole direct child
-of its re-pinned reviewed source parent, touching only `eval_llm_config.json`,
-`PROTOCOL_v2.md` and `bank_v2.MANIFEST.sha256`. That parent/seal pair is recorded
-in SS13/SS14, and live mode now enforces the seal-parent and byte-attestation
+pre-step-5 member bytes. The earlier source/seal pair `45a4e54b…` /
+`275b45ff…` regenerated that seven-member manifest as `SEALED` for the amended
+contract. The current-state correction requires a new pair: this source parent
+`7f519ca091a7f822509ad64e338e3eb428a3e010` carries the corrected text, and its
+dedicated seal commit is the sole direct child that regenerates the manifest
+as `SEALED`, touching only `eval_llm_config.json`, `PROTOCOL_v2.md` and
+`bank_v2.MANIFEST.sha256`. SS13/SS14 record the source parent and seal
+parentage, and live mode enforces the seal-parent and byte-attestation
 contract instead of refusing outright for an absent seal. No live scored run
 is claimed here.
 Authority: `phase0-design-v3.md` (approved plan) and
@@ -32,8 +35,9 @@ because a frozen value had to be spelled out for the harness to be executable.
 ids; the LM1 review fixes close the accepted-model transport seam, the
 distinctness discrimination and the replay label/orientation findings. The
 source-parent manifest was `PRE-FREEZE`; the dedicated seal commit regenerated
-it as `SEALED`. SS13/SS14 record that seal commit and its reviewed source
-parent. The measured model ids, endpoint paths, seed-honour result and artifact
+it as `SEALED`. SS13 records its reviewed source parent and SS14 records the
+sealed member set; the dedicated seal is the source parent's sole direct
+child. The measured model ids, endpoint paths, seed-honour result and artifact
 identities are recorded below. No live scored run is claimed here, because
 live execution still requires operator-authorized credentials and a separately
 authorized run.
@@ -229,8 +233,9 @@ main/control/cross-strict scope.
    updating the runner, report and protocol. All seven raw-byte digests were
    verified at regeneration time, and that source-parent manifest was
    deliberately not sealed. The subsequent dedicated seal commit regenerated
-   the manifest as `state: SEALED`, and the sealed checkout now attests under
-   the seal-parent and byte-attestation contract. The old seal commit
+   the manifest as `state: SEALED` over the corrected text, and the sealed
+   checkout now attests under the seal-parent and byte-attestation contract.
+   The old seal commit
    `6c853448b290c0f4895f285cb7455f22025bb491` (sole direct child of the
    then-recorded source parent `b548222150a8a8dfba2b9885f011bb7eac6f090e`)
    is superseded for this amended contract and must never be the live
@@ -1043,7 +1048,7 @@ records only the accepted ids, and replay rechecks every model evidence field.
 | `measured_model_bytes` | `256000088` |
 | `measured_parameter_count` | `64000000`, decoded from the safetensors F32 header; required exact count |
 | `binary_sha256` | `6300275a72bdfb85f5a500a3d23dd04f37d323f67493cf3fc1744bf26f25673e` |
-| `head_commit` | `45a4e54b3a18d2dc84620e571b0159006e0cfc7b`, the reviewed **source parent** commit carrying the step-5/LM1 sources (full 40-hex id), re-measured and re-filled by the sealing step in the same freeze edit per the seal re-pin procedure below (LM1-SEAL-PARENT). The pre-step-5 value `b548222150a8a8dfba2b9885f011bb7eac6f090e` is superseded for this amended contract |
+| `head_commit` | `7f519ca091a7f822509ad64e338e3eb428a3e010`, the reviewed **source parent** commit carrying the step-5/LM1 sources and the corrected current-state text (full 40-hex id), re-measured and re-filled by the sealing step in the same freeze edit per the seal re-pin procedure below (LM1-SEAL-PARENT). Its dedicated seal commit is the sole direct child of this parent. The previously recorded `45a4e54b3a18d2dc84620e571b0159006e0cfc7b` and its seal `275b45ff01406f040d8ff6b008d58354a72bbd29` are superseded for this amended contract. The pre-step-5 value `b548222150a8a8dfba2b9885f011bb7eac6f090e` is superseded for this amended contract |
 | `semantic_review` | `2026-12-03 independent four-seat 72-scenario review plus post-fix close/final swarms; docs/261202_0001_session_partner-improvements/semantic-final-reconciliation.md` |
 | `authoring_lexical_pass` | P0-A author, 2026-12-02: machine checker clean with non-vacuity self-test, plus a manual read of all 72 probes and seed pairs |
 
@@ -1071,7 +1076,7 @@ all attestation blob reads and is checked again before transport. A
 same-privilege local writer or a pre-gate Python import shadow can defeat
 this source seal; it is an operator-host trust boundary, not a sandbox.
 The step-5 `PRE-FREEZE` manifest was the source-parent stage. The dedicated
-seal commit recorded in SS14 regenerated the `SEALED` manifest, actual HEAD is
+seal commit regenerated the `SEALED` manifest listed in SS14, actual HEAD is
 the sole direct child of `freeze.head_commit`, and the sealed checkout attests
 byte-identical to HEAD. Live execution now requires the existing live gate to
 accept that seal and the remaining operator-authorized credentials/run checks,
@@ -1152,9 +1157,10 @@ two for equality. The step-5/LM1 source-parent manifest recorded
 seal re-pin procedure: a new reviewed source parent carries these sources
 with `freeze.head_commit` re-measured and recorded in the same freeze edit,
 and the dedicated seal commit regenerates `state: SEALED` as its sole direct
-child touching only the three seal files. SS13 and the manifest record the
-completed pair; `assert_sealed_manifest` re-verifies the sealed checkout before
-any live scored call. That sealed checkout is live-eligible, subject to the
+child touching only the three seal files. SS13 records the reviewed source
+parent and the manifest records the sealed member set;
+`assert_sealed_manifest` re-verifies the sealed checkout before any live
+scored call. That sealed checkout is live-eligible, subject to the
 live gate and operator-authorized credentials/run. The superseded seal commit
 `6c85344…` must never be that checkout.
 
@@ -1179,8 +1185,8 @@ live gate and operator-authorized credentials/run. The superseded seal commit
 | The bank satisfies the schema, quota and trap-map contract | `--bank-check` exit 0; 52 main, 16 controls, 4 cross-strict, R total 52/52 | VALID |
 | The checker is non-vacuous | `--self-test` plants a three-token leak and rejects it | VALID |
 | Live model ids, endpoint paths, seed-honour result and artifact measurements are recorded without claiming a live scored run | SS13 and `eval_llm_config.json` contain the P0-D measured freeze; no live scored run was made by this freeze unit | VALID |
-| The current manifest is `SEALED` over exactly seven members and is attested by the dedicated direct-child seal commit | the completed seal regenerates `state: SEALED` with the existing `seal_manifest()` helper, and `assert_sealed_manifest()` verifies all seven byte digests; SS13/SS14 record the source parent and seal commit | VALID |
-| The old seal commit is superseded and the re-pinned source parent/direct-child seal condition is now satisfied | SS13's seal re-pin procedure names the five sealing steps (new reviewed source parent carrying these sources, `freeze.head_commit` re-measured in the same freeze edit, `seal_manifest` as the sole direct child touching only the three seal files, `assert_sealed_manifest` re-verification); the completed pair is recorded in SS13/SS14. `6c85344…` carries only pre-step-5 member bytes under LIVE2-CONTENT-01 and must never be the live checkout | VALID |
+| The current manifest is `SEALED` over exactly seven members and is attested by the dedicated direct-child seal commit | the completed seal regenerates `state: SEALED` with the existing `seal_manifest()` helper, and `assert_sealed_manifest()` verifies all seven byte digests; SS13 records the source parent and SS14 records the sealed member set | VALID |
+| The old seal commit is superseded and the re-pinned source parent/direct-child seal condition is now satisfied | SS13's seal re-pin procedure names the five sealing steps (new reviewed source parent carrying these sources, `freeze.head_commit` re-measured in the same freeze edit, `seal_manifest` as the sole direct child touching only the three seal files, `assert_sealed_manifest` re-verification); SS13 records the reviewed source parent and SS14 records the sealed member set. `6c85344…` carries only pre-step-5 member bytes under LIVE2-CONTENT-01 and must never be the live checkout | VALID |
 | Live execution binds both role model ids before transport | env answer/judge ids must exactly equal the freeze ids and their matching role models, and must be distinct; the accepted ids are passed into the transport and recorded in `run_meta` / `seal_evidence` without credentials | VALID |
 | Provider-returned served model identity is required and recorded | every live completion must return a non-empty string `model` exactly equal to the accepted requested role id; the append-only ledger and derived counts are congruent one-to-one with answer, judgment and non-exempt calibration payload rows; missing, non-string or mismatched identity raises `ServedModelError`, records a typed run-fatal marker at answer/judge/re-ask/calibration and forces row 1 `NO-CLAIM`; replay checks exact role IDs, nonempty per-role payloads, counts and ledger congruence. Response-less `abstain: true` rows without `served_model` or payload evidence are exempt; served unparseable calibration rows retain their served ID as explicit abstains and fail calibration quality | VALID |
 | Served model identity is corroboration, not provider attestation | the evidence is the provider-returned response field only; protocol and report state that it is not cryptographic provider attestation | VALID |
