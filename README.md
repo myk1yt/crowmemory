@@ -11,7 +11,7 @@ There is no daemon, server, port, scheduler, Python runtime, or virtualenv in th
 - License: [MIT](LICENSE)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 
-> **Release version note:** this documentation targets v1.5.1 and the source constants now define `1.5.1`. The `build/crow.exe` currently present in this workspace predates that bump and still reports `crow 1.5.0`; rebuild before verifying or publishing the v1.5.1 binary.
+> **Release version note:** this documentation targets v1.5.1 and the repository build, `build/crow.exe`, reports `crow 1.5.1`. Separately installed copies are not upgraded by rebuilding the workspace binary. Verify both locations with `build\crow.exe --version` and `<CROW_BIN> --version`, where `<CROW_BIN>` is the installed executable under `<CROW_HOME>/bin/`.
 
 ## What Crow Memory does
 
